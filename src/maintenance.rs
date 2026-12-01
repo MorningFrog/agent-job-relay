@@ -783,13 +783,15 @@ pub async fn restore(from: PathBuf, to: PathBuf) -> Result<Value> {
         }
         let mut db=Connection::open(stage.join("relay.sqlite3"))?;
         crate::storage::configure_connection(&db)?;
-        let schema:i64=db.pragma_query_value(None,"user_version",|r|r.get(0))?;ensure!(matches!(schema,8..=15),"backup schema is not supported by this executable");
+        let schema:i64=db.pragma_query_value(None,"user_version",|r|r.get(0))?;ensure!(matches!(schema,8..=16),"backup schema is not supported by this executable");
         let integrity:String=db.query_row("PRAGMA quick_check",[],|r|r.get(0))?;ensure!(integrity=="ok","backup database integrity failed");
         if schema==8 {db.pragma_update(None,"foreign_keys",false)?;db.execute_batch(include_str!("monitor.sql"))?;}
         if schema<10 {db.execute_batch(include_str!("goal_wait.sql"))?;}
         if schema<11 {db.execute_batch(include_str!("goal_consent.sql"))?;}
         if schema<12 {db.execute_batch(include_str!("goal_feedback.sql"))?;}
         if schema<14 {crate::scheduling::migrate_defaults(&mut db)?;}
+        if schema<15 {db.execute_batch(include_str!("codex_sessions.sql"))?;}
+        if schema<16 {db.execute_batch(include_str!("codex_sessions_v16.sql"))?;}
         db.execute_batch("PRAGMA foreign_keys=ON;")?;
         let tx=db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         let mut q=tx.prepare("SELECT id FROM jobs WHERE status IN ('queued','launching','running')")?;
@@ -797,6 +799,8 @@ pub async fn restore(from: PathBuf, to: PathBuf) -> Result<Value> {
         for job in &active {crate::storage::finish_tx(&tx,job,crate::core::JobState::Orphaned,None,None,"restored backup; execution was not replayed")?;}
         let t=now();
         tx.execute("UPDATE sessions SET connected=0",[])?;
+        tx.execute("UPDATE codex_messages SET status='attention',payload=NULL,detail='backup restored; inspect original chat before creating another message',updated_at=? WHERE status IN ('waiting','sending')",[t])?;
+        tx.execute("UPDATE codex_resume_tasks SET status='attention',detail='backup restored; explicit review required',updated_at=? WHERE status IN ('waiting','submitting','verifying')",[t])?;
         crate::goal_wait::restore_fence(&tx)?;
         crate::goal_consent::restore_fence(&tx)?;
         tx.execute("UPDATE delivery_attempts SET ended=?,outcome='restore_fenced',error='backup restored; explicit recovery required' WHERE ended IS NULL",[t])?;

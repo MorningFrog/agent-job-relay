@@ -348,7 +348,7 @@ pub async fn dispatch(store: &Store, req: Request) -> Result<Value> {
             store
                 .call(move |db| crate::codex_sessions::store::set_policy(db, &id, enabled, now))
                 .await?;
-            store.codex_refresh.notify_waiters();
+            store.codex_refresh.notify_one();
             Ok(json!({"thread_id":thread_id,"auto_resume":enabled}))
         }
         Request::CodexSessionsBulkPolicy {
@@ -368,7 +368,7 @@ pub async fn dispatch(store: &Store, req: Request) -> Result<Value> {
                     crate::codex_sessions::store::bulk_policy(db, &thread_ids, enabled, now)
                 })
                 .await?;
-            store.codex_refresh.notify_waiters();
+            store.codex_refresh.notify_one();
             Ok(json!({"updated":updated,"auto_resume":enabled}))
         }
         Request::CodexSessionSettings {
@@ -388,7 +388,7 @@ pub async fn dispatch(store: &Store, req: Request) -> Result<Value> {
                         Ok(())
                     })
                     .await?;
-                store.codex_refresh.notify_waiters();
+                store.codex_refresh.notify_one();
             }
             let settings = store
                 .read(|db| crate::codex_sessions::store::settings_view(db))
@@ -399,7 +399,7 @@ pub async fn dispatch(store: &Store, req: Request) -> Result<Value> {
             Ok(json!({"settings":settings,"quota":quota}))
         }
         Request::CodexSessionRefresh => {
-            store.codex_refresh.notify_waiters();
+            store.codex_refresh.notify_one();
             Ok(json!({"refresh":"requested"}))
         }
         Request::CodexResumeCancel { thread_id } => {
@@ -421,7 +421,7 @@ pub async fn dispatch(store: &Store, req: Request) -> Result<Value> {
                 .call(move |db| crate::codex_sessions::store::retry_attention(db, &id, now))
                 .await?;
             ensure!(retried, "no attention-state resume task for this session");
-            store.codex_refresh.notify_waiters();
+            store.codex_refresh.notify_one();
             Ok(json!({"thread_id":thread_id,"retry":"scheduled"}))
         }
         Request::Start { spec } => {

@@ -2,7 +2,7 @@
 //!
 //! Unlike the pinned one-shot goal controller, this client follows the current
 //! installation and keeps a notification channel for event-driven discovery.
-//! The child is spawned with the same environment hygiene as goal control.
+//! The child clears caller identity and retains the user’s configured tools for execution.
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 use std::{collections::HashMap, path::PathBuf, process::Stdio, time::Duration};
@@ -10,6 +10,10 @@ use tokio::{
     io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader},
     sync::{mpsc, oneshot},
 };
+
+// Even metadata-only reads can include the first user message as a preview.
+// Eight MiB accommodates one maximum-length UTF-8 prompt plus JSON escaping.
+const MAX_FRAME_BYTES: usize = 8 * 1024 * 1024;
 
 pub fn resolve_executable() -> Option<PathBuf> {
     if let Some(path) = std::env::var_os("CODEX_APP_RUNTIME_CLI_PATH") {
@@ -46,7 +50,7 @@ impl Client {
     pub async fn connect(executable: &std::path::Path) -> Result<Self> {
         let mut command = tokio::process::Command::new(executable);
         command
-            .args(["-c", "features.plugins=false", "app-server", "--stdio"])
+            .args(["app-server", "--stdio"])
             .env_remove("CODEX_THREAD_ID")
             .env_remove("CODEX_SESSION_ID")
             .env_remove("CODEX_APP_TOOLS_PIPE_PATH")
@@ -160,6 +164,10 @@ async fn actor<W, R>(
 {
     let mut pending: HashMap<u32, (oneshot::Sender<Result<Value>>, tokio::time::Instant)> =
         HashMap::new();
+    // The read future may be cancelled by an outgoing command. Keep partial
+    // bytes and oversize-drain state outside select! so frames stay aligned.
+    let mut line = Vec::new();
+    let mut discarding = false;
     let mut next_id = 0u32;
     let outcome = loop {
         tokio::select! {
@@ -174,14 +182,19 @@ async fn actor<W, R>(
                     let frame = json!({"id": next_id, "method": method, "params": params});
                     match write_frame(&mut input, &frame).await {
                         Ok(()) => { pending.insert(next_id, (reply, tokio::time::Instant::now())); }
-                        Err(e) => { let _ = reply.send(Err(e)); }
+                        Err(e) => { let _ = reply.send(Err(anyhow::anyhow!("Codex write failed; outcome unknown: {e}"))); break Err(e); }
                     }
                 }
             },
-            line = read_line(&mut output) => match line {
+            frame = read_line(&mut output, &mut line, &mut discarding) => match frame {
                 Err(e) => break Err(e),
-                Ok(value) => {
-                    if let Some(id) = value["id"].as_u64() {
+                Ok(None) => continue,
+                Ok(Some(value)) => {
+                    if value["method"].is_string() && value.get("id").is_some() {
+                        // This unattended client cannot grant a human approval.
+                        let reply = json!({"id":value["id"],"error":{"code":-32601,"message":"interactive request unavailable in Relay"}});
+                        if let Err(error) = write_frame(&mut input, &reply).await { break Err(error); }
+                    } else if let Some(id) = value["id"].as_u64() {
                         if let Some((reply, _)) = pending.remove(&(id as u32)) {
                             let result = if let Some(error) = value.get("error") {
                                 Err(anyhow::anyhow!(
@@ -216,7 +229,7 @@ async fn actor<W, R>(
     };
     for (_, (reply, _)) in pending.drain() {
         let _ = reply.send(Err(anyhow::anyhow!(
-            "Codex app-server disconnected: {}",
+            "Codex app-server disconnected; outcome unknown: {}",
             outcome
                 .as_ref()
                 .err()
@@ -235,14 +248,34 @@ async fn write_frame<W: AsyncWrite + Unpin>(input: &mut W, frame: &Value) -> Res
     Ok(())
 }
 
-async fn read_line<R: AsyncRead + Unpin>(output: &mut BufReader<R>) -> Result<Value> {
-    let mut line = Vec::new();
-    let n = tokio::io::AsyncReadExt::take(&mut *output, 1_048_577)
-        .read_until(b'\n', &mut line)
-        .await?;
-    ensure!(n > 0, "Codex app-server stdout closed");
-    ensure!(line.len() <= 1_048_576, "Codex frame exceeds 1 MiB");
-    Ok(serde_json::from_slice(&line)?)
+/// Discard an oversized unsolicited frame without tearing down the child that
+/// owns executing threads. An oversized RPC response times out as uncertain.
+async fn read_line<R: AsyncRead + Unpin>(
+    output: &mut BufReader<R>,
+    line: &mut Vec<u8>,
+    discarding: &mut bool,
+) -> Result<Option<Value>> {
+    loop {
+        let chunk = output.fill_buf().await?;
+        ensure!(!chunk.is_empty(), "Codex app-server stdout closed");
+        let newline = memchr::memchr(b'\n', chunk);
+        let consumed = newline.map_or(chunk.len(), |index| index + 1);
+        *discarding |= line.len() + consumed > MAX_FRAME_BYTES;
+        if !*discarding {
+            line.extend_from_slice(&chunk[..consumed]);
+        }
+        output.consume(consumed);
+        if newline.is_some() {
+            let result = if *discarding {
+                None
+            } else {
+                Some(serde_json::from_slice(line)?)
+            };
+            line.clear();
+            *discarding = false;
+            return Ok(result);
+        }
+    }
 }
 
 #[cfg(test)]

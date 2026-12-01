@@ -153,7 +153,7 @@ async fn migration_preserves_event_highwater_and_delivery_references() {
         )
         .await
         .unwrap();
-    store.call(|db| {db.execute_batch("DROP TABLE goal_wait_audits; DROP TABLE goal_wait_jobs; DROP TABLE goal_waits; DROP TABLE goal_consent_audits; DROP TABLE goal_consents; DROP TABLE monitor_rules;DROP TABLE monitor_changes;DROP TABLE runtime_observations;DROP TABLE stop_requests;UPDATE sqlite_sequence SET seq=9000 WHERE name='events';DROP TABLE codex_resume_attempts; DROP TABLE codex_resume_tasks; DROP TABLE codex_quota; DROP TABLE codex_policy_history; DROP TABLE codex_session_settings; DROP TABLE codex_sessions; PRAGMA user_version=8;")?;Ok(())}).await.unwrap();
+    store.call(|db| {db.execute_batch("DROP TABLE goal_wait_audits; DROP TABLE goal_wait_jobs; DROP TABLE goal_waits; DROP TABLE goal_consent_audits; DROP TABLE goal_consents; DROP TABLE monitor_rules;DROP TABLE monitor_changes;DROP TABLE runtime_observations;DROP TABLE stop_requests;UPDATE sqlite_sequence SET seq=9000 WHERE name='events';DROP TABLE codex_resume_attempts; DROP TABLE codex_messages; DROP TABLE codex_resume_tasks; DROP TABLE codex_quota; DROP TABLE codex_policy_history; DROP TABLE codex_session_settings; DROP TABLE codex_sessions; PRAGMA user_version=8;")?;Ok(())}).await.unwrap();
     store.init().await.unwrap();
     store
         .call(move |db| {

@@ -108,8 +108,8 @@ impl Store {
                         let version =
                             db.pragma_query_value::<i64, _>(None, "user_version", |r| r.get(0))?;
                         ensure!(
-                            version == 15,
-                            "database schema {version} does not match runtime {} (requires schema 15); use the matching AgentJobRelay runtime",
+                            version == 16,
+                            "database schema {version} does not match runtime {} (requires schema 16); use the matching AgentJobRelay runtime",
                             env!("CARGO_PKG_VERSION")
                         );
                     }
@@ -151,7 +151,7 @@ impl Store {
             .await?;
         // Older daemons allocate rowids independently of the archive high-water
         // marks. Never migrate underneath one or an older in-flight runner.
-        let _migration_lock = if version < 15 {
+        let _migration_lock = if version < 16 {
             Some(
                 self.config
                     .daemon_lock()
@@ -163,10 +163,10 @@ impl Store {
         self.call(|db| {
             let v: i64 = db.pragma_query_value(None, "user_version", |r| r.get(0))?;
             ensure!(
-                v <= 15,
+                v <= 16,
                 "database schema is newer than this executable; downgrade refused"
             );
-            if v > 0 && v < 15 {
+            if v > 0 && v < 16 {
                 let running:bool=db.query_row("SELECT EXISTS(SELECT 1 FROM jobs WHERE status IN ('launching','running'))",[],|r|r.get(0))?;
                 ensure!(!running,"finish active runs with the previous runtime before upgrading the data schema");
             }
@@ -225,6 +225,7 @@ impl Store {
             if v < 13 { db.execute_batch("BEGIN IMMEDIATE; PRAGMA user_version=13; COMMIT;")?; }
             if v < 14 { crate::scheduling::migrate_defaults(db)?; }
             if v < 15 { db.execute_batch(include_str!("codex_sessions.sql"))?; }
+            if v < 16 { db.execute_batch(include_str!("codex_sessions_v16.sql"))?; }
             Ok(())
         })
         .await
@@ -251,8 +252,8 @@ impl Store {
                 ensure!(hash==crate::archive::hash(raw.as_bytes()),"idempotency key already used with a different specification");crate::goal_wait::check_retry(&tx, &id, goal_wait.as_deref())?;return read_job(&tx,&id);
             }
             crate::maintenance::admit_disk(&tx, &disk_root)?;
-            ensure!(tx.pragma_query_value::<i64, _>(None, "user_version", |r| r.get(0))? == 15,
-                "default queuing requires schema 15; finish older runs and upgrade this profile first");
+            ensure!(tx.pragma_query_value::<i64, _>(None, "user_version", |r| r.get(0))? == 16,
+                "default queuing requires schema 16; finish older runs and upgrade this profile first");
             let queue_timeout = spec.queue_timeout_seconds.unwrap_or(crate::scheduling::DEFAULT_QUEUE_TIMEOUT_SECONDS);
             if goal_wait.is_none() && let Some(session)=&spec.session {
                 ensure!(!tx.query_row("SELECT EXISTS(SELECT 1 FROM goal_consents WHERE session_key=? AND status IN ('pending','asking','approved') AND expires>? AND (job_limit=0 OR used<job_limit))",params![session,now()],|r|r.get::<_,bool>(0))?,"this request needs its approved goal-wait binding; ordinary submission cannot bypass pause consent");

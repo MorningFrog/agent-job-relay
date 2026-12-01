@@ -42,6 +42,7 @@ pub struct TaskRow {
     pub interrupted_at: i64,
     pub earliest_resume_at: Option<i64>,
     pub attempts: i64,
+    pub previous_turn_id: Option<String>,
     pub resume_turn_id: Option<String>,
     pub detail: String,
 }
@@ -270,11 +271,17 @@ pub fn enqueue(db: &Connection, input: NewTask<'_>, now: i64) -> Result<Option<S
         params![thread_id, now, interruption_id],
     )?;
     let id = crate::core::id();
-    let inserted = db.execute(
+    // Re-enabling a policy re-arms only an unsubmitted policy cancellation
+    // for this same interruption. Keep manual cancellations and uncertain sends.
+    let admitted = db.query_row(
         "INSERT INTO codex_resume_tasks(id,thread_id,interruption_id,account_id,cwd,mode,status,
             interrupted_at,earliest_resume_at,enqueued_at,updated_at)
          VALUES(?1,?2,?3,?4,?5,?6,'waiting',?7,?8,?9,?9)
-         ON CONFLICT(interruption_id) DO NOTHING",
+         ON CONFLICT(interruption_id) DO UPDATE SET
+           status='waiting', updated_at=excluded.updated_at, detail='policy re-enabled'
+         WHERE codex_resume_tasks.status='cancelled' AND codex_resume_tasks.detail IN
+           ('auto resume disabled by user','auto resume disabled before submission','policy revoked before activating loaded Goal')
+         RETURNING id",
         params![
             id,
             thread_id,
@@ -286,8 +293,9 @@ pub fn enqueue(db: &Connection, input: NewTask<'_>, now: i64) -> Result<Option<S
             earliest_resume_at,
             now
         ],
-    )?;
-    Ok(if inserted == 1 { Some(id) } else { None })
+        |row| row.get(0),
+    ).optional()?;
+    Ok(admitted)
 }
 
 fn read_task(row: &rusqlite::Row<'_>) -> rusqlite::Result<TaskRow> {
@@ -304,10 +312,11 @@ fn read_task(row: &rusqlite::Row<'_>) -> rusqlite::Result<TaskRow> {
         attempts: row.get(9)?,
         resume_turn_id: row.get(10)?,
         detail: row.get(11)?,
+        previous_turn_id: row.get(12)?,
     })
 }
 
-const TASK_COLUMNS: &str = "id,thread_id,interruption_id,account_id,cwd,mode,status,interrupted_at,earliest_resume_at,attempts,resume_turn_id,detail";
+const TASK_COLUMNS: &str = "id,thread_id,interruption_id,account_id,cwd,mode,status,interrupted_at,earliest_resume_at,attempts,resume_turn_id,detail,previous_turn_id";
 
 pub fn due(db: &Connection, now: i64, limit: u32) -> Result<Vec<TaskRow>> {
     let mut stmt = db.prepare(&format!(
@@ -376,14 +385,14 @@ pub fn transition(
     if !expected.contains(&current.as_str()) {
         return Ok(false);
     }
-    db.execute(
+    let changed = db.execute(
         "UPDATE codex_resume_tasks SET status=?2, detail=?3, updated_at=?4,
-            resume_turn_id=COALESCE(?5,resume_turn_id),
+            resume_turn_id=CASE WHEN ?2='waiting' THEN NULL ELSE COALESCE(?5,resume_turn_id) END,
             attempts=attempts+CASE WHEN ?2='submitting' THEN 1 ELSE 0 END
-         WHERE id=?1",
-        params![task_id, to, detail, now, resume_turn_id],
+         WHERE id=?1 AND status=?6",
+        params![task_id, to, detail, now, resume_turn_id, current],
     )?;
-    Ok(true)
+    Ok(changed == 1)
 }
 
 pub fn attempt(
@@ -634,8 +643,11 @@ mod tests {
         let db = Connection::open_in_memory().unwrap();
         db.execute_batch(include_str!("../schema.sql")).unwrap();
         db.execute_batch(include_str!("../delivery.sql")).unwrap();
-        db.execute_batch(include_str!("../codex_sessions.sql"))
-            .unwrap();
+        db.execute_batch(concat!(
+            include_str!("../codex_sessions.sql"),
+            include_str!("../codex_sessions_v16.sql")
+        ))
+        .unwrap();
         db
     }
 
@@ -751,6 +763,23 @@ mod tests {
         .unwrap();
         set_policy(&db, "t", false, 1005).unwrap();
         assert_eq!(task(&db, &waiting).unwrap().unwrap().status, "cancelled");
+        set_policy(&db, "t", true, 1006).unwrap();
+        let again = enqueue(
+            &db,
+            NewTask {
+                thread_id: "t",
+                interruption_id: "t:turn:2",
+                mode: "normal",
+                account_id: Some("a"),
+                cwd: "/w",
+                interrupted_at: 1004,
+                earliest_resume_at: None,
+            },
+            1006,
+        )
+        .unwrap();
+        assert_eq!(again.as_deref(), Some(waiting.as_str()));
+        assert_eq!(task(&db, &waiting).unwrap().unwrap().status, "waiting");
     }
 
     #[test]
@@ -902,8 +931,11 @@ mod tests {
             let db = Connection::open(&path).unwrap();
             db.execute_batch(include_str!("../schema.sql")).unwrap();
             db.execute_batch(include_str!("../delivery.sql")).unwrap();
-            db.execute_batch(include_str!("../codex_sessions.sql"))
-                .unwrap();
+            db.execute_batch(concat!(
+                include_str!("../codex_sessions.sql"),
+                include_str!("../codex_sessions_v16.sql")
+            ))
+            .unwrap();
             ensure_settings(&db, 1000).unwrap();
             set_default(&db, true, 1000).unwrap();
             upsert(&db, &row("t", 1001, "usage_limited"), 1001).unwrap();

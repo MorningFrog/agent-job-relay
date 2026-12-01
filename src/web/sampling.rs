@@ -54,9 +54,13 @@ impl Sampler {
                 .store
                 .read(|db| crate::codex_sessions::store::list(db, None, None, None, None, 200))
                 .await?;
+            let messages = self
+                .store
+                .read(|db| crate::codex_sessions::messages::list(db))
+                .await?;
             self.sessions = Some((
                 at,
-                json!({"settings":settings,"quota":quota,"sessions":sessions}),
+                json!({"settings":settings,"quota":quota,"sessions":sessions,"messages":messages}),
             ));
         }
         if let Some(frame) = self.session_frames.get(&thread) {

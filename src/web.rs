@@ -59,7 +59,13 @@ pub(crate) async fn start(
         streams: Arc::new(Semaphore::new(sampling::MAX_VIEWERS)),
         stopped: stopped.clone(),
     };
+    use crate::codex_sessions::messages;
     let app = Router::new()
+        .route(
+            "/api/codex/messages",
+            post(queue_message).layer(DefaultBodyLimit::max(messages::MAX_BODY)),
+        )
+        .route("/api/codex/messages/{id}/cancel", post(cancel_message))
         .route("/api/request", post(request))
         .route("/api/events", get(events))
         .fallback(asset)
@@ -120,6 +126,36 @@ async fn protect(State(state): State<Web>, req: HttpRequest<Body>, next: Next) -
     headers.insert("cache-control", HeaderValue::from_static("no-store"));
     response
 }
+async fn queue_message(
+    State(state): State<Web>,
+    Json(draft): Json<crate::codex_sessions::messages::Draft>,
+) -> Response {
+    match state
+        .store
+        .call(move |db| crate::codex_sessions::messages::enqueue(db, draft))
+        .await
+    {
+        Ok(result) => {
+            state.store.codex_refresh.notify_one();
+            Json(result).into_response()
+        }
+        Err(e) => error(StatusCode::BAD_REQUEST, &format!("{e:#}")),
+    }
+}
+async fn cancel_message(
+    State(state): State<Web>,
+    axum::extract::Path(id): axum::extract::Path<String>,
+) -> Response {
+    match state
+        .store
+        .call(move |db| crate::codex_sessions::messages::cancel(db, &id))
+        .await
+    {
+        Ok(()) => Json(json!({"status":"cancelled"})).into_response(),
+        Err(e) => error(StatusCode::BAD_REQUEST, &format!("{e:#}")),
+    }
+}
+
 async fn request(State(state): State<Web>, Json(req): Json<Request>) -> Response {
     if !matches!(
         &req,

@@ -5,6 +5,7 @@
 //! `usageLimited` status qualify for automatic resume; ordinary rate limits,
 //! network failures and token budgets never do.
 pub mod client;
+pub(crate) mod messages;
 pub mod store;
 pub mod worker;
 
@@ -341,13 +342,7 @@ pub struct QuotaView {
     pub snapshot: Value,
 }
 
-fn push_window(
-    windows: &mut Vec<QuotaWindow>,
-    limit_id: &str,
-    label: &str,
-    window: &Value,
-    reached: bool,
-) {
+fn push_window(windows: &mut Vec<QuotaWindow>, limit_id: &str, label: &str, window: &Value) {
     if !window.is_object() {
         return;
     }
@@ -358,7 +353,7 @@ fn push_window(
         used_percent,
         resets_at: window["resetsAt"].as_i64().map(wire_millis),
         window_duration_mins: window["windowDurationMins"].as_i64(),
-        exhausted: reached || used_percent >= 100,
+        exhausted: used_percent >= 100,
     });
 }
 
@@ -366,26 +361,18 @@ fn push_window(
 /// ordinary-usage permission must allow execution; reset credits are never used.
 pub fn parse_quota(response: &Value) -> QuotaView {
     let mut windows = Vec::new();
+    let mut bucket_blocked = false;
     let mut push_snapshot = |snapshot: &Value, fallback_id: &str| {
         let limit_id = snapshot["limitId"]
             .as_str()
             .unwrap_or(fallback_id)
             .to_owned();
-        let reached = snapshot["rateLimitReachedType"].is_string();
-        push_window(
-            &mut windows,
-            &limit_id,
-            "primary",
-            &snapshot["primary"],
-            reached,
-        );
-        push_window(
-            &mut windows,
-            &limit_id,
-            "secondary",
-            &snapshot["secondary"],
-            reached,
-        );
+        // A bucket-wide hold blocks admission, but only an exhausted window
+        // supplies a reset time. The other window can reset days later.
+        bucket_blocked |=
+            snapshot["rateLimitReachedType"].is_string() || snapshot["spendControlReached"] == true;
+        push_window(&mut windows, &limit_id, "primary", &snapshot["primary"]);
+        push_window(&mut windows, &limit_id, "secondary", &snapshot["secondary"]);
     };
     if let Some(by_id) = response["rateLimitsByLimitId"].as_object() {
         for (id, snapshot) in by_id {
@@ -404,7 +391,7 @@ pub fn parse_quota(response: &Value) -> QuotaView {
     QuotaView {
         account_id: response["accountId"].as_str().map(str::to_owned),
         ordinary_usage_allowed,
-        available: ordinary_usage_allowed != Some(false) && !any_exhausted,
+        available: ordinary_usage_allowed == Some(true) && !bucket_blocked && !any_exhausted,
         earliest_reset_at,
         windows,
         snapshot: response.clone(),
