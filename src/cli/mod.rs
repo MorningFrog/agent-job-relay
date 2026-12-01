@@ -309,18 +309,29 @@ pub(super) async fn run() -> Result<()> {
             cancel,
             confirm_paused,
             expected_revision,
+            reconcile_delivery,
+            turn_id,
+            check_only,
             full,
         } => {
-            let value = agent_job_relay::client::call(
-                &config,
+            let request = if let Some(delivery_id) = reconcile_delivery {
+                Request::ReconcileGoalDelivery {
+                    goal_wait_id,
+                    delivery_id,
+                    expected_revision: expected_revision
+                        .context("expected revision is required")?,
+                    turn_id,
+                    check_only,
+                }
+            } else {
                 Request::GoalWait {
                     goal_wait_id,
                     cancel,
                     confirm_paused,
                     expected_revision,
-                },
-            )
-            .await?;
+                }
+            };
+            let value = agent_job_relay::client::call(&config, request).await?;
             let value = if full {
                 value
             } else {

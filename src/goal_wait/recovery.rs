@@ -3,8 +3,9 @@ use super::*;
 
 pub(super) fn describe(value: &mut Value) {
     let state = value["status"].as_str().unwrap_or("");
+    let settled = value["notification_accepted"] == true || value["notification_observed"] == true;
     let expired = value["expires_at"].as_i64().is_some_and(|t| t <= now())
-        && !(state == "resumed" && value["notification_accepted"] == true);
+        && !(state == "resumed" && settled);
     let action = if expired {
         "host_control"
     } else {
@@ -13,7 +14,7 @@ pub(super) fn describe(value: &mut Value) {
             "sealed" => "native_pause",
             "waiting" => "wait",
             "resumed" if value["feedback"].is_object() => "report_then_pause",
-            "resumed" if value["notification_accepted"] == true => "inspect_results",
+            "resumed" if settled => "inspect_results",
             "resumed" => "await_notification",
             _ => "host_control",
         }
@@ -46,7 +47,7 @@ pub(crate) fn set_action(value: &mut Value, action: &str) {
         ),
         "await_notification" => (
             "relay",
-            "Yield while Relay settles final delivery. Use any exact-run evidence already received.",
+            "Yield while Relay settles final delivery. For a missing ACK, inspect the delivery and reconcile the original Desktop delegation turn using goal-wait --reconcile-delivery.",
         ),
         "inspect_results" => (
             "agent",

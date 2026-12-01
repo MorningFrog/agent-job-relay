@@ -145,30 +145,68 @@ async fn desktop(session: &AgentSession, operation: DesktopOperation<'_>) -> Res
                 "Desktop endpoint identity missing; explicitly refresh registration"
             )
         );
-        tokio::time::timeout(std::time::Duration::from_secs(3),async {
-            let mut s=crate::platform::connect_host(endpoint).await.map_err(|_|anyhow::anyhow!("Desktop connection unavailable; no fallback was attempted"))?;
-            ensure!(crate::platform::connected_endpoint_identity(&s, endpoint).ok().as_ref()==session.endpoint_identity.as_ref(),DeliveryError(FailureKind::RebindRequired,"Desktop endpoint changed while connecting; refresh registration"));
-            let tools=rpc(&mut s,1,"tools/list",json!({"threadStartKind":"all"})).await?;
-            let list=tools.get("tools").or_else(||tools.get("toolsList")).and_then(Value::as_array).ok_or(DeliveryError(FailureKind::Permanent,"malformed Desktop tools catalog"))?;
-            ensure!(list.iter().any(|t|(t["namespace"]=="codex_app"&&t["name"]=="send_message_to_thread")||t["name"]=="codex_app/send_message_to_thread"),DeliveryError(FailureKind::Permanent,"Desktop does not advertise send_message_to_thread; no fallback was attempted"));
-            if matches!(operation, DesktopOperation::ReadActivity) {
-                ensure!(list.iter().any(|t|(t["namespace"]=="codex_app"&&t["name"]=="read_thread")||t["name"]=="codex_app/read_thread"),"Desktop does not advertise read_thread; goal restoration deferred without guessing turn completion");
-                let call_id=crate::core::id();
-                let result=rpc(&mut s,2,"tools/call",json!({"callerSource":"codex","namespace":"codex_app","tool":"read_thread","threadId":session.registration.caller_thread_id,"callId":call_id,"turnId":call_id,"arguments":{"threadId":session.registration.session_id,"turnLimit":1,"includeOutputs":false,"maxOutputCharsPerItem":0}})).await?;
-                ensure!(result["success"]==true,"Desktop did not acknowledge activity read");
-                let content=result["contentItems"].as_array().context("Desktop activity read has no content")?;
-                // Native Desktop contentItems use inputText, while normalized
-                // tool responses use text. Both carry the same JSON snapshot.
-                ensure!(content.len()==1 && matches!(content[0]["type"].as_str(),Some("inputText" | "text")),"Desktop activity read has an unsupported content envelope");
-                return serde_json::from_str(content[0]["text"].as_str().context("Desktop activity read has no snapshot")?).context("Desktop activity snapshot is not JSON");
+        let mut stream = tokio::time::timeout(
+            std::time::Duration::from_secs(3),
+            open_desktop(
+                session,
+                endpoint,
+                matches!(operation, DesktopOperation::ReadActivity),
+            ),
+        )
+        .await
+        .context("Desktop registration/capability deadline exceeded")??;
+        match operation {
+            DesktopOperation::Probe => Ok(Value::Null),
+            DesktopOperation::ReadActivity => {
+                let call_id = crate::core::id();
+                let result=tokio::time::timeout(std::time::Duration::from_secs(3), rpc(&mut stream,2,"tools/call",json!({"callerSource":"codex","namespace":"codex_app","tool":"read_thread","threadId":session.registration.caller_thread_id,"callId":call_id,"turnId":call_id,"arguments":{"threadId":session.registration.session_id,"turnLimit":1,"includeOutputs":false,"maxOutputCharsPerItem":0}}))).await.context("Desktop activity read timed out")??;
+                ensure!(
+                    result["success"] == true,
+                    "Desktop did not acknowledge activity read"
+                );
+                let content = result["contentItems"]
+                    .as_array()
+                    .context("Desktop activity read has no content")?;
+                ensure!(
+                    content.len() == 1
+                        && matches!(content[0]["type"].as_str(), Some("inputText" | "text")),
+                    "Desktop activity read has an unsupported content envelope"
+                );
+                serde_json::from_str(
+                    content[0]["text"]
+                        .as_str()
+                        .context("Desktop activity read has no snapshot")?,
+                )
+                .context("Desktop activity snapshot is not JSON")
             }
-            if let DesktopOperation::Deliver(c)=operation {
-                let prompt = notification_prompt(&c.event);
-                let result=rpc(&mut s,2,"tools/call",json!({"callerSource":"codex","namespace":"codex_app","tool":"send_message_to_thread","threadId":session.registration.caller_thread_id,"callId":c.delivery.id,"turnId":c.delivery.id,"arguments":{"threadId":session.registration.session_id,"prompt":prompt}})).await?;
-                ensure!(result["success"]==true,"Desktop did not acknowledge acceptance; agent resume is unconfirmed");
+            DesktopOperation::Deliver(c) => {
+                // Rendering the delegation and appending it to the target chat can
+                // take longer than endpoint discovery. Losing the response after
+                // the write is an unknown outcome, including an EOF on shutdown.
+                let args = json!({"callerSource":"codex","namespace":"codex_app","tool":"send_message_to_thread","threadId":session.registration.caller_thread_id,"callId":c.delivery.id,"turnId":c.delivery.id,"arguments":{"threadId":session.registration.session_id,"prompt":notification_prompt(&c.event)}});
+                let response = tokio::time::timeout(
+                    std::time::Duration::from_secs(15),
+                    rpc(&mut stream, 2, "tools/call", args),
+                )
+                .await;
+                let unknown = || {
+                    DeliveryError(
+                        FailureKind::ReceiptUnknown,
+                        "Desktop send outcome unknown; original receipt unavailable",
+                    )
+                };
+                let result = match response {
+                    Ok(Ok(value)) => value,
+                    Ok(Err(error)) if error.is::<DesktopRejection>() => return Err(error),
+                    _ => return Err(unknown().into()),
+                };
+                match result["success"].as_bool() {
+                    Some(true) => Ok(Value::Null),
+                    Some(false) => bail!("Desktop explicitly declined send_message_to_thread"),
+                    None => Err(unknown().into()),
+                }
             }
-            Ok(Value::Null)
-        }).await.context("Desktop sequence deadline exceeded (3s)")?
+        }
     }
     #[cfg(not(any(unix, windows)))]
     {
@@ -177,7 +215,60 @@ async fn desktop(session: &AgentSession, operation: DesktopOperation<'_>) -> Res
     }
 }
 #[cfg(any(unix, windows))]
-fn notification_prompt(event: &Value) -> String {
+async fn open_desktop(
+    session: &AgentSession,
+    endpoint: &std::path::Path,
+    require_activity: bool,
+) -> Result<crate::platform::ClientStream> {
+    let mut stream = crate::platform::connect_host(endpoint)
+        .await
+        .context("Desktop connection unavailable")?;
+    ensure!(
+        crate::platform::connected_endpoint_identity(&stream, endpoint)
+            .ok()
+            .as_ref()
+            == session.endpoint_identity.as_ref(),
+        DeliveryError(
+            FailureKind::RebindRequired,
+            "Desktop endpoint changed while connecting; refresh registration"
+        )
+    );
+    let catalog = rpc(
+        &mut stream,
+        1,
+        "tools/list",
+        json!({"threadStartKind":"all"}),
+    )
+    .await?;
+    let tools = catalog
+        .get("tools")
+        .or_else(|| catalog.get("toolsList"))
+        .and_then(Value::as_array)
+        .ok_or(DeliveryError(
+            FailureKind::Permanent,
+            "malformed Desktop tools catalog",
+        ))?;
+    let advertised = |name: &str| {
+        tools.iter().any(|tool| {
+            (tool["namespace"] == "codex_app" && tool["name"] == name)
+                || tool["name"] == format!("codex_app/{name}")
+        })
+    };
+    ensure!(
+        advertised("send_message_to_thread"),
+        DeliveryError(
+            FailureKind::Permanent,
+            "Desktop does not advertise send_message_to_thread; no fallback was attempted"
+        )
+    );
+    ensure!(
+        !require_activity || advertised("read_thread"),
+        "Desktop does not advertise read_thread; goal restoration deferred without guessing turn completion"
+    );
+    Ok(stream)
+}
+
+pub(crate) fn notification_prompt(event: &Value) -> String {
     use std::fmt::Write;
     let job = event["job_id"].as_str().unwrap_or("unknown");
     let run = event["run_id"].as_str().unwrap_or("unknown");
@@ -201,7 +292,14 @@ fn notification_prompt(event: &Value) -> String {
     }
     let mut prompt = if let Some(wait) = wait {
         let request = event["request_id"].as_str().unwrap_or("unscoped");
-        format!("AgentJobRelay goal wait: final results for request {request}, wait {wait}.")
+        let mut header =
+            format!("AgentJobRelay goal wait: final results for request {request}, wait {wait}.");
+        if let (Some(delivery), Some(event_id)) =
+            (event["delivery_id"].as_str(), event["event_id"].as_str())
+        {
+            let _ = write!(header, " Delivery {delivery}, event {event_id}.");
+        }
+        header
     } else {
         "AgentJobRelay event:".into()
     };
@@ -243,6 +341,25 @@ fn notification_prompt(event: &Value) -> String {
 }
 
 #[cfg(any(unix, windows))]
+#[derive(Debug)]
+struct DesktopRejection {
+    method: String,
+    code: Option<i64>,
+}
+#[cfg(any(unix, windows))]
+impl std::fmt::Display for DesktopRejection {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "Desktop rejected {} (JSON-RPC code {:?})",
+            self.method, self.code
+        )
+    }
+}
+#[cfg(any(unix, windows))]
+impl std::error::Error for DesktopRejection {}
+
+#[cfg(any(unix, windows))]
 async fn rpc(
     s: &mut crate::platform::ClientStream,
     id: u32,
@@ -260,10 +377,13 @@ async fn rpc(
         if v["id"] != id {
             continue;
         }
-        ensure!(
-            v.get("error").is_none(),
-            "Desktop rejected request (host error details suppressed)"
-        );
+        if let Some(error) = v.get("error") {
+            return Err(DesktopRejection {
+                method: method.into(),
+                code: error["code"].as_i64(),
+            }
+            .into());
+        }
         return v
             .get("result")
             .cloned()

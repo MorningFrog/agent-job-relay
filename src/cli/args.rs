@@ -120,6 +120,15 @@ pub(super) enum Commands {
         confirm_paused: bool,
         #[arg(long)]
         expected_revision: Option<i64>,
+        /// Verify a final delivery against native history in the original chat
+        #[arg(long,requires="expected_revision",conflicts_with_all=["cancel","confirm_paused"])]
+        reconcile_delivery: Option<String>,
+        /// Inspect a specific native delegation turn outside the recent history window
+        #[arg(long, requires = "reconcile_delivery")]
+        turn_id: Option<String>,
+        /// Verify native evidence without starting a daemon or writing the Relay profile
+        #[arg(long, requires = "reconcile_delivery")]
+        check_only: bool,
         /// Return control audits and delivery diagnostics
         #[arg(long)]
         full: bool,

@@ -10,6 +10,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 mod diagnostics;
 mod feedback;
+pub(crate) mod receipts;
 mod recovery;
 pub(crate) use recovery::{for_request, set_action};
 
@@ -70,7 +71,9 @@ fn audit(db: &Connection, id: &str, revision: i64, status: &str, detail: &str) -
     Ok(())
 }
 fn brief(db: &Connection, id: &str) -> Result<Value> {
-    let mut value = db.query_row("SELECT id,session_key,status,revision,created,updated,expires,attempts,detail,notified FROM goal_waits WHERE id=?",[id],|r|Ok(json!({"goal_wait_id":r.get::<_,String>(0)?,"session_key":r.get::<_,String>(1)?,"status":r.get::<_,String>(2)?,"revision":r.get::<_,i64>(3)?,"created_at":r.get::<_,i64>(4)?,"updated_at":r.get::<_,i64>(5)?,"expires_at":r.get::<_,i64>(6)?,"attempts":r.get::<_,i64>(7)?,"detail":r.get::<_,String>(8)?,"notification_accepted":r.get::<_,bool>(9)?})))?;
+    let mut value = db.query_row("SELECT id,session_key,status,revision,created,updated,expires,attempts,detail,notified FROM goal_waits WHERE id=?",[id],|r|Ok(json!({"goal_wait_id":r.get::<_,String>(0)?,"session_key":r.get::<_,String>(1)?,"status":r.get::<_,String>(2)?,"revision":r.get::<_,i64>(3)?,"created_at":r.get::<_,i64>(4)?,"updated_at":r.get::<_,i64>(5)?,"expires_at":r.get::<_,i64>(6)?,"attempts":r.get::<_,i64>(7)?,"detail":r.get::<_,String>(8)?,"notification_accepted":r.get::<_,i64>(9)?==1})))?;
+    value["final_delivery_receipt"] = receipts::recorded(db, id)?.unwrap_or(Value::Null);
+    value["notification_observed"] = json!(value["final_delivery_receipt"].is_object());
     if value["expires_at"] == i64::MAX {
         value["expires_at"] = Value::Null;
     }

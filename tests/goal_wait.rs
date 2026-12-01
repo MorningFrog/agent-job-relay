@@ -66,6 +66,8 @@ impl Fixture {
                     "daemon",
                 ])
                 .env("AJR_WEB_UI", "off")
+                .env("CODEX_HOME", &self.controller.home)
+                .env("CODEX_APP_RUNTIME_CLI_PATH", &self.controller.executable)
                 .stdin(Stdio::null())
                 .stdout(Stdio::null())
                 .stderr(std::fs::File::create(&stderr).unwrap())
@@ -155,6 +157,7 @@ impl Fixture {
         })));
         let host_activity = activity.clone();
         let host_thread = thread.clone();
+        let host_home = controller.home.clone();
         let host = tokio::spawn(async move {
             loop {
                 let Ok((mut socket, _)) = listener.accept().await else {
@@ -164,6 +167,7 @@ impl Fixture {
                 let acknowledgements = host_acknowledgements.clone();
                 let activity = host_activity.clone();
                 let thread = host_thread.clone();
+                let home = host_home.clone();
                 tokio::spawn(async move {
                     let Ok(request) = ipc::read_frame(&mut socket, 65536).await else {
                         return;
@@ -196,6 +200,36 @@ impl Fixture {
                             return;
                         }
                         output.lock().unwrap().push(request.clone());
+                        let mode = activity.lock().unwrap()["send_mode"]
+                            .as_str()
+                            .unwrap_or("")
+                            .to_owned();
+                        let history = home.join("history.json");
+                        if mode == "reject" || (mode == "lose_ack" && history.exists()) {
+                            let error = json!({"code":-32002,"message":"private host diagnostic"});
+                            let _ = ipc::write_frame(
+                                &mut socket,
+                                &json!({"jsonrpc":"2.0","id":request["id"],"error":error}),
+                            )
+                            .await;
+                            return;
+                        }
+                        if matches!(mode.as_str(), "lose_ack" | "hold_ack") {
+                            let turn = id();
+                            let prompt = request["params"]["arguments"]["prompt"].as_str().unwrap();
+                            let envelope = format!(
+                                "<codex_delegation>\n  <source_thread_id>{thread}</source_thread_id>\n  <input>{prompt}</input>\n</codex_delegation>"
+                            );
+                            let item = json!({"type":"functionCallOutput","id":format!("fco_{}",id()),"name":"send_message_to_thread","namespace":"codex_app","output":envelope,"completedAtMs":now()});
+                            std::fs::write(
+                                history,
+                                serde_json::to_vec(&json!({turn:[{"item":item}]})).unwrap(),
+                            )
+                            .unwrap();
+                            if mode == "lose_ack" {
+                                return;
+                            } // Destination committed before disconnect.
+                        }
                         let _acknowledgement = acknowledgements.acquire().await.unwrap();
                         let _ = ipc::write_frame(
                             &mut socket,
@@ -3292,6 +3326,10 @@ async fn reconnect_reports_an_inflight_final_ack_then_reuses_the_original_reques
         Request::StartGoal {
             spec: StartSpec {
                 session: Some(session.into()),
+                command: CommandSpec::Exec {
+                    program: "sh".into(),
+                    args: vec!["-c".into(), "echo launched >> launches".into()],
+                },
                 ..f.spec("first-round")
             },
             goal_wait_id: wait.into(),
@@ -3314,6 +3352,8 @@ async fn reconnect_reports_an_inflight_final_ack_then_reuses_the_original_reques
     assert_eq!(pending["goal_wait"]["notification_accepted"], false);
     assert_eq!(pending["consent"]["jobs_admitted"], 1);
     assert!(pending.get("binding").is_none());
+    // The original production renderer responded after the old 3s deadline.
+    tokio::time::sleep(Duration::from_millis(3200)).await;
     drop(acknowledgement);
     tokio::time::timeout(Duration::from_secs(5), async {
         while f.state(wait).await["notification_accepted"] != true {
@@ -3337,6 +3377,7 @@ async fn reconnect_reports_an_inflight_final_ack_then_reuses_the_original_reques
             .run_id,
         started["job"]["run_id"]
     );
+    receipts::assert_one_launch(&f);
     // A prompt ACK inside the local settling window lets the final round
     // finish directly, without another Agent reconnect/polling loop.
     let second_wait = next["binding"]["goal_wait_id"].as_str().unwrap();
@@ -3704,3 +3745,6 @@ async fn queued_goal_members_keep_original_consent_budget_and_wait_for_terminal_
     assert_eq!(last.status, JobState::Timeout);
     assert!(last.run.started_at.is_none());
 }
+
+#[path = "goal_wait/receipts.rs"]
+mod receipts;

@@ -918,7 +918,17 @@ pub async fn call(config: &Config, request: Request) -> Result<Value> {
             );
             ipc::call(config, request).await
         }
-        request @ (Request::GoalWait { cancel: true, .. }
+        request @ Request::ReconcileGoalDelivery {
+            check_only: true, ..
+        } => {
+            ipc::dispatch(
+                &crate::storage::Store::readonly_goal_receipt(config.clone()),
+                request,
+            )
+            .await
+        }
+        request @ (Request::ReconcileGoalDelivery { .. }
+        | Request::GoalWait { cancel: true, .. }
         | Request::GoalWait {
             confirm_paused: true,
             ..

@@ -3,7 +3,7 @@ use super::*;
 
 pub(super) fn summarize(db: &Connection, record: &Wait, value: &Value) -> Result<Value> {
     let latest = db.query_row(
-        "SELECT sequence,revision,at,status,detail FROM goal_wait_audits WHERE wait_id=? ORDER BY sequence DESC LIMIT 1",
+        "SELECT sequence,revision,at,status,detail FROM goal_wait_audits WHERE wait_id=? AND status<>'delivery_observed' ORDER BY sequence DESC LIMIT 1",
         [&record.id], |r| Ok(json!({"sequence":r.get::<_,i64>(0)?,"revision":r.get::<_,i64>(1)?,"at":r.get::<_,i64>(2)?,"status":r.get::<_,String>(3)?,"detail":r.get::<_,String>(4)?})),
     ).optional()?.unwrap_or(Value::Null);
     let mut q = db.prepare("SELECT d.id,e.id,e.job_id,e.run_id,d.status,d.attempts,d.expires,d.next_at,d.failure_kind,d.last_error FROM deliveries d JOIN events e ON e.id=d.event_id JOIN targets t ON t.id=d.target_id JOIN goal_wait_jobs m ON m.job_id=e.job_id AND m.run_id=e.run_id WHERE m.wait_id=?1 AND t.session_key=?2 AND ((?3 IS NOT NULL AND d.id=?3) OR (?3 IS NULL AND e.kind<>'monitor_alert')) ORDER BY (d.status='cancelled'),d.rowid DESC LIMIT 1")?;
@@ -29,6 +29,7 @@ pub(super) fn summarize(db: &Connection, record: &Wait, value: &Value) -> Result
         "next_check_at":if matches!(record.status.as_str(),"waiting"|"sealed") {Some(next_check)} else {None},
         "feedback_cycles_remaining":feedback::LIMIT.saturating_sub(record.feedback_count),
         "final_notification_accepted":value["notification_accepted"],
+        "final_notification_observed":value["notification_observed"],
         "agent_execution":"unconfirmed","retry_native_mutation":false}),
     )
 }

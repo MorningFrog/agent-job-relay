@@ -20,7 +20,7 @@ struct CachedConnection {
 pub struct Store {
     pub config: Config,
     connections: Arc<Mutex<Vec<CachedConnection>>>,
-    readonly: bool,
+    readonly_min_schema: Option<i64>,
     pub(crate) web_info: Arc<Mutex<serde_json::Value>>,
     pub(crate) job_changes: Arc<Notify>,
     pub(crate) delivery_changes: Arc<Notify>,
@@ -31,7 +31,7 @@ impl Store {
     pub fn new(config: Config) -> Self {
         Self {
             config,
-            readonly: false,
+            readonly_min_schema: None,
             web_info: Arc::new(Mutex::new(serde_json::json!({"enabled":false}))),
             connections: Arc::new(Mutex::new(Vec::new())),
             job_changes: Arc::new(Notify::new()),
@@ -42,7 +42,14 @@ impl Store {
     }
     pub fn readonly(config: Config) -> Self {
         let mut store = Self::new(config);
-        store.readonly = true;
+        store.readonly_min_schema = Some(16);
+        store
+    }
+    /// Receipt preview reads only the Goal/outbox tables shared by 0.1.29 and
+    /// the current schema. All other offline inspection keeps its exact schema gate.
+    pub(crate) fn readonly_goal_receipt(config: Config) -> Self {
+        let mut store = Self::readonly(config);
+        store.readonly_min_schema = Some(15);
         store
     }
     pub async fn call<T, F>(&self, f: F) -> Result<T>
@@ -73,8 +80,11 @@ impl Store {
             .clone()
             .acquire_owned()
             .await?;
-        ensure!(!self.readonly || read, "offline inspection is read-only");
-        let readonly = self.readonly;
+        ensure!(
+            self.readonly_min_schema.is_none() || read,
+            "offline inspection is read-only"
+        );
+        let readonly_min_schema = self.readonly_min_schema;
         let path = self.config.root.join("relay.sqlite3");
         let connections = self.connections.clone();
         let job_changes = self.job_changes.clone();
@@ -96,7 +106,7 @@ impl Store {
             let mut db = match cached {
                 Some(cached) => cached.db,
                 None => {
-                    let db = if readonly {
+                    let db = if readonly_min_schema.is_some() {
                         Connection::open_with_flags(
                             &path,
                             rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
@@ -104,11 +114,11 @@ impl Store {
                     } else {
                         Connection::open(&path)?
                     };
-                    if readonly {
+                    if let Some(min_schema) = readonly_min_schema {
                         let version =
                             db.pragma_query_value::<i64, _>(None, "user_version", |r| r.get(0))?;
                         ensure!(
-                            version == 16,
+                            (min_schema..=16).contains(&version),
                             "database schema {version} does not match runtime {} (requires schema 16); use the matching AgentJobRelay runtime",
                             env!("CARGO_PKG_VERSION")
                         );

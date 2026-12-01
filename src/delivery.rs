@@ -12,11 +12,13 @@ use serde_json::{Value, json};
 pub enum FailureKind {
     Temporary,
     RebindRequired,
+    ReceiptUnknown,
     Permanent,
 }
 impl FailureKind {
     fn as_str(self) -> &'static str {
         match self {
+            Self::ReceiptUnknown => "receipt_unknown",
             Self::Temporary => "temporary",
             Self::RebindRequired => "rebind_required",
             Self::Permanent => "permanent",
@@ -105,11 +107,14 @@ impl Store {
         supersede_alerts(&tx,None,t)?;
         let Some((d,key))=candidate(&tx,t)? else {tx.commit()?;return Ok(None);};
         tx.execute("UPDATE delivery_attempts SET ended=?,outcome='lease_expired',error='daemon disconnected before recording outcome' WHERE delivery_id=? AND ended IS NULL",params![t,d])?;
-        let token=id();tx.execute("UPDATE deliveries SET status='leased',token=?,lease_until=?,attempts=attempts+1 WHERE id=?",params![token,t+10000,d])?;
+        let session=read_session(&tx,&key)?;
+        // Desktop needs time for the Goal guard, capability probe and renderer ACK.
+        let lease_ms=if session.registration.adapter==crate::session::Adapter::DesktopExperimental {40_000} else {10_000};
+        let token=id();tx.execute("UPDATE deliveries SET status='leased',token=?,lease_until=?,attempts=attempts+1 WHERE id=?",params![token,t+lease_ms,d])?;
         let delivery=tx.query_row("SELECT rowid,id,event_id,target_id,status,attempts,expires,last_error,failure_kind,next_at FROM deliveries WHERE id=?",[&d],read_delivery)?;
         tx.execute("INSERT INTO delivery_attempts(delivery_id,attempt,token,started) VALUES(?,?,?,?)",params![d,delivery.attempts,token,t])?;
-        let session=read_session(&tx,&key)?;
         let mut event=tx.query_row("SELECT id,job_id,run_id,kind,at,seq FROM events WHERE id=?",[&delivery.event_id],|r|Ok(json!({"event_id":r.get::<_,String>(0)?,"job_id":r.get::<_,String>(1)?,"run_id":r.get::<_,String>(2)?,"kind":r.get::<_,String>(3)?,"at":r.get::<_,i64>(4)?,"sequence":r.get::<_,i64>(5)?,"untrusted_output":true})))?;
+        event["delivery_id"]=json!(delivery.id);
         let origin = json!({"job_id": event["job_id"], "run_id": event["run_id"]});
         let mut members = vec![origin];
         if let Some(wait)=crate::goal_wait::summary_for_job(&tx,event["job_id"].as_str().unwrap_or(""))? {
@@ -145,9 +150,16 @@ impl Store {
             }
         };
         let n=tx.execute("UPDATE deliveries SET status=?,last_error=?,failure_kind=?,next_at=?,token=NULL,lease_until=NULL WHERE id=? AND status='leased' AND token=? AND lease_until>?",params![state,error,kind,next_at,c.delivery.id,c.token,t])?;
-        if n==1 {tx.execute("UPDATE delivery_attempts SET ended=?,outcome=?,error=? WHERE delivery_id=? AND token=?",params![t,if obsolete&&state=="cancelled"{"superseded"}else{state},error,c.delivery.id,c.token])?;}
-        if n==1 && state=="accepted_by_host" && c.event["goal_wait_phase"]!="feedback" {
-            let changed=tx.execute("UPDATE goal_waits SET notified=1,revision=revision+1,updated=? WHERE id=(SELECT wait_id FROM goal_wait_jobs WHERE job_id=?) AND notified=0",params![t,c.event["job_id"].as_str()])?;
+        if n==1 {
+            let recorded_outcome=match (state,kind) {
+                ("retry_wait",Some("receipt_unknown"))=>"receipt_unknown",
+                ("cancelled",_) if obsolete=>"superseded",
+                _=>state,
+            };
+            tx.execute("UPDATE delivery_attempts SET ended=?,outcome=?,error=? WHERE delivery_id=? AND token=?",params![t,recorded_outcome,error,c.delivery.id,c.token])?;
+        }
+        if n==1 && !goal_cancelled && state=="accepted_by_host" && c.event["goal_wait_phase"]=="completion" {
+            let changed=tx.execute("UPDATE goal_waits SET notified=1,revision=revision+1,updated=? WHERE id=? AND status='resumed' AND feedback_delivery IS NULL AND revision=? AND notified=0",params![t,c.event["goal_wait_id"].as_str(),c.event["goal_wait_revision"].as_i64()])?;
             if changed==1 {tx.execute("INSERT INTO goal_wait_audits(wait_id,revision,at,status,detail) SELECT id,revision,?,status,'merged completion accepted by host; model execution unconfirmed' FROM goal_waits WHERE id=(SELECT wait_id FROM goal_wait_jobs WHERE job_id=?)",params![t,c.event["job_id"].as_str()])?;}
         }
         tx.commit()?;Ok(n==1)
@@ -258,20 +270,26 @@ async fn deliver_claim(store: Store, mut claim: Claim) -> Result<()> {
         }
         Ok(true) => {}
     }
-    let outcome = tokio::time::timeout(std::time::Duration::from_secs(3), async {
-        store.renew_delivery_session(&mut claim).await?;
+    // After a lost final ACK, subsequent claims inspect durable chat history.
+    // They never reissue the send or replay the native Goal restore.
+    if crate::goal_wait::receipts::recover_claim(&store, &claim).await? {
+        return Ok(());
+    }
+    let outcome = async {
+        tokio::time::timeout(std::time::Duration::from_secs(3), store.renew_delivery_session(&mut claim)).await.context("delivery session renewal timed out")??;
         let current = claim.clone();
+        let transport_budget = if current.session.registration.adapter == crate::session::Adapter::DesktopExperimental {20_000} else {3_000};
         anyhow::ensure!(
-            store
-                .read(move |db| Ok(crate::goal_wait::claim_allowed(db, &current)? && db.query_row("SELECT EXISTS(SELECT 1 FROM deliveries WHERE id=? AND status='leased' AND token=? AND lease_until>?)",params![current.delivery.id,current.token,now()+3000],|r|r.get::<_,bool>(0))?))
-                .await?,
-            "goal wait was cancelled before notification"
+            store.read(move |db| Ok(crate::goal_wait::claim_allowed(db, &current)?
+                && db.query_row("SELECT EXISTS(SELECT 1 FROM deliveries WHERE id=? AND status='leased' AND token=? AND lease_until>?)",params![current.delivery.id,current.token,now()+transport_budget],|r|r.get::<_,bool>(0))?)).await?,
+            "notification authorization or delivery lease changed"
         );
-        crate::adapters::deliver(&store.config, &claim).await
-    })
-    .await
-    .context("host delivery deadline exceeded (3s)")
-    .and_then(|r| r);
+        if claim.session.registration.adapter==crate::session::Adapter::DesktopExperimental {
+            crate::adapters::deliver(&store.config,&claim).await
+        } else {
+            tokio::time::timeout(std::time::Duration::from_secs(3), crate::adapters::deliver(&store.config,&claim)).await.context("host delivery deadline exceeded (3s)")?
+        }
+    }.await;
     store.complete_claim(claim, outcome).await?;
     Ok(())
 }

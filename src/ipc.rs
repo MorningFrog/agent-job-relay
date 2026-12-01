@@ -62,6 +62,14 @@ pub enum Request {
         decision: crate::goal_consent::Decision,
         expected_revision: Option<i64>,
     },
+    ReconcileGoalDelivery {
+        goal_wait_id: String,
+        delivery_id: String,
+        expected_revision: i64,
+        turn_id: Option<String>,
+        #[serde(default)]
+        check_only: bool,
+    },
     GoalWait {
         goal_wait_id: String,
         #[serde(default)]
@@ -497,6 +505,27 @@ pub async fn dispatch(store: &Store, req: Request) -> Result<Value> {
                     "Agent assertion of actual user reply",
                 )
                 .await
+        }
+        Request::ReconcileGoalDelivery {
+            goal_wait_id,
+            delivery_id,
+            expected_revision,
+            turn_id,
+            check_only,
+        } => {
+            crate::goal_wait::receipts::reconcile(
+                store,
+                goal_wait_id,
+                delivery_id,
+                expected_revision,
+                turn_id,
+                if check_only {
+                    crate::goal_wait::receipts::Check::Preview
+                } else {
+                    crate::goal_wait::receipts::Check::Record
+                },
+            )
+            .await
         }
         Request::GoalWait {
             goal_wait_id,

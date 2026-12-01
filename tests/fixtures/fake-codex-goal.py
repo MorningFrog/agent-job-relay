@@ -32,6 +32,14 @@ for line in sys.stdin:
                     assert time.monotonic() < deadline
                     time.sleep(.01)
         result = {"goal": goal}
+    elif method in ("thread/turns/list", "thread/items/list"):
+        assert params["threadId"] == goal["threadId"]
+        path = home / "history.json"
+        history = json.loads(path.read_text()) if path.exists() else {}
+        if method == "thread/turns/list":
+            result = {"data": [{"id": turn} for turn in list(history)[-params["limit"]:][::-1]]}
+        else:
+            result = {"data": history.get(params["turnId"], [])[:params["limit"]]}
     elif method == "thread/goal/set":
         assert set(params) == {"threadId", "status", "origin"}
         assert params["origin"] == "automatic"

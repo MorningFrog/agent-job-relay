@@ -198,6 +198,42 @@ impl Controller {
         Ok(Some((controller, goal)))
     }
 
+    async fn open_profile(&self) -> Result<Process> {
+        let mut process = Process::open(&self.executable, Some(&self.home)).await?;
+        let initialization = process.initialize().await?;
+        let actual = PathBuf::from(
+            initialization["codexHome"]
+                .as_str()
+                .context("missing Codex profile")?,
+        );
+        ensure!(
+            canonical(&actual)? == self.home,
+            "Codex selected a different profile"
+        );
+        Ok(process)
+    }
+
+    /// Inspect a bounded slice of native history. Only a typed host delegation
+    /// in the pinned destination counts. User messages and workload text never do.
+    pub(crate) async fn find_delegation(
+        &self,
+        turn: Option<String>,
+        prompts: &[String],
+        since: i64,
+    ) -> Result<Option<Value>> {
+        self.validate_async().await?;
+        tokio::time::timeout(Duration::from_secs(5), async {
+            let mut process = self.open_profile().await?;
+            let evidence = process
+                .delegation(&self.thread_id, turn, prompts, since)
+                .await;
+            process.close().await;
+            evidence
+        })
+        .await
+        .context("Codex delegation history deadline exceeded")?
+    }
+
     pub async fn read(&self) -> Result<Option<Goal>> {
         self.exchange(None, None, std::future::ready(Ok(true)))
             .await
@@ -222,19 +258,7 @@ impl Controller {
     ) -> Result<Option<Goal>> {
         self.validate_async().await?;
         tokio::time::timeout(Duration::from_secs(4), async {
-            let mut process = Process::open(&self.executable, Some(&self.home)).await?;
-            let initialization = process.initialize().await?;
-            let actual = PathBuf::from(
-                initialization["codexHome"]
-                    .as_str()
-                    .context("missing Codex profile")?,
-            )
-            .canonicalize()?;
-            let actual = crate::platform::normalized_path(actual);
-            ensure!(
-                actual == self.home,
-                "Codex selected a different profile; goal control refused"
-            );
+            let mut process = self.open_profile().await?;
             // Never send objective or budget: an absent goal cannot be recreated.
             let result = if let Some(status) = status {
                 let actual = process.goal(&self.thread_id).await?;
@@ -314,6 +338,55 @@ impl Process {
         self.input.flush().await?;
         Ok(result)
     }
+    async fn delegation(
+        &mut self,
+        thread: &str,
+        turn: Option<String>,
+        prompts: &[String],
+        since: i64,
+    ) -> Result<Option<Value>> {
+        let turns = if let Some(turn) = turn {
+            vec![turn]
+        } else {
+            let params = json!({"threadId":thread,"itemsView":"notLoaded","limit":12,"sortDirection":"desc"});
+            let page = self.rpc("thread/turns/list", params).await?;
+            page["data"]
+                .as_array()
+                .context("missing turn summaries")?
+                .iter()
+                .take(12)
+                .filter_map(|turn| turn["id"].as_str().map(str::to_owned))
+                .collect()
+        };
+        let envelopes:Vec<_> = prompts.iter().map(|prompt|format!("<codex_delegation>\n  <source_thread_id>{thread}</source_thread_id>\n  <input>{prompt}</input>\n</codex_delegation>")).collect();
+        for turn_id in turns {
+            let params = json!({"threadId":thread,"turnId":turn_id,"sortDirection":"asc","limit":4,"deferOutput":{}});
+            let page = self.rpc("thread/items/list", params).await?;
+            for entry in page["data"].as_array().context("missing turn items")? {
+                let item = entry.get("item").unwrap_or(entry);
+                let output_matches = item["output"]
+                    .as_str()
+                    .is_some_and(|text| envelopes.iter().any(|e| e == text));
+                if item["type"] == "functionCallOutput"
+                    && item["namespace"] == "codex_app"
+                    && item["name"] == "send_message_to_thread"
+                    && output_matches
+                    && let Some(at) = item["completedAtMs"].as_i64()
+                    && (since..=crate::core::now()).contains(&at)
+                    && let Some(item_id) = item["id"]
+                        .as_str()
+                        .filter(|id| !id.is_empty() && id.len() <= 128)
+                {
+                    return Ok(Some(
+                        json!({"source":"codex_thread_delegation","thread_id":thread,
+                        "turn_id":turn_id,"item_id":item_id,"completed_at_ms":at}),
+                    ));
+                }
+            }
+        }
+        Ok(None)
+    }
+
     async fn goal(&mut self, thread: &str) -> Result<Option<Goal>> {
         parse_goal(
             self.rpc("thread/goal/get", json!({"threadId":thread}))
