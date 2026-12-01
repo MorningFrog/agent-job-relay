@@ -97,6 +97,7 @@ export function DeferredMessages({ token, quota, messages, sessions }) {
   async function cancel(id) {
     setBusy(true);
     setError("");
+    setReceipt("");
     try {
       await postJson(`${endpoint}/${encodeURIComponent(id)}/cancel`, {}, token);
     } catch (e) {
