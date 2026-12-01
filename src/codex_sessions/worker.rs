@@ -22,6 +22,7 @@ struct Runtime {
     next_quota: i64,
     next_tick: i64,
     verify_deadline: HashMap<String, i64>,
+    desktop_temp_root: std::path::PathBuf,
 }
 
 pub async fn run(store: crate::storage::Store, mut stopped: watch::Receiver<bool>) {
@@ -78,6 +79,7 @@ async fn session_loop(
         next_quota: 0,
         next_tick: 0,
         verify_deadline: HashMap::new(),
+        desktop_temp_root: std::env::temp_dir(),
     };
     loop {
         if *stopped.borrow_and_update() {
@@ -664,21 +666,115 @@ async fn execute_goal(
     }
 }
 
+#[derive(Debug)]
 enum DesktopProbe {
-    Owner,
+    /// Writer lock held by another process and a live Desktop owner endpoint
+    /// is reachable: continue through Desktop instead of competing for writes.
+    Owner(std::path::PathBuf),
+    /// No active writer lock: our own app-server may safely resume the thread.
     NotOwner,
+    /// Writer lock held but no reachable Desktop owner: keep waiting.
     Unreachable,
-    Absent,
 }
 
-fn desktop_socket(codex_home: &Path) -> Option<std::path::PathBuf> {
+/// Authoritative ownership signal: the per-thread writer lock under
+/// $CODEX_HOME/thread-writer-locks. The file is not removed when its holder
+/// exits, so existence alone is meaningless; a non-blocking exclusive flock
+/// that fails means another process holds it. Acquiring it momentarily and
+/// releasing immediately only proves the thread is free — it never forces or
+/// clears a held lock.
+#[cfg(unix)]
+fn writer_lock_held(codex_home: &Path, thread_id: &str) -> bool {
+    use std::os::unix::io::AsRawFd;
+    if thread_id.contains('/') || thread_id.contains('\\') || thread_id.contains("..") {
+        return true;
+    }
+    let path = codex_home
+        .join("thread-writer-locks")
+        .join(format!("{thread_id}.lock"));
+    let file = match std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(&path)
+    {
+        Ok(file) => file,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return false,
+        // Cannot inspect the lock: fail closed rather than risk a competing writer.
+        Err(_) => return true,
+    };
+    let rc = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) };
+    if rc == 0 {
+        unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_UN) };
+        false
+    } else {
+        true
+    }
+}
+
+#[cfg(not(unix))]
+fn writer_lock_held(_codex_home: &Path, _thread_id: &str) -> bool {
+    // Windows writer-lock probing is not yet verified; the app-server route
+    // stays available and active-writer conflicts are handled downstream.
+    false
+}
+
+/// Candidate Desktop IpcRouter endpoints. Current Desktop builds listen on
+/// per-user sockets under the system temp directory; older builds used
+/// $CODEX_HOME/ipc/ipc.sock. Files are only candidates: a stale socket file
+/// without a listener is skipped while probing.
+#[cfg_attr(not(unix), allow(unused_variables))]
+fn desktop_socket_candidates(codex_home: &Path, temp_root: &Path) -> Vec<std::path::PathBuf> {
     if cfg!(windows) {
         // The Windows Desktop IPC endpoint is not yet verified; the app-server
         // route remains available and writer locks prevent competing writers.
-        return None;
+        return Vec::new();
     }
-    let path = codex_home.join("ipc").join("ipc.sock");
-    path.exists().then_some(path)
+    let mut paths = Vec::new();
+    #[cfg(unix)]
+    {
+        let dir = temp_root.join(format!("codex-app-tools-{}", unsafe { libc::getuid() }));
+        if let Ok(entries) = std::fs::read_dir(&dir) {
+            let mut sockets: Vec<_> = entries
+                .flatten()
+                .map(|entry| entry.path())
+                .filter(|path| path.extension().is_some_and(|ext| ext == "sock"))
+                .collect();
+            sockets.sort();
+            paths.extend(sockets);
+        }
+    }
+    paths.push(codex_home.join("ipc").join("ipc.sock"));
+    paths.retain(|path| path.exists());
+    paths
+}
+
+/// Interpret a tools/call result across Desktop builds: current versions
+/// return MCP-style contentItems whose text carries the JSON payload, while
+/// older versions returned a plain {success:true} object.
+fn desktop_tool_payload(result: &Value) -> Result<Value> {
+    if let Some(success) = result["success"].as_bool() {
+        ensure!(success, "Desktop tool reported failure");
+        return Ok(result.clone());
+    }
+    let items = result["contentItems"]
+        .as_array()
+        .or_else(|| result["content"].as_array())
+        .context("Desktop tool result has no content")?;
+    let text = items
+        .iter()
+        .filter_map(|item| item["text"].as_str())
+        .collect::<Vec<_>>()
+        .join("\n");
+    let bounded: String = text.chars().take(256).collect();
+    ensure!(
+        result["isError"].as_bool() != Some(true),
+        "Desktop tool error: {bounded}"
+    );
+    Ok(items
+        .iter()
+        .find_map(|item| item["text"].as_str())
+        .and_then(|text| serde_json::from_str(text).ok())
+        .unwrap_or(Value::Null))
 }
 
 async fn desktop_rpc(
@@ -716,57 +812,59 @@ async fn desktop_rpc(
     bail!("too many unrelated Desktop frames")
 }
 
-/// Experimental Desktop ownership probe through the IpcRouter tools envelope.
-/// The target thread doubles as the caller context; a rejection that names an
-/// unknown thread means Desktop does not hold it.
-async fn desktop_probe(codex_home: &Path, thread_id: &str) -> DesktopProbe {
-    let Some(path) = desktop_socket(codex_home) else {
-        return DesktopProbe::Absent;
-    };
-    let outcome = tokio::time::timeout(Duration::from_secs(3), async {
-        let mut stream = crate::platform::connect_host(&path).await?;
-        let tools = desktop_rpc(&mut stream, 1, "tools/list", json!({"threadStartKind":"all"})).await?;
-        let list = tools["tools"]
-            .as_array()
-            .or_else(|| tools["toolsList"].as_array())
-            .context("malformed Desktop tools catalog")?;
-        ensure!(
-            list.iter().any(|t| t["name"] == "read_thread" || t["name"] == "codex_app/read_thread"),
-            "Desktop does not advertise read_thread"
-        );
-        let call_id = crate::core::id();
-        let result = desktop_rpc(
-            &mut stream,
-            2,
-            "tools/call",
-            json!({"callerSource":"codex","namespace":"codex_app","tool":"read_thread","threadId":thread_id,"callId":call_id,"turnId":call_id,"arguments":{"threadId":thread_id,"turnLimit":1,"includeOutputs":false,"maxOutputCharsPerItem":0}}),
-        )
-        .await?;
-        Ok::<bool, anyhow::Error>(result["success"].as_bool() == Some(true))
-    })
-    .await;
-    match outcome {
-        Ok(Ok(true)) => DesktopProbe::Owner,
-        Ok(Ok(false)) => DesktopProbe::NotOwner,
-        Ok(Err(error)) => {
-            let text = format!("{error:#}").to_lowercase();
-            if text.contains("not found")
-                || text.contains("unknown thread")
-                || text.contains("no thread")
-            {
-                DesktopProbe::NotOwner
-            } else {
-                DesktopProbe::Unreachable
-            }
+/// Find a live Desktop owner endpoint that advertises the continue-message
+/// tool. Stale socket files without a listener are skipped; a live but
+/// unresponsive or incompatible endpoint yields no usable owner.
+async fn desktop_endpoint(codex_home: &Path, temp_root: &Path) -> Option<std::path::PathBuf> {
+    for path in desktop_socket_candidates(codex_home, temp_root) {
+        let outcome = tokio::time::timeout(Duration::from_secs(3), async {
+            let mut stream = crate::platform::connect_host(&path).await?;
+            let tools = desktop_rpc(
+                &mut stream,
+                1,
+                "tools/list",
+                json!({"threadStartKind":"all"}),
+            )
+            .await?;
+            let list = tools["tools"]
+                .as_array()
+                .or_else(|| tools["toolsList"].as_array())
+                .context("malformed Desktop tools catalog")?;
+            ensure!(
+                list.iter().any(|t| t["name"] == "send_message_to_thread"
+                    || t["name"] == "codex_app/send_message_to_thread"),
+                "Desktop does not advertise send_message_to_thread"
+            );
+            Ok::<(), anyhow::Error>(())
+        })
+        .await;
+        match outcome {
+            Ok(Ok(())) => return Some(path),
+            // Stale socket files, incompatible catalogs and timeouts all skip
+            // to the next candidate; a held lock with no usable owner waits.
+            _ => continue,
         }
-        Err(_) => DesktopProbe::Unreachable,
+    }
+    None
+}
+
+/// Ownership-routed probe. Reading a thread never establishes ownership
+/// (Desktop can read any local thread from shared history), so the writer lock
+/// is the only authority: a free thread resumes through our own app-server,
+/// while a held thread may only continue through a reachable Desktop owner.
+async fn desktop_probe(codex_home: &Path, temp_root: &Path, thread_id: &str) -> DesktopProbe {
+    if !writer_lock_held(codex_home, thread_id) {
+        return DesktopProbe::NotOwner;
+    }
+    match desktop_endpoint(codex_home, temp_root).await {
+        Some(path) => DesktopProbe::Owner(path),
+        None => DesktopProbe::Unreachable,
     }
 }
 
-async fn desktop_send(codex_home: &Path, thread_id: &str) -> Result<()> {
-    let path = desktop_socket(codex_home).context("Desktop socket disappeared")?;
+async fn desktop_send(path: &Path, thread_id: &str) -> Result<()> {
     tokio::time::timeout(Duration::from_secs(3), async {
-        let mut stream = crate::platform::connect_host(&path).await?;
+        let mut stream = crate::platform::connect_host(path).await?;
         let call_id = crate::core::id();
         let result = desktop_rpc(
             &mut stream,
@@ -775,7 +873,11 @@ async fn desktop_send(codex_home: &Path, thread_id: &str) -> Result<()> {
             json!({"callerSource":"codex","namespace":"codex_app","tool":"send_message_to_thread","threadId":thread_id,"callId":call_id,"turnId":call_id,"arguments":{"threadId":thread_id,"prompt":super::CONTINUE_INSTRUCTION}}),
         )
         .await?;
-        ensure!(result["success"].as_bool() == Some(true), "Desktop did not acknowledge the continue message");
+        let payload = desktop_tool_payload(&result)?;
+        ensure!(
+            payload["success"].as_bool() != Some(false),
+            "Desktop did not acknowledge the continue message"
+        );
         Ok(())
     })
     .await
@@ -792,8 +894,8 @@ async fn execute_normal(
     task: &store::TaskRow,
 ) {
     let now = crate::core::now();
-    match desktop_probe(&client.codex_home, &task.thread_id).await {
-        DesktopProbe::Owner => match desktop_send(&client.codex_home, &task.thread_id).await {
+    match desktop_probe(&client.codex_home, &rt.desktop_temp_root, &task.thread_id).await {
+        DesktopProbe::Owner(path) => match desktop_send(&path, &task.thread_id).await {
             Ok(()) => {
                 transition(
                     store,
@@ -846,7 +948,7 @@ async fn execute_normal(
                 .await;
             }
         },
-        DesktopProbe::NotOwner | DesktopProbe::Absent => {
+        DesktopProbe::NotOwner => {
             match client
                 .rpc("thread/resume", json!({"threadId":task.thread_id}), Duration::from_secs(15))
                 .await
@@ -1183,6 +1285,7 @@ mod tests {
             next_quota: 0,
             next_tick: 0,
             verify_deadline: HashMap::new(),
+            desktop_temp_root: dir.path().to_path_buf(),
         };
         Fixture {
             _dir: dir,
@@ -1462,6 +1565,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn unreachable_desktop_owner_keeps_waiting_without_a_competing_writer() {
         let mut f = fixture(usage_thread("11111111-1111-7111-8111-111111111111"), None).await;
+        let _owner = hold_writer_lock(&f, "11111111-1111-7111-8111-111111111111");
         let ipc = f.client.codex_home.join("ipc");
         std::fs::create_dir_all(&ipc).unwrap();
         let listener = tokio::net::UnixListener::bind(ipc.join("ipc.sock")).unwrap();
@@ -1560,5 +1664,277 @@ mod tests {
         let saved = f.store.read(|db| store::quota(db)).await.unwrap().unwrap();
         assert_eq!(saved["query_status"], "account_changed");
         assert_eq!(f.rt.quota_backoff, 30_000);
+    }
+
+    /// Simulated Desktop owner endpoint speaking the length-prefixed tools
+    /// envelope. `mode` selects the continue-message response shape so tests
+    /// cover current contentItems builds, older {success} builds and silence.
+    #[cfg(unix)]
+    async fn fake_desktop(
+        listener: tokio::net::UnixListener,
+        mode: &'static str,
+        sends: Arc<Mutex<Vec<Value>>>,
+    ) {
+        while let Ok((mut stream, _)) = listener.accept().await {
+            let sends = sends.clone();
+            tokio::spawn(async move {
+                loop {
+                    let Ok(request) = crate::ipc::read_frame(&mut stream, 1_048_576).await else {
+                        return;
+                    };
+                    let id = request["id"].clone();
+                    let method = request["method"].as_str().unwrap_or("").to_owned();
+                    let tool = request["params"]["tool"].as_str().unwrap_or("").to_owned();
+                    let frame = match (method.as_str(), tool.as_str()) {
+                        ("tools/list", _) => json!({"id": id, "result": {"tools": [
+                            {"name": "read_thread"}, {"name": "send_message_to_thread"}]}}),
+                        ("tools/call", "send_message_to_thread") => {
+                            sends
+                                .lock()
+                                .unwrap()
+                                .push(request["params"]["arguments"].clone());
+                            match mode {
+                                "send_silent" => continue,
+                                "legacy_send" => json!({"id": id, "result": {"success": true}}),
+                                _ => json!({"id": id, "result": {"contentItems": [
+                                    {"type": "text", "text": "{\"ok\":true}"}]}}),
+                            }
+                        }
+                        _ => json!({"id": id, "result": {}}),
+                    };
+                    if crate::ipc::write_frame(&mut stream, &frame).await.is_err() {
+                        return;
+                    }
+                }
+            });
+        }
+    }
+
+    #[cfg(unix)]
+    fn desktop_tools_dir(f: &Fixture) -> std::path::PathBuf {
+        let dir =
+            f.rt.desktop_temp_root
+                .join(format!("codex-app-tools-{}", unsafe { libc::getuid() }));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    /// Hold the target thread's writer lock for the lifetime of the returned
+    /// file, simulating another process owning the thread. Dropping it releases
+    /// the flock, exactly like a real owner exiting.
+    #[cfg(unix)]
+    fn hold_writer_lock(f: &Fixture, tid: &str) -> std::fs::File {
+        use std::os::unix::io::AsRawFd;
+        let dir = f.client.codex_home.join("thread-writer-locks");
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(dir.join(format!("{tid}.lock")))
+            .unwrap();
+        assert_eq!(
+            unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) },
+            0
+        );
+        file
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn desktop_owner_route_uses_content_items_and_verifies_a_new_turn() {
+        let tid = "11111111-1111-7111-8111-111111111111";
+        let mut f = fixture(usage_thread(tid), None).await;
+        let _owner = hold_writer_lock(&f, tid);
+        let sock = desktop_tools_dir(&f).join("desktop.sock");
+        let listener = tokio::net::UnixListener::bind(&sock).unwrap();
+        let sends = Arc::new(Mutex::new(Vec::new()));
+        tokio::spawn(fake_desktop(listener, "content", sends.clone()));
+        f.set_quota("acct", false);
+        f.observe().await;
+        f.store
+            .call(|db| {
+                db.execute("UPDATE codex_resume_tasks SET earliest_resume_at=0", [])?;
+                Ok(())
+            })
+            .await
+            .unwrap();
+        scheduler_tick(&f.store, &f.client, &mut f.rt)
+            .await
+            .unwrap();
+        let task = f.latest().await;
+        assert_eq!(task.status, "verifying");
+        assert!(task.detail.contains("Desktop accepted"));
+        // The owner route never starts a competing app-server writer.
+        assert!(f.writes("thread/resume").is_empty());
+        assert!(f.writes("turn/start").is_empty());
+        {
+            let sent = sends.lock().unwrap();
+            assert_eq!(sent.len(), 1);
+            assert_eq!(sent[0]["threadId"], tid);
+            assert_eq!(sent[0]["prompt"], super::super::CONTINUE_INSTRUCTION);
+        }
+        // Acknowledgement alone is not success; an observed new turn is.
+        {
+            let mut fake = f.fake.lock().unwrap();
+            fake.thread["status"] = json!({"type": "active", "activeFlags": []});
+            fake.thread["turns"] = json!([
+                {"id": "turn-old", "status": "failed", "error": {"codexErrorInfo": "usageLimitExceeded"}},
+                {"id": "turn-new", "status": "inProgress"},
+            ]);
+        }
+        scheduler_tick(&f.store, &f.client, &mut f.rt)
+            .await
+            .unwrap();
+        assert_eq!(f.latest().await.status, "succeeded");
+        assert_eq!(sends.lock().unwrap().len(), 1);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn desktop_discovery_prefers_the_live_tmp_endpoint_over_a_stale_legacy_file() {
+        let tid = "11111111-1111-7111-8111-111111111111";
+        let f = fixture(usage_thread(tid), None).await;
+        let _owner = hold_writer_lock(&f, tid);
+        // A legacy socket file whose listener is gone must not shadow the
+        // live per-user endpoint.
+        let ipc = f.client.codex_home.join("ipc");
+        std::fs::create_dir_all(&ipc).unwrap();
+        drop(tokio::net::UnixListener::bind(ipc.join("ipc.sock")).unwrap());
+        let sock = desktop_tools_dir(&f).join("desktop.sock");
+        let listener = tokio::net::UnixListener::bind(&sock).unwrap();
+        tokio::spawn(fake_desktop(
+            listener,
+            "content",
+            Arc::new(Mutex::new(Vec::new())),
+        ));
+        let candidates = desktop_socket_candidates(&f.client.codex_home, &f.rt.desktop_temp_root);
+        assert_eq!(candidates, vec![sock.clone(), ipc.join("ipc.sock")]);
+        match desktop_probe(&f.client.codex_home, &f.rt.desktop_temp_root, tid).await {
+            DesktopProbe::Owner(path) => assert_eq!(path, sock),
+            other => panic!("expected live owner, got {other:?}"),
+        }
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn free_writer_lock_routes_to_app_server_even_with_desktop_running() {
+        let tid = "11111111-1111-7111-8111-111111111111";
+        let mut f = fixture(usage_thread(tid), None).await;
+        // Desktop is reachable but holds no writer lock for this thread: reading
+        // it must not hijack a free (e.g. CLI-created) thread into Desktop.
+        let sock = desktop_tools_dir(&f).join("desktop.sock");
+        let listener = tokio::net::UnixListener::bind(&sock).unwrap();
+        let sends = Arc::new(Mutex::new(Vec::new()));
+        tokio::spawn(fake_desktop(listener, "content", sends.clone()));
+        assert!(!writer_lock_held(&f.client.codex_home, tid));
+        f.set_quota("acct", false);
+        f.observe().await;
+        f.store
+            .call(|db| {
+                db.execute("UPDATE codex_resume_tasks SET earliest_resume_at=0", [])?;
+                Ok(())
+            })
+            .await
+            .unwrap();
+        scheduler_tick(&f.store, &f.client, &mut f.rt)
+            .await
+            .unwrap();
+        assert_eq!(f.latest().await.status, "verifying");
+        assert_eq!(f.writes("thread/resume").len(), 1);
+        assert_eq!(f.writes("turn/start").len(), 1);
+        assert!(sends.lock().unwrap().is_empty());
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn held_lock_without_a_reachable_desktop_waits() {
+        let tid = "11111111-1111-7111-8111-111111111111";
+        let mut f = fixture(usage_thread(tid), None).await;
+        let _owner = hold_writer_lock(&f, tid);
+        f.set_quota("acct", false);
+        f.observe().await;
+        f.store
+            .call(|db| {
+                db.execute("UPDATE codex_resume_tasks SET earliest_resume_at=0", [])?;
+                Ok(())
+            })
+            .await
+            .unwrap();
+        scheduler_tick(&f.store, &f.client, &mut f.rt)
+            .await
+            .unwrap();
+        let task = f.latest().await;
+        assert_eq!(task.status, "waiting");
+        assert!(task.detail.contains("unreachable"));
+        assert!(f.writes("thread/resume").is_empty());
+        assert!(f.writes("turn/start").is_empty());
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn desktop_legacy_success_ack_is_accepted() {
+        let tid = "11111111-1111-7111-8111-111111111111";
+        let mut f = fixture(usage_thread(tid), None).await;
+        let _owner = hold_writer_lock(&f, tid);
+        let sock = desktop_tools_dir(&f).join("desktop.sock");
+        let listener = tokio::net::UnixListener::bind(&sock).unwrap();
+        let sends = Arc::new(Mutex::new(Vec::new()));
+        tokio::spawn(fake_desktop(listener, "legacy_send", sends.clone()));
+        f.set_quota("acct", false);
+        f.observe().await;
+        f.store
+            .call(|db| {
+                db.execute("UPDATE codex_resume_tasks SET earliest_resume_at=0", [])?;
+                Ok(())
+            })
+            .await
+            .unwrap();
+        scheduler_tick(&f.store, &f.client, &mut f.rt)
+            .await
+            .unwrap();
+        assert_eq!(f.latest().await.status, "verifying");
+        assert_eq!(sends.lock().unwrap().len(), 1);
+        assert!(f.writes("turn/start").is_empty());
+    }
+
+    #[cfg(unix)]
+    #[tokio::test(start_paused = true)]
+    async fn desktop_send_timeout_is_unknown_and_never_replayed() {
+        let tid = "11111111-1111-7111-8111-111111111111";
+        let mut f = fixture(usage_thread(tid), None).await;
+        let _owner = hold_writer_lock(&f, tid);
+        let sock = desktop_tools_dir(&f).join("desktop.sock");
+        let listener = tokio::net::UnixListener::bind(&sock).unwrap();
+        let sends = Arc::new(Mutex::new(Vec::new()));
+        tokio::spawn(fake_desktop(listener, "send_silent", sends.clone()));
+        f.set_quota("acct", false);
+        f.observe().await;
+        f.store
+            .call(|db| {
+                db.execute("UPDATE codex_resume_tasks SET earliest_resume_at=0", [])?;
+                Ok(())
+            })
+            .await
+            .unwrap();
+        scheduler_tick(&f.store, &f.client, &mut f.rt)
+            .await
+            .unwrap();
+        let task = f.latest().await;
+        assert_eq!(task.status, "verifying");
+        assert!(task.detail.contains("unknown"));
+        assert_eq!(sends.lock().unwrap().len(), 1);
+        // Reconciliation never resends the uncertain message; an expired
+        // verify deadline needs explicit human retry instead.
+        f.rt.verify_deadline
+            .insert(task.id.clone(), crate::core::now() - 1);
+        scheduler_tick(&f.store, &f.client, &mut f.rt)
+            .await
+            .unwrap();
+        assert_eq!(f.latest().await.status, "attention");
+        assert_eq!(sends.lock().unwrap().len(), 1);
+        assert!(f.writes("thread/resume").is_empty());
+        assert!(f.writes("turn/start").is_empty());
     }
 }
