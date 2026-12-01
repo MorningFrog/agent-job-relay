@@ -1,4 +1,4 @@
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { postJson } from "../transport.js";
 import { date } from "../view.js";
 
@@ -15,8 +15,24 @@ function readImage(file) {
   });
 }
 
+function ImageAttachment({ file, remove }) {
+  const [url, setUrl] = useState("");
+  useEffect(() => {
+    const preview = URL.createObjectURL(file);
+    setUrl(preview);
+    return () => URL.revokeObjectURL(preview);
+  }, [file]);
+
+  return <li>
+    {url && <img src={url} alt="" />}
+    <span title={file.name}>{file.name}</span>
+    <button type="button" className="button" onClick={remove} aria-label={`移除 ${file.name}`}>移除</button>
+  </li>;
+}
+
 export function DeferredMessages({ token, quota, messages, sessions }) {
   const [open, setOpen] = useState(false);
+  const [attachments, setAttachments] = useState([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [receipt, setReceipt] = useState("");
@@ -25,25 +41,50 @@ export function DeferredMessages({ token, quota, messages, sessions }) {
   const key = useRef(null);
   const workspaces = [...new Set(sessions.map((s) => s.cwd).filter(Boolean))];
 
+  function edited() {
+    key.current = null;
+    setReceipt("");
+    setError("");
+  }
+
+  function attach(files) {
+    if (!files.length || busy) return;
+    if (files.some((file) => !["image/png", "image/jpeg", "image/webp"].includes(file.type))) {
+      setError("请选择 PNG、JPEG 或 WebP 图片。");
+      return;
+    }
+    const next = [...attachments, ...files.map((file) => ({ id: crypto.randomUUID(), file }))];
+    if (next.length > 4 || next.reduce((sum, item) => sum + item.file.size, 0) > maxImageBytes) {
+      setError("最多可附 4 张图片，合计上限为 6 MiB。");
+      return;
+    }
+    edited();
+    setAttachments(next);
+  }
+
+  function paste(event) {
+    const files = [...event.clipboardData.files].filter((file) => file.type.startsWith("image/"));
+    if (!files.length) return;
+    if (!event.clipboardData.getData("text/plain")) event.preventDefault();
+    attach(files);
+  }
+
   async function submit(event) {
     event.preventDefault();
     const form = event.currentTarget;
     const fields = new FormData(form);
-    const images = fields.getAll("images").filter((file) => file.size);
     setBusy(true);
     setError("");
     setReceipt("");
     try {
-      if (images.length > 4 || images.reduce((sum, file) => sum + file.size, 0) > maxImageBytes) {
-        throw new Error("最多可附 4 张图片，合计上限为 6 MiB。");
-      }
       key.current ??= { id: crypto.randomUUID(), account_id: quota.account_id };
       await postJson(endpoint, {
         ...key.current, cwd: fields.get("cwd").trim(), goal: fields.get("mode") === "goal",
-        prompt: fields.get("prompt"), images: await Promise.all(images.map(readImage)),
+        prompt: fields.get("prompt"), images: await Promise.all(attachments.map(({ file }) => readImage(file))),
       }, token);
       key.current = null;
       form.reset();
+      setAttachments([]);
       setOpen(false);
       setReceipt("消息已加入发送队列。");
     } catch (e) {
@@ -74,21 +115,30 @@ export function DeferredMessages({ token, quota, messages, sessions }) {
         </button>
       </div>
       <div className="deferred-body">
-        {open && (
-          <form onSubmit={submit} onChange={() => { key.current = null; setReceipt(""); }}>
-            <fieldset disabled={busy}>
-              <label>工作目录<input name="cwd" list="codex-workspaces" placeholder="选择或输入绝对路径" required /></label>
-              <datalist id="codex-workspaces">{workspaces.map((cwd) => <option key={cwd} value={cwd} />)}</datalist>
-              <label>会话模式<select name="mode"><option value="normal">普通聊天</option><option value="goal">Goal</option></select></label>
-              <label className="full">任务内容<textarea name="prompt" rows="4" placeholder="描述任务及期望结果" required /></label>
-              <label className="full">图片（可选，最多 4 张，合计 6 MiB）<input name="images" type="file" accept="image/png,image/jpeg,image/webp" multiple /></label>
-              <div className="deferred-submit full">
-                <button className="button primary" disabled={!quota?.account_id} type="submit">加入队列</button>
-                <small className="muted">{quota?.account_id ? "确认当前账户额度可用后，在所选目录新建聊天并发送。" : "正在等待 Codex 提供账户信息。"}</small>
-              </div>
-            </fieldset>
-          </form>
-        )}
+        <form hidden={!open} onSubmit={submit} onPaste={paste}>
+          <fieldset disabled={busy}>
+            <label>工作目录<input onChange={edited} name="cwd" list="codex-workspaces" placeholder="选择或输入绝对路径" required /></label>
+            <datalist id="codex-workspaces">{workspaces.map((cwd) => <option key={cwd} value={cwd} />)}</datalist>
+            <label>会话模式<select onChange={edited} name="mode"><option value="normal">普通聊天</option><option value="goal">Goal</option></select></label>
+            <label className="full">任务内容<textarea onChange={edited} name="prompt" rows="4" placeholder="描述任务及期望结果" required /></label>
+            <label className="full">图片（可选择或粘贴，最多 4 张，合计 6 MiB）
+              <input name="images" type="file" accept="image/png,image/jpeg,image/webp" multiple onChange={(event) => {
+                attach([...event.target.files]);
+                event.target.value = "";
+              }} />
+            </label>
+            {attachments.length > 0 && <ul className="draft-images full" aria-label="已添加的图片">
+              {attachments.map(({ id, file }) => <ImageAttachment key={id} file={file} remove={() => {
+                edited();
+                setAttachments(attachments.filter((item) => item.id !== id));
+              }} />)}
+            </ul>}
+            <div className="deferred-submit full">
+              <button className="button primary" disabled={!quota?.account_id} type="submit">加入队列</button>
+              <small className="muted">{quota?.account_id ? "确认当前账户额度可用后，在所选目录新建聊天并发送。" : "正在等待 Codex 提供账户信息。"}</small>
+            </div>
+          </fieldset>
+        </form>
         {error && <p className="notice" role="alert">{error}</p>}
         {receipt && <p className="small" role="status">{receipt}</p>}
         {!messages.length && !open && <p className="muted small">可提前准备任务和图片，额度恢复后自动发送到新聊天。</p>}
