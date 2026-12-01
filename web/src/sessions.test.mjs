@@ -90,7 +90,7 @@ test("quota panel renders every window type, exhaustion, reset time and query fa
   assert.match(html, /Weekly limit · 7 天/);
   assert.match(html, /100% · 已耗尽/);
   assert.match(html, /codex_bengalfox · Spark/);
-  assert.match(html, /最早可能恢复/);
+  assert.match(html, /预计额度重置/);
   const empty = renderToStaticMarkup(React.createElement(QuotaPanel, { quota: null }));
   assert.match(empty, /尚未获取额度快照/);
   assert.match(empty, /尚未查询/);

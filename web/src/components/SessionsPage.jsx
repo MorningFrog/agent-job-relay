@@ -176,7 +176,9 @@ export function SessionsPage({ token, onConnection }) {
                   {s.resume ? (
                     <>
                       <strong className={`resume-status ${s.resume.status}`}>{resumeNames[s.resume.status] || s.resume.status}</strong>
-                      {s.resume.status === "waiting" && <small>{date(s.resume.earliest_resume_at)}</small>}
+                      {s.resume.status === "waiting" && s.resume.earliest_resume_at > 0 && (
+                        <small>{s.resume.attempts ? "重试" : "预计重置"} {date(s.resume.earliest_resume_at)}</small>
+                      )}
                     </>
                   ) : (
                     <span className="muted">—</span>

@@ -52,7 +52,7 @@ export function SessionDetail({ session, busy, mutate, close }) {
             <div><dt>状态</dt><dd>{resumeNames[resume.status] || resume.status}</dd></div>
             <div><dt>中断标识</dt><dd><code>{resume.interruption_id}</code></dd></div>
             <div><dt>中断时间</dt><dd>{date(resume.interrupted_at)}</dd></div>
-            <div><dt>预计恢复</dt><dd>{date(resume.earliest_resume_at)}</dd></div>
+            {resume.status === "waiting" && <div><dt>{resume.attempts ? "下次重试" : "预计额度重置"}</dt><dd>{date(resume.earliest_resume_at)}</dd></div>}
             <div><dt>尝试次数</dt><dd>{resume.attempts}</dd></div>
             {resume.resume_turn_id && <div><dt>恢复 Turn</dt><dd><code>{resume.resume_turn_id}</code></dd></div>}
             {resume.detail && <div><dt>说明</dt><dd>{resume.detail}</dd></div>}

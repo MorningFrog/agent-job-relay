@@ -39,7 +39,7 @@ export function QuotaPanel({ quota }) {
             ))}
           </ul>
           {quota.earliest_reset_at && (
-            <p className="muted small">最早可能恢复：{date(quota.earliest_reset_at)}（重置后仍需重新验证实际额度）</p>
+            <p className="muted small">预计额度重置 {date(quota.earliest_reset_at)}。确认当前账户额度可用后即可发送。</p>
           )}
         </div>
       )}
