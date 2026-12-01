@@ -86,35 +86,6 @@ pub(super) fn desktop_socket_candidates(
     paths
 }
 
-/// Interpret a tools/call result across Desktop builds: current versions
-/// return MCP-style contentItems whose text carries the JSON payload, while
-/// older versions returned a plain {success:true} object.
-pub(super) fn desktop_tool_payload(result: &Value) -> Result<Value> {
-    if let Some(success) = result["success"].as_bool() {
-        ensure!(success, "Desktop tool reported failure");
-        return Ok(result.clone());
-    }
-    let items = result["contentItems"]
-        .as_array()
-        .or_else(|| result["content"].as_array())
-        .context("Desktop tool result has no content")?;
-    let text = items
-        .iter()
-        .filter_map(|item| item["text"].as_str())
-        .collect::<Vec<_>>()
-        .join("\n");
-    let bounded: String = text.chars().take(256).collect();
-    ensure!(
-        result["isError"].as_bool() != Some(true),
-        "Desktop tool error: {bounded}"
-    );
-    Ok(items
-        .iter()
-        .find_map(|item| item["text"].as_str())
-        .and_then(|text| serde_json::from_str(text).ok())
-        .unwrap_or(Value::Null))
-}
-
 async fn desktop_rpc(
     stream: &mut crate::platform::ClientStream,
     id: u32,
@@ -150,40 +121,50 @@ async fn desktop_rpc(
     bail!("too many unrelated Desktop frames")
 }
 
-/// Find a live Desktop owner endpoint that advertises the continue-message
-/// tool. Stale socket files without a listener are skipped; a live but
-/// unresponsive or incompatible endpoint yields no usable owner.
+/// Older tool catalogs used bare names; current ones may qualify the namespace.
+async fn open_tools(path: &Path, required: &[&str]) -> Result<crate::platform::ClientStream> {
+    let mut stream = crate::platform::connect_host(path).await?;
+    let catalog = desktop_rpc(
+        &mut stream,
+        1,
+        "tools/list",
+        json!({"threadStartKind":"all"}),
+    )
+    .await?;
+    let tools = catalog["tools"]
+        .as_array()
+        .or_else(|| catalog["toolsList"].as_array())
+        .context("malformed Desktop tools catalog")?;
+    for name in required {
+        ensure!(
+            tools.iter().any(|tool| {
+                (tool["name"] == *name
+                    && tool["namespace"]
+                        .as_str()
+                        .is_none_or(|ns| ns == "codex_app"))
+                    || tool["name"] == format!("codex_app/{name}")
+            }),
+            "Desktop does not advertise {name}"
+        );
+    }
+    Ok(stream)
+}
+
+/// Skip stale sockets and incompatible tools; a held writer stays untouched.
 pub(super) async fn desktop_endpoint(
     codex_home: &Path,
     temp_root: &Path,
 ) -> Option<std::path::PathBuf> {
     for path in desktop_socket_candidates(codex_home, temp_root) {
-        let outcome = tokio::time::timeout(Duration::from_secs(3), async {
-            let mut stream = crate::platform::connect_host(&path).await?;
-            let tools = desktop_rpc(
-                &mut stream,
-                1,
-                "tools/list",
-                json!({"threadStartKind":"all"}),
+        if matches!(
+            tokio::time::timeout(
+                Duration::from_secs(3),
+                open_tools(&path, &["send_message_to_thread"])
             )
-            .await?;
-            let list = tools["tools"]
-                .as_array()
-                .or_else(|| tools["toolsList"].as_array())
-                .context("malformed Desktop tools catalog")?;
-            ensure!(
-                list.iter().any(|t| t["name"] == "send_message_to_thread"
-                    || t["name"] == "codex_app/send_message_to_thread"),
-                "Desktop does not advertise send_message_to_thread"
-            );
-            Ok::<(), anyhow::Error>(())
-        })
-        .await;
-        match outcome {
-            Ok(Ok(())) => return Some(path),
-            // Stale socket files, incompatible catalogs and timeouts all skip
-            // to the next candidate; a held lock with no usable owner waits.
-            _ => continue,
+            .await,
+            Ok(Ok(_))
+        ) {
+            return Some(path);
         }
     }
     None
@@ -207,24 +188,104 @@ pub(super) async fn desktop_probe(
     }
 }
 
-pub(super) async fn desktop_send(path: &Path, thread_id: &str) -> Result<()> {
-    tokio::time::timeout(Duration::from_secs(3), async {
-        let mut stream = crate::platform::connect_host(path).await?;
-        let call_id = crate::core::id();
-        let result = desktop_rpc(
-            &mut stream,
-            1,
-            "tools/call",
-            json!({"callerSource":"codex","namespace":"codex_app","tool":"send_message_to_thread","threadId":thread_id,"callId":call_id,"turnId":call_id,"arguments":{"threadId":thread_id,"prompt":crate::codex_sessions::CONTINUE_INSTRUCTION}}),
-        )
-        .await?;
-        let payload = desktop_tool_payload(&result)?;
+/// Keep the verified stream open across Goal activation and wake. An endpoint
+/// can read unloaded chats from shared history, so require a loaded, idle chat
+/// and its exact terminal turn before routing a message through that endpoint.
+pub(super) struct GoalOwner {
+    stream: crate::platform::ClientStream,
+}
+
+impl GoalOwner {
+    pub(super) async fn find(home: &Path, temp: &Path, before: &Observed) -> Option<Self> {
+        for path in desktop_socket_candidates(home, temp) {
+            let found = tokio::time::timeout(Duration::from_secs(3), async {
+                let stream = open_tools(&path, &["read_thread", "send_message_to_thread"]).await?;
+                let mut owner = Self { stream };
+                owner.check_idle(before).await?;
+                Ok::<_, anyhow::Error>(owner)
+            })
+            .await;
+            if let Ok(Ok(owner)) = found {
+                return Some(owner);
+            }
+        }
+        None
+    }
+
+    pub(super) async fn check_idle(&mut self, before: &Observed) -> Result<()> {
+        let turn = before.last_turn_id().context("no previous turn")?;
+        let id = crate::core::id();
+        let params = json!({
+            "callerSource": "codex", "namespace": "codex_app", "tool": "read_thread",
+            "threadId": before.thread_id, "callId": id, "turnId": id,
+            "arguments": { "threadId": before.thread_id, "turnLimit": 1,
+                "includeOutputs": false, "maxOutputCharsPerItem": 0 }
+        });
+        let read = desktop_rpc(&mut self.stream, 2, "tools/call", params);
+        let result = tokio::time::timeout(Duration::from_secs(3), read).await??;
+        let snapshot = crate::adapters::desktop_activity_snapshot(&result)?;
+        let thread = &snapshot["thread"];
+        let turns = snapshot["turns"]
+            .as_array()
+            .context("missing Desktop turns")?;
         ensure!(
-            payload["success"].as_bool() != Some(false),
-            "Desktop did not acknowledge the continue message"
+            snapshot["schemaVersion"] == 1
+                && thread["id"] == before.thread_id
+                && thread["cwd"] == before.cwd
+                && (thread["status"]["type"] == "idle"
+                    || (thread["status"]["type"] == "systemError"
+                        && before.quota_failed_turn()
+                        && turns.first().is_some_and(|turn| turn["status"] == "failed")))
+                && turns.len() == 1
+                && turns[0]["id"] == turn
+                && matches!(turns[0]["status"].as_str(), Some("failed" | "completed")),
+            "Desktop did not confirm the original idle chat and terminal turn"
         );
         Ok(())
-    })
-    .await
-    .map_err(|_| anyhow::anyhow!("Desktop send deadline exceeded; outcome unknown"))?
+    }
+
+    pub(super) async fn wake(&mut self, task: &store::TaskRow) -> Result<()> {
+        send_on_stream(&mut self.stream, &task.thread_id, &task.id).await
+    }
+}
+
+pub(super) async fn desktop_send(path: &Path, thread_id: &str) -> Result<()> {
+    let mut stream =
+        tokio::time::timeout(Duration::from_secs(3), crate::platform::connect_host(path)).await??;
+    send_on_stream(&mut stream, thread_id, &crate::core::id()).await
+}
+
+async fn send_on_stream(
+    stream: &mut crate::platform::ClientStream,
+    thread_id: &str,
+    call_id: &str,
+) -> Result<()> {
+    // After starting the call, EOF, malformed results and timeout can all
+    // follow a successful append. Reconcile the original turn without replay.
+    let response = tokio::time::timeout(Duration::from_secs(15), desktop_rpc(
+        stream, 3, "tools/call",
+        json!({"callerSource":"codex","namespace":"codex_app","tool":"send_message_to_thread","threadId":thread_id,"callId":call_id,"turnId":call_id,"arguments":{"threadId":thread_id,"prompt":crate::codex_sessions::CONTINUE_INSTRUCTION}}),
+    )).await.context("Desktop send deadline exceeded; outcome unknown")?;
+    let result = match response {
+        Err(error) if error.to_string().starts_with("Desktop RPC rejected:") => return Err(error),
+        other => other.context("Desktop send receipt unavailable; outcome unknown")?,
+    };
+    ensure!(
+        result["success"] != false && result["isError"] != true,
+        "Desktop explicitly declined the continue message"
+    );
+    if result["success"] == true {
+        return Ok(());
+    }
+    let payload = result["contentItems"]
+        .as_array()
+        .or_else(|| result["content"].as_array())
+        .and_then(|items| items.first())
+        .and_then(|item| item["text"].as_str())
+        .and_then(|text| serde_json::from_str::<Value>(text).ok());
+    ensure!(
+        payload.is_some_and(|ack| ack["ok"] == true || ack["success"] == true),
+        "unrecognized Desktop send receipt; outcome unknown"
+    );
+    Ok(())
 }

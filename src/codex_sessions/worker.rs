@@ -386,7 +386,7 @@ async fn refresh_quota(store: &crate::storage::Store, client: &Client, rt: &mut 
                     QUOTA_OK_INTERVAL
                 } else {
                     view.earliest_reset_at
-                        .map(|at| (at - now + 5_000).clamp(30_000, 3_600_000))
+                        .map(|at| (at - now + 5_000).clamp(30_000, 60_000))
                         .unwrap_or(60_000)
                 };
             rt.last_quota = Some(view);
@@ -424,16 +424,19 @@ async fn scheduler_tick(
     if !quota.available {
         return Ok(());
     }
-    let now = crate::core::now();
-    let (concurrency, due) = store
-        .read(move |db| Ok((store::resume_concurrency(db)?, store::due(db, now, 16)?)))
-        .await?;
     let Some(account) = quota.account_id.clone() else {
         return Ok(());
     };
+    let now = crate::core::now();
     let checked = account.clone();
-    let pending = store
-        .read(move |db| super::messages::waiting(db, &checked))
+    let (concurrency, due, pending) = store
+        .read(move |db| {
+            Ok((
+                store::resume_concurrency(db)?,
+                store::due(db, now, &checked, 16)?,
+                super::messages::waiting(db, &checked)?,
+            ))
+        })
         .await?;
     if due.is_empty() && !pending {
         return Ok(());

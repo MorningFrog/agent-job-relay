@@ -106,13 +106,7 @@ pub fn classify(observed: &Observed) -> (SessionState, String, Option<String>) {
     if let Some(goal) = &observed.goal {
         let status = goal["status"].as_str().unwrap_or("");
         match status {
-            "usageLimited" => {
-                return (
-                    SessionState::UsageLimited,
-                    "native goal status usageLimited".into(),
-                    Some("usageLimitExceeded".into()),
-                );
-            }
+            "usageLimited" | "active" => {}
             "budgetLimited" => {
                 return (
                     SessionState::GoalBudgetLimited,
@@ -141,7 +135,6 @@ pub fn classify(observed: &Observed) -> (SessionState, String, Option<String>) {
                     None,
                 );
             }
-            "active" => {}
             other => {
                 return (
                     SessionState::Unknown,
@@ -179,7 +172,19 @@ pub fn classify(observed: &Observed) -> (SessionState, String, Option<String>) {
         }
         return (SessionState::Running, "thread active".into(), None);
     }
-    if status["type"].as_str() == Some("systemError") {
+    if observed
+        .goal
+        .as_ref()
+        .is_some_and(|goal| goal["status"] == "usageLimited")
+        && !observed.observed_interrupt
+    {
+        return (
+            SessionState::UsageLimited,
+            "native goal status usageLimited".into(),
+            Some("usageLimitExceeded".into()),
+        );
+    }
+    if status["type"].as_str() == Some("systemError") && !observed.quota_failed_turn() {
         return (
             SessionState::Failed,
             "thread status systemError".into(),
@@ -255,6 +260,31 @@ pub fn classify(observed: &Observed) -> (SessionState, String, Option<String>) {
 }
 
 impl Observed {
+    /// A loaded native writer reports systemError after a quota 429. Only
+    /// the exact failed turn's structured cause permits the quota recovery path.
+    pub fn quota_failed_turn(&self) -> bool {
+        self.thread["turns"]
+            .as_array()
+            .and_then(|turns| turns.last())
+            .is_some_and(|turn| {
+                turn["status"] == "failed"
+                    && turn["error"]["codexErrorInfo"] == "usageLimitExceeded"
+            })
+    }
+
+    pub fn ready_for_goal_resume(&self) -> bool {
+        let terminal = self.thread["turns"]
+            .as_array()
+            .and_then(|turns| turns.last())
+            .is_some_and(|turn| matches!(turn["status"].as_str(), Some("completed" | "failed")));
+        terminal
+            && match self.thread["status"]["type"].as_str() {
+                Some("idle" | "notLoaded") => true,
+                Some("systemError") => self.quota_failed_turn(),
+                _ => false,
+            }
+    }
+
     pub fn mode(&self) -> &'static str {
         if self.goal.is_some() {
             "goal"
@@ -311,7 +341,12 @@ impl Observed {
 
 /// One interruption identity: a thread's specific failed turn or goal revision.
 pub fn interruption_id(observed: &Observed) -> String {
-    if let Some(updated) = observed.goal_updated_at() {
+    if let Some(updated) = observed.goal_updated_at()
+        && !observed
+            .goal
+            .as_ref()
+            .is_some_and(|goal| goal["status"] == "active")
+    {
         format!("{}:goal:{updated}", observed.thread_id)
     } else {
         format!(
@@ -454,9 +489,10 @@ mod tests {
             ("sessionBudgetExceeded", SessionState::Failed),
             ("serverOverloaded", SessionState::Failed),
         ] {
-            let thread = json!({"status":{"type":"idle"},"turns":[{"id":"turn1","status":"failed","error":{"codexErrorInfo":kind,"message":"x"}}]});
-            let (state, _, _) = classify(&observed(thread, None));
-            assert_eq!(state, expected, "{kind}");
+            for status in ["idle", "systemError"] {
+                let thread = json!({"status":{"type":status},"turns":[{"id":"turn1","status":"failed","error":{"codexErrorInfo":kind,"message":"x"}}]});
+                assert_eq!(classify(&observed(thread, None)).0, expected, "{kind}");
+            }
         }
         let thread = json!({"status":{"type":"idle"},"turns":[{"id":"turn1","status":"failed","error":{"codexErrorInfo":{"httpConnectionFailed":{"httpStatusCode":429}},"message":"x"}}]});
         let (state, _, _) = classify(&observed(thread, None));
@@ -491,20 +527,17 @@ mod tests {
 
     #[test]
     fn active_flags_distinguish_approval_and_input_waits() {
-        let thread =
-            json!({"status":{"type":"active","activeFlags":["waitingOnApproval"]},"turns":[]});
-        assert_eq!(
-            classify(&observed(thread, None)).0,
-            SessionState::AwaitingApproval
-        );
-        let thread =
-            json!({"status":{"type":"active","activeFlags":["waitingOnUserInput"]},"turns":[]});
-        assert_eq!(
-            classify(&observed(thread, None)).0,
-            SessionState::AwaitingInput
-        );
-        let thread = json!({"status":{"type":"active","activeFlags":[]},"turns":[]});
-        assert_eq!(classify(&observed(thread, None)).0, SessionState::Running);
+        for (flag, expected) in [
+            ("waitingOnApproval", SessionState::AwaitingApproval),
+            ("waitingOnUserInput", SessionState::AwaitingInput),
+        ] {
+            let thread = json!({"status":{"type":"active","activeFlags":[flag]},"turns":[]});
+            for goal in [None, Some(json!({"status":"usageLimited"}))] {
+                assert_eq!(classify(&observed(thread.clone(), goal)).0, expected);
+            }
+        }
+        let running = json!({"status":{"type":"active","activeFlags":[]},"turns":[]});
+        assert_eq!(classify(&observed(running, None)).0, SessionState::Running);
     }
 
     #[test]

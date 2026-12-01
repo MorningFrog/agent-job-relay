@@ -1,6 +1,9 @@
 //! Fenced resume submission and verification in the original thread.
 use super::*;
 
+mod goal;
+use goal::execute_goal;
+
 fn unknown_outcome(error: &anyhow::Error) -> bool {
     let text = format!("{error:#}");
     text.contains("outcome unknown") || text.contains("deadline exceeded")
@@ -185,7 +188,8 @@ pub(super) async fn execute(
             return;
         }
     }
-    if !crate::codex_sessions::resume_window_open(task.earliest_resume_at, quota, now) {
+    let retry_at = task.earliest_resume_at.filter(|_| task.attempts > 0);
+    if !crate::codex_sessions::resume_window_open(retry_at, quota, now) {
         back_to_waiting(
             store,
             task,
@@ -226,145 +230,6 @@ pub(super) async fn execute(
         execute_goal(store, client, rt, task, &observed).await;
     } else {
         execute_normal(store, client, rt, task).await;
-    }
-}
-
-/// Native goal lifecycle restore: status-only `thread/goal/set` through the
-/// app-server write path. Objective, budget and usage are never sent. Success
-/// additionally requires observed executor wake, verified in `reconcile`.
-async fn execute_goal(
-    store: &crate::storage::Store,
-    client: &Client,
-    rt: &mut Runtime,
-    task: &store::TaskRow,
-    before: &Observed,
-) {
-    let now = crate::core::now();
-    // goal/set can update an unloaded thread on disk without waking its executor.
-    // Acquire the native writer through the app-server and recheck the interruption
-    // on that connection. Codex itself rejects a conflicting writer.
-    let loaded = client
-        .rpc(
-            "thread/resume",
-            json!({"threadId":task.thread_id,"excludeTurns":true}),
-            Duration::from_secs(15),
-        )
-        .await;
-    if let Err(error) = loaded {
-        back_to_waiting(
-            store,
-            task,
-            &format!("cannot load original Goal executor: {error:#}"),
-            Some(now + 60_000),
-        )
-        .await;
-        return;
-    }
-    match refresh_thread(store, client, rt, &task.thread_id).await {
-        Ok(current)
-            if current
-                .goal
-                .as_ref()
-                .is_some_and(|g| g["status"] == "usageLimited")
-                && crate::codex_sessions::interruption_id(&current) == task.interruption_id
-                && current.thread["status"]["type"] != "active"
-                && current.last_turn_id() == before.last_turn_id()
-                && current.cwd == task.cwd => {}
-        Ok(_) => {
-            transition(
-                store,
-                task,
-                &["submitting"],
-                "superseded",
-                "Goal or thread activity changed while loading",
-                None,
-            )
-            .await;
-            return;
-        }
-        Err(error) => {
-            back_to_waiting(
-                store,
-                task,
-                &format!("cannot verify loaded Goal: {error:#}"),
-                Some(now + 60_000),
-            )
-            .await;
-            return;
-        }
-    }
-    let thread = task.thread_id.clone();
-    if store
-        .read(move |db| store::session_policy(db, &thread))
-        .await
-        .ok()
-        .flatten()
-        != Some(true)
-    {
-        transition(
-            store,
-            task,
-            &["submitting"],
-            "cancelled",
-            "policy revoked before activating loaded Goal",
-            None,
-        )
-        .await;
-        return;
-    }
-    let result = client
-        .rpc(
-            "thread/goal/set",
-            json!({"threadId":task.thread_id,"status":"active","origin":"automatic"}),
-            Duration::from_secs(10),
-        )
-        .await;
-    match result {
-        Ok(value) => {
-            let status = value["goal"]["status"].as_str().unwrap_or("unknown");
-            transition(
-                store,
-                task,
-                &["submitting"],
-                "verifying",
-                "goal restored; verifying executor wake",
-                None,
-            )
-            .await;
-            rt.verify_deadline
-                .insert(task.id.clone(), now + VERIFY_DEADLINE);
-            record(
-                store,
-                task,
-                "goal_set",
-                "accepted",
-                &format!("goal status {status}"),
-            )
-            .await;
-        }
-        Err(error) if unknown_outcome(&error) => {
-            transition(
-                store,
-                task,
-                &["submitting"],
-                "verifying",
-                "goal set outcome unknown; reconciling without replay",
-                None,
-            )
-            .await;
-            rt.verify_deadline
-                .insert(task.id.clone(), now + VERIFY_DEADLINE);
-            record(store, task, "goal_set", "unknown", &format!("{error:#}")).await;
-        }
-        Err(error) => {
-            back_to_waiting(
-                store,
-                task,
-                &format!("goal restore rejected: {error:#}"),
-                Some(now + 120_000),
-            )
-            .await;
-        }
     }
 }
 
@@ -552,21 +417,20 @@ pub(super) async fn reconcile(
             .as_ref()
             .and_then(|g| g["status"].as_str())
             .unwrap_or("");
-        let woke = new_turn
-            && observed.thread["turns"]
-                .as_array()
-                .and_then(|t| t.last())
-                .is_some_and(|t| matches!(t["status"].as_str(), Some("inProgress" | "completed")));
-        if matches!(goal_status, "active" | "complete") && woke {
+        if matches!(goal_status, "active" | "complete")
+            && let Ok(Some(turn)) =
+                goal::executor_progress(store, client, task, &observed, baseline).await
+        {
             mark_succeeded(
                 store,
                 task,
                 rt,
                 "native goal lifecycle resumed and executor activity observed",
-                last_turn.as_deref(),
+                Some(&turn),
             )
             .await;
         } else if state == SessionState::UsageLimited
+            && (goal_status == "usageLimited" || last_turn.as_deref() != baseline)
             && current_interruption != task.interruption_id
         {
             transition(

@@ -264,6 +264,16 @@ pub fn enqueue(db: &Connection, input: NewTask<'_>, now: i64) -> Result<Option<S
     if enabled == 0 || state != SessionState::UsageLimited.as_str() {
         return Ok(None);
     }
+    // Activating a usage-limited Goal can leave its old quota-failed turn
+    // visible until the owner starts work. Never enqueue that same turn again.
+    if mode == "goal" && let Some((_, turn)) = interruption_id.rsplit_once(":turn:")
+        && db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM codex_resume_tasks WHERE thread_id=? AND mode='goal'
+             AND ((previous_turn_id=? AND status IN ('submitting','verifying','attention','succeeded'))
+             OR (previous_turn_id IS NULL AND status IN ('submitting','verifying','attention'))))",
+            params![thread_id,turn], |r| r.get::<_,bool>(0))? {
+        return Ok(None);
+    }
     db.execute(
         "UPDATE codex_resume_tasks SET status='superseded', updated_at=?2,
             detail='superseded by a newer interruption'
@@ -318,14 +328,17 @@ fn read_task(row: &rusqlite::Row<'_>) -> rusqlite::Result<TaskRow> {
 
 const TASK_COLUMNS: &str = "id,thread_id,interruption_id,account_id,cwd,mode,status,interrupted_at,earliest_resume_at,attempts,resume_turn_id,detail,previous_turn_id";
 
-pub fn due(db: &Connection, now: i64, limit: u32) -> Result<Vec<TaskRow>> {
+/// The initial reset is an estimate. Once ordinary usage is available, only
+/// an actual preflight retry delay can defer work for the matching account.
+pub fn due(db: &Connection, now: i64, account: &str, limit: u32) -> Result<Vec<TaskRow>> {
     let mut stmt = db.prepare(&format!(
         "SELECT {TASK_COLUMNS} FROM codex_resume_tasks
-         WHERE status='waiting' AND (earliest_resume_at IS NULL OR earliest_resume_at<=?1)
+         WHERE status='waiting' AND (account_id=?3 OR account_id IS NULL)
+           AND (attempts=0 OR earliest_resume_at IS NULL OR earliest_resume_at<=?1)
          ORDER BY interrupted_at ASC LIMIT ?2"
     ))?;
     let rows = stmt
-        .query_map(params![now, limit], read_task)?
+        .query_map(params![now, limit, account], read_task)?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     Ok(rows)
 }
@@ -909,15 +922,15 @@ mod tests {
             )
             .unwrap();
         }
-        assert!(due(&db, 1999, 10).unwrap().is_empty());
-        let ready = due(&db, 2000, 10).unwrap();
+        assert!(due(&db, 1999, "other", 10).unwrap().is_empty());
+        let ready = due(&db, 2000, "acct", 10).unwrap();
         assert_eq!(ready.len(), 3);
         assert_eq!(ready[0].thread_id, "a");
         assert_eq!(
             bulk_policy(&db, &["a".into(), "b".into()], false, 2001).unwrap(),
             2
         );
-        assert_eq!(due(&db, 2000, 10).unwrap().len(), 1);
+        assert_eq!(due(&db, 2000, "acct", 10).unwrap().len(), 1);
         assert!(bulk_policy(&db, &[], true, 2001).is_err());
     }
 

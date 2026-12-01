@@ -112,6 +112,28 @@ pub(crate) async fn desktop_idle(session: &AgentSession) -> Result<bool> {
     }
 }
 
+/// Decode the bounded, versioned activity snapshot returned inside a Desktop
+/// tool receipt. A positive envelope alone carries no thread or turn evidence.
+pub(crate) fn desktop_activity_snapshot(result: &Value) -> Result<Value> {
+    ensure!(
+        result["success"] == true,
+        "Desktop did not acknowledge activity read"
+    );
+    let content = result["contentItems"]
+        .as_array()
+        .context("Desktop activity read has no content")?;
+    ensure!(
+        content.len() == 1 && matches!(content[0]["type"].as_str(), Some("inputText" | "text")),
+        "Desktop activity read has an unsupported content envelope"
+    );
+    serde_json::from_str(
+        content[0]["text"]
+            .as_str()
+            .context("Desktop activity read has no snapshot")?,
+    )
+    .context("Desktop activity snapshot is not JSON")
+}
+
 async fn desktop(session: &AgentSession, operation: DesktopOperation<'_>) -> Result<Value> {
     #[cfg(any(unix, windows))]
     {
@@ -160,24 +182,7 @@ async fn desktop(session: &AgentSession, operation: DesktopOperation<'_>) -> Res
             DesktopOperation::ReadActivity => {
                 let call_id = crate::core::id();
                 let result=tokio::time::timeout(std::time::Duration::from_secs(3), rpc(&mut stream,2,"tools/call",json!({"callerSource":"codex","namespace":"codex_app","tool":"read_thread","threadId":session.registration.caller_thread_id,"callId":call_id,"turnId":call_id,"arguments":{"threadId":session.registration.session_id,"turnLimit":1,"includeOutputs":false,"maxOutputCharsPerItem":0}}))).await.context("Desktop activity read timed out")??;
-                ensure!(
-                    result["success"] == true,
-                    "Desktop did not acknowledge activity read"
-                );
-                let content = result["contentItems"]
-                    .as_array()
-                    .context("Desktop activity read has no content")?;
-                ensure!(
-                    content.len() == 1
-                        && matches!(content[0]["type"].as_str(), Some("inputText" | "text")),
-                    "Desktop activity read has an unsupported content envelope"
-                );
-                serde_json::from_str(
-                    content[0]["text"]
-                        .as_str()
-                        .context("Desktop activity read has no snapshot")?,
-                )
-                .context("Desktop activity snapshot is not JSON")
+                desktop_activity_snapshot(&result)
             }
             DesktopOperation::Deliver(c) => {
                 // Rendering the delegation and appending it to the target chat can

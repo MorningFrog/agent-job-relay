@@ -24,6 +24,11 @@ fn usage_thread(id: &str) -> Value {
     })
 }
 
+fn quota_goal(id: &str) -> Value {
+    json!({"threadId":id, "status":"usageLimited", "objective":"keep", "tokenBudget":500,
+        "tokensUsed":400,"timeUsedSeconds":19,"createdAt":1_795_939_730_i64,"updatedAt":1_796_111_954_i64})
+}
+
 fn quota_response(account: &str, exhausted: bool, reset_secs: i64) -> Value {
     json!({
         "accountId": account,
@@ -60,8 +65,9 @@ async fn fake_server(stream: tokio::io::DuplexStream, fake: Arc<Mutex<Fake>>) {
                 }
                 "thread/turns/list" => {
                     assert_eq!(params["itemsView"], "notLoaded");
+                    let limit = params["limit"].as_u64().unwrap() as usize;
                     Ok(
-                        json!({"data": f.thread["turns"].as_array().unwrap().last().into_iter().collect::<Vec<_>>() }),
+                        json!({"data":f.thread["turns"].as_array().unwrap().iter().rev().take(limit).collect::<Vec<_>>() }),
                     )
                 }
                 "thread/goal/get" => Ok(json!({"goal": f.goal.clone().unwrap_or(Value::Null)})),
@@ -78,6 +84,10 @@ async fn fake_server(stream: tokio::io::DuplexStream, fake: Arc<Mutex<Fake>>) {
                 "thread/start" | "thread/resume" | "turn/start" | "thread/goal/set" => {
                     f.calls.push((method.clone(), params.clone()));
                     match method.as_str() {
+                        "thread/resume" if f.thread["fixtureWriterHeld"] == true => Err(format!(
+                            "thread {} already has an active writer",
+                            params["threadId"].as_str().unwrap()
+                        )),
                         "thread/start" => {
                             Ok(json!({"thread":{"id":crate::core::id(),"cwd":params["cwd"]}}))
                         }
@@ -86,6 +96,20 @@ async fn fake_server(stream: tokio::io::DuplexStream, fake: Arc<Mutex<Fake>>) {
                                 continue;
                             }
                             Ok(json!({"turn": {"id": "turn-new"}}))
+                        }
+                        "thread/goal/set"
+                            if params["threadId"] == f.thread["id"] && f.goal.is_some() =>
+                        {
+                            // A user pause can reach the original host between its
+                            // positive activation receipt and Relay's wake preflight.
+                            let paused = f.thread["fixturePauseAfterActivation"] == true;
+                            let goal = f.goal.as_mut().unwrap();
+                            goal["status"] = params["status"].clone();
+                            let receipt = json!({"goal":goal});
+                            if paused {
+                                goal["status"] = json!("paused");
+                            }
+                            Ok(receipt)
                         }
                         "thread/goal/set" => Ok(
                             json!({"goal": {"threadId":params["threadId"], "objective":params["objective"], "status": "active"}}),
@@ -235,7 +259,7 @@ async fn usage_limited_discovery_enqueues_and_quota_gates_until_reset_and_new_tu
         .unwrap();
     assert_eq!(f.latest().await.status, "waiting");
     assert!(f.writes("turn/start").is_empty());
-    // Quota recovered but the interruption's own reset time is still ahead.
+    // A fresh positive quota read supersedes a stale future reset estimate.
     f.set_quota("acct", false);
     let future = crate::core::now() + 3_600_000;
     f.store
@@ -244,19 +268,6 @@ async fn usage_limited_discovery_enqueues_and_quota_gates_until_reset_and_new_tu
                 "UPDATE codex_resume_tasks SET earliest_resume_at=?1",
                 [future],
             )?;
-            Ok(())
-        })
-        .await
-        .unwrap();
-    scheduler_tick(&f.store, &f.client, &mut f.rt)
-        .await
-        .unwrap();
-    assert_eq!(f.latest().await.status, "waiting");
-    assert!(f.writes("turn/start").is_empty());
-    // Both gates open: official resume plus a continue turn in the same thread.
-    f.store
-        .call(|db| {
-            db.execute("UPDATE codex_resume_tasks SET earliest_resume_at=0", [])?;
             Ok(())
         })
         .await
@@ -303,8 +314,7 @@ async fn usage_limited_discovery_enqueues_and_quota_gates_until_reset_and_new_tu
 
 #[tokio::test]
 async fn goal_resume_restores_native_lifecycle_and_reschedules_reexhaustion() {
-    let goal = json!({"status": "usageLimited", "objective": "keep", "tokenBudget": 500,
-        "tokensUsed": 400, "updatedAt": 1_796_111_954_i64});
+    let goal = quota_goal("22222222-2222-7222-8222-222222222222");
     let mut thread = usage_thread("22222222-2222-7222-8222-222222222222");
     thread["turns"] = json!([{"id":"turn-old","status":"failed"}]);
     let mut f = fixture(thread, Some(goal)).await;
@@ -337,7 +347,10 @@ async fn goal_resume_restores_native_lifecycle_and_reschedules_reexhaustion() {
     assert_eq!(f.writes("thread/resume")[0]["excludeTurns"], true);
     assert!(f.writes("turn/start").is_empty());
     // Goal active without executor activity is not success.
-    f.fake.lock().unwrap().goal = Some(json!({"status": "active", "updatedAt": 1_796_111_960_i64}));
+    assert_eq!(
+        f.fake.lock().unwrap().goal.as_ref().unwrap()["status"],
+        "active"
+    );
     scheduler_tick(&f.store, &f.client, &mut f.rt)
         .await
         .unwrap();
@@ -352,7 +365,12 @@ async fn goal_resume_restores_native_lifecycle_and_reschedules_reexhaustion() {
         .await
         .unwrap();
     assert_eq!(f.latest().await.status, "succeeded");
-    // A later exhaustion is a new interruption with its own waiting task.
+    // A later exhaustion is a new interruption once its turn has stopped.
+    {
+        let mut fake = f.fake.lock().unwrap();
+        fake.thread["status"] = json!({"type":"systemError"});
+        fake.thread["turns"] = json!([{"id":"reexhausted","status":"failed","error":{"codexErrorInfo":"usageLimitExceeded"}}]);
+    }
     f.fake.lock().unwrap().goal =
         Some(json!({"status": "usageLimited", "updatedAt": 1_796_200_000_i64}));
     f.set_quota("acct", true);
@@ -418,7 +436,7 @@ async fn account_and_workspace_changes_fence_submission() {
         .unwrap();
     let task = f.latest().await;
     assert_eq!(task.status, "waiting");
-    assert!(task.detail.contains("account changed"));
+    assert_eq!(task.attempts, 0);
     assert!(f.writes("turn/start").is_empty());
     // Matching account but a moved workspace cancels instead of resuming.
     f.set_quota("acct", false);
@@ -564,6 +582,12 @@ async fn fake_desktop(
                 let frame = match (method.as_str(), tool.as_str()) {
                     ("tools/list", _) => json!({"id": id, "result": {"tools": [
                         {"name": "read_thread"}, {"name": "send_message_to_thread"}]}}),
+                    ("tools/call", "read_thread") => {
+                        let snapshot = json!({"schemaVersion":1,"thread":{"id":request["params"]["threadId"],
+                            "cwd":"/w","status":{"type":if mode == "unloaded" {"notLoaded"} else {"systemError"}}},
+                            "turns":[{"id":"turn-old","status":"failed"}]});
+                        json!({"id":id,"result":{"success":true,"contentItems":[{"type":"inputText","text":snapshot.to_string()}]}})
+                    }
                     ("tools/call", "send_message_to_thread") => {
                         sends
                             .lock()
@@ -874,4 +898,127 @@ async fn queued_images_reach_one_new_goal_only_after_a_fresh_matching_quota_read
         rows.iter().filter(|r| r["status"] == "cancelled").count(),
         1
     );
+}
+
+#[cfg(unix)]
+#[tokio::test(start_paused = true)]
+async fn writer_held_goal_requires_its_owner_and_native_progress_after_a_lost_wake_receipt() {
+    let tid = "22222222-2222-7222-8222-222222222222";
+    let mut thread = usage_thread(tid);
+    thread["fixtureWriterHeld"] = json!(true);
+    let mut f = fixture(thread, Some(quota_goal(tid))).await;
+    let sends = Arc::new(Mutex::new(Vec::new()));
+    let dir = desktop_tools_dir(&f);
+    tokio::spawn(fake_desktop(
+        tokio::net::UnixListener::bind(dir.join("a.sock")).unwrap(),
+        "unloaded",
+        sends.clone(),
+    ));
+    f.set_quota("acct", false);
+    f.observe().await;
+    scheduler_tick(&f.store, &f.client, &mut f.rt)
+        .await
+        .unwrap();
+    assert_eq!(f.latest().await.status, "waiting");
+    assert!(f.writes("thread/goal/set").is_empty());
+    assert!(sends.lock().unwrap().is_empty());
+    tokio::spawn(fake_desktop(
+        tokio::net::UnixListener::bind(dir.join("b.sock")).unwrap(),
+        "send_silent",
+        sends.clone(),
+    ));
+    // The retry delay still applies even though account quota is available.
+    scheduler_tick(&f.store, &f.client, &mut f.rt)
+        .await
+        .unwrap();
+    assert_eq!(f.writes("thread/resume").len(), 1);
+    f.store
+        .call(|db| {
+            db.execute("UPDATE codex_resume_tasks SET earliest_resume_at=0", [])?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+    scheduler_tick(&f.store, &f.client, &mut f.rt)
+        .await
+        .unwrap();
+    assert_eq!(f.latest().await.status, "verifying");
+    assert_eq!(sends.lock().unwrap().len(), 1);
+    assert_eq!(f.writes("thread/goal/set").len(), 1);
+    assert!(f.writes("turn/start").is_empty());
+    f.store
+        .call(|db| store::reconcile_boot(db, crate::core::now()))
+        .await
+        .unwrap();
+    f.rt.verify_deadline.clear();
+    let mut turns = f.fake.lock().unwrap().thread["turns"]
+        .as_array()
+        .unwrap()
+        .clone();
+    turns.push(json!({"id":"wake","status":"completed"}));
+    f.fake.lock().unwrap().thread["turns"] = json!(turns);
+    scheduler_tick(&f.store, &f.client, &mut f.rt)
+        .await
+        .unwrap();
+    assert_eq!(f.latest().await.status, "verifying");
+    turns.push(json!({"id":"native","status":"inProgress"}));
+    f.fake.lock().unwrap().thread["turns"] = json!(turns);
+    // A second process reading ongoing history can see the open tip as interrupted.
+    turns[2]["status"] = json!("completed");
+    turns.push(json!({"id":"tip", "status":"interrupted"}));
+    f.fake.lock().unwrap().thread["turns"] = json!(turns);
+    scheduler_tick(&f.store, &f.client, &mut f.rt)
+        .await
+        .unwrap();
+    assert_eq!(f.latest().await.status, "succeeded");
+    assert_eq!(sends.lock().unwrap().len(), 1);
+    assert_eq!(f.writes("thread/goal/set").len(), 1);
+}
+
+#[tokio::test]
+async fn active_goal_with_a_quota_failed_turn_only_wakes_the_existing_goal_once() {
+    let tid = "22222222-2222-7222-8222-222222222222";
+    let mut goal = quota_goal(tid);
+    goal["status"] = json!("active");
+    let mut thread = usage_thread(tid);
+    thread["status"] = json!({"type":"systemError"});
+    let mut f = fixture(thread, Some(goal)).await;
+    f.set_quota("acct", false);
+    f.observe().await;
+    for _ in 0..2 {
+        scheduler_tick(&f.store, &f.client, &mut f.rt)
+            .await
+            .unwrap();
+    }
+    assert_eq!(f.latest().await.status, "verifying");
+    assert_eq!(f.writes("turn/start").len(), 1);
+    assert!(f.writes("thread/goal/set").is_empty());
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn owner_wake_respects_a_user_pause_after_goal_activation() {
+    let tid = "22222222-2222-7222-8222-222222222222";
+    let mut thread = usage_thread(tid);
+    thread["fixtureWriterHeld"] = json!(true);
+    thread["fixturePauseAfterActivation"] = json!(true);
+    let mut f = fixture(thread, Some(quota_goal(tid))).await;
+    let sends = Arc::new(Mutex::new(Vec::new()));
+    let socket = tokio::net::UnixListener::bind(desktop_tools_dir(&f).join("owner.sock")).unwrap();
+    tokio::spawn(fake_desktop(socket, "content", sends.clone()));
+    f.set_quota("acct", false);
+    f.observe().await;
+    for _ in 0..2 {
+        scheduler_tick(&f.store, &f.client, &mut f.rt)
+            .await
+            .unwrap();
+    }
+    assert_eq!(
+        f.fake.lock().unwrap().goal.as_ref().unwrap()["status"],
+        "paused"
+    );
+    assert_eq!(f.writes("thread/goal/set").len(), 1);
+    assert!(sends.lock().unwrap().is_empty());
+    assert!(f.writes("turn/start").is_empty());
+    assert_ne!(f.latest().await.status, "succeeded");
 }
