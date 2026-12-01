@@ -128,7 +128,7 @@ Ordinary terminal `connect --request-label <brief-task>` returns `needs_confirma
 
 ## Manage Codex sessions and auto resume
 
-Current development source discovers the Codex sessions accessible to the current user and shows them on the Web UI's **Codex 会话 / Sessions** page: state, workspace, source, Normal/Goal mode, shared account quota windows and per-session auto-resume checkboxes. Auto resume is opt-in and defaults to off; the global default only affects newly created sessions. Only sessions paused by account quota exhaustion (`usageLimitExceeded` / Goal `usageLimited`) are ever auto-resumed, after the quota actually recovers, in the original thread. The same operations are available through the `codex_sessions`, `codex_session`, `codex_session_policy`, `codex_sessions_bulk_policy`, `codex_session_settings`, `codex_session_refresh`, `codex_resume_cancel` and `codex_resume_retry` MCP tools. Real quota-triggered resume and the Desktop IPC route are experimental; see [Codex sessions](codex-sessions.md) for states, policy semantics, resume routing and verification limits.
+Open **Codex 会话** in the Web UI to inspect quota windows, opt individual chats into automatic recovery or add a new ordinary or Goal chat under **延迟发送**. The new-chat composer accepts a workspace, prompt and images. Each operation waits for verified account quota. [Session guide and verification limits](codex-sessions.md)
 
 ## Recover notifications
 

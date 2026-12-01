@@ -25,6 +25,7 @@ Use the same launcher and state profile as the affected plugin or task. Keep the
 | History appears missing | Compare explicit state arguments, AJR_STATE_DIR and the launcher's [recorded/default profile](commands.md#choose-the-entry-point-and-profile). |
 | Notification does not arrive | Inspect session/delivery state and preview [same-chat recovery](usage.md#recover-notifications). |
 | `goal_wait_pending` during reconnect | Follow the original wait's continuation action; do not submit again or repeat the pause question. See [goal handoff recovery](goal-waiting.md#recover-an-existing-handoff). |
+| Original chat received final results while Relay still shows `retry_wait` | Inspect the attempt's error and the original delegation turn. Use the read-only preview, then record a verified match on the fixed runtime. [Final receipt recovery](goal-waiting.md#recover-a-final-message-with-a-missing-ack) |
 | Monitor rule has not fired | Check saved/applied revision, condition and trigger evidence. Rules fire once per revision; see [monitoring](runtime-monitoring.md#install-persistent-rules). |
 | Storage quota or backup error | Inspect `data status`; use [data maintenance](data-maintenance.md) for protected records, budgets and backup diagnostics. |
 

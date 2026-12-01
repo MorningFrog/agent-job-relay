@@ -4,7 +4,7 @@
 
 ## Scope and baseline
 
-Distribute one Rust/MCP runtime through ChatGPT Desktop/Codex, Claude Code and OpenCode plugins. Pushing, publishing and official submissions require final confirmation. Release operations are manual. GitHub Release 0.1.27 remains the published baseline. Source 0.1.28 includes the Actions release route, Goal-lifetime default pause approval and compact MCP guidance and results. See the [release handoff](release.md#current-release-handoff).
+Distribute one Rust/MCP runtime through ChatGPT Desktop/Codex, Claude Code and OpenCode plugins. Pushing, publishing and official submissions require final confirmation. GitHub Release 0.1.29 is the current published baseline. [Release handoff](release.md#current-release-handoff)
 
 This is the sole project backlog. Current functionality, completed acceptance and version-specific evidence are maintained in [implementation status](IMPLEMENTATION_STATUS.md) and [live verification](live-e2e.md); changes by version are in [CHANGELOG](../CHANGELOG.md). Keep future work and explicit deferrals here.
 
@@ -24,6 +24,7 @@ This is the sole project backlog. Current functionality, completed acceptance an
 - [ ] **P1:** natively qualify Windows self-update/self-removal with loaded global CLI/daemon/MCP images, qualify active-run package replacement separately, and verify actual Desktop refresh/reconnection. Public-host fixtures and Linux package replacement do not establish these outcomes.
 - [ ] **P1, maintainer:** verify revocation/removal of the unused bootstrap publication token/secret; successful OIDC publication does not prove credential cleanup.
 - [ ] **P1:** verify additional ChatGPT Desktop versions, Windows single-command authorization under restricted permissions, results completed while ChatGPT Desktop is closed, real multi-day renewal and receiver deduplication. Keep the completed Linux/Windows same-chat continuation acceptance complete; do not repeat it merely to refill evidence.
+- [ ] Verify automatic final-receipt reconciliation after an actual Desktop disconnect on the updated installation. The original 0.1.29 late response is correlated read-only and fault injection passes on Linux. [Goal receipts](goal-waiting.md#recover-a-final-message-with-a-missing-ack)
 - [ ] **P1:** qualify the source 0.1.27 Goal envelope fix in installed Desktop/real-model use, including fast completion and feedback re-pause. The 2026-11-12 user failure is traced to 0.1.26 rejecting native `inputText`; source accepts it and normalized `text` while retaining owning-host idle checks, original IDs/accounting and delivery fences. Protocol regressions do not close installed acceptance. Capture original wait/control/delivery/host state for other resume failures and the separate earlier `blocked` report.
 - [ ] **P1:** qualify actual Desktop UI/real-model temporary goal feedback and re-pause, including final-completion races, interruption and goal changes; qualify Windows controller/installed workflow separately. Actual Codex with a simulated model/endpoint covers the protocol, not these host acceptance results.
 - [ ] **P1:** qualify the new direct MCP form in actual Desktop and a specifically observed real-model three-round workflow, including initial permission, one natural reply, decline/no reply and plugin-text refusal. Verify that the default approval is reused after more than 16 jobs and a later same-binding continuation, with no additional consent prompt. For explicitly bounded approvals, verify that the Agent continues authorized foreground work after the last slot. Retain evidence for other post-completion host blockers. Windows goal/controller, changed-host goal handling and long-duration savings remain separate. Consent-free suspension and stronger replacement fencing require host support; do not reopen the already verified approval→pause behavior.
@@ -74,9 +75,9 @@ Runtime 0.1.12+ supports bounded structured progress and repeated stage/step/met
 
 ## Codex session manager and auto resume
 
-- [x] Session registry with event-driven discovery, eleven-state classification, double-fenced per-session policy inheritance, shared generic quota monitoring, interruption-deduplicated fair scheduling, ownership-routed executors and the Sessions Web page/MCP tools are implemented with simulated-protocol behavioral coverage and live read-only discovery verification. See [Codex sessions](codex-sessions.md).
-- [ ] **P1:** qualify real quota-triggered resume end to end for a normal session and a Goal session after an actual account reset, verifying the original thread's new turn and the native Goal lifecycle without consuming credits or switching accounts. The verification account's reset time was hours away, so execution remains simulated-only.
-- [ ] **P1:** qualify the Desktop IpcRouter owner route with a running Desktop listener (the socket existed but refused connections during verification) and additional Codex/Desktop versions; keep it experimental until then.
+- [x] The Sessions UI supports opt-in recovery and durable text/image submission to new ordinary and Goal chats. Linux isolated native-Codex checks cover daemon restart, long-history Goal recovery and first-turn image delivery. [Codex sessions](codex-sessions.md)
+- [ ] **P1:** qualify a production quota reset and real-model continuation in an opted-in chat, plus deferred image delivery, on the original account.
+- [ ] **P1:** qualify a writer-held ordinary Desktop chat and native Goal activation on an owning host that exposes the operation. Check additional Desktop and Codex versions.
 - [ ] **P2:** qualify Windows session discovery/resume behavior and multi-day/multi-cycle waiting across OS restarts and sleep on real hardware.
 
 ## Cancelled work

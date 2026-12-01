@@ -24,7 +24,7 @@ Tasks run in the background. Agents pick up when needed.
 | 结果与历史 | 汇总原运行的终态，提供有界输出及按需查询的事件和日志 |
 | 绑定会话的通知 | 将结果投递到发起会话，在宿主支持时续接聊天 |
 | 本地任务面板 | 通过 CLI 或随包 Web UI 检查任务、设置输出/静默/时长规则并停止任务 |
-| Codex 会话管理（实验性） | 自动发现 Codex 会话，共享账户额度监控，按会话独立启用额度耗尽后的自动恢复，支持普通与 Goal 会话；见[设计与边界](docs/codex-sessions.md) |
+| Codex 会话管理（实验性） | 额度恢复后自动接续已启用恢复的会话，也可为新的普通或 Goal 聊天预排 prompt 和图片。[会话指南](docs/codex-sessions.md) |
 | 数据维护 | 自动归档、滚动备份，以及显式恢复到新数据目录 |
 
 **已发布运行时支持 Linux x86_64/glibc 和 Windows x86_64。** ChatGPT Desktop 同聊天续接已在两者上通过实验性私有接口验证，Windows 验证使用 Full access 权限。Codex CLI 和 Claude Code 开发框架提供收件箱，不会自动继续聊天。OpenCode V1 属于实验性支持，实际加载器已配合模拟模型验证。开发源码新增[实验性 macOS ARM64 适配与交叉构建入口](docs/macos-arm64.md)，已完成交叉构建，未做 Mac 测试或原生验收，尚无已发布的 Mac 包。其他 ARM 平台仍不支持。能力说明见[功能与支持范围](docs/features.md)，已验证版本见[真实验证记录](docs/live-e2e.md)。
@@ -119,7 +119,7 @@ ajr inspect <job-id>
 
 任务／告警页头在标题旁显示当前运行数和排队数，不再累计历史提醒。任务详情默认显示终端输出，可选择跟随新内容。进度、反馈／通知、规则和事件放在独立标签中；展开执行信息可查看完整命令及原始 ID。
 
-开发源码在任务面板中新增实验性 Sessions 页：自动发现 Codex 会话，展示账户额度窗口和逐会话自动恢复开关，并在账户额度重置后按会话选择在原 Thread 中恢复执行。真实额度触发的恢复与 Desktop Owner 路径尚未实测验证；见 [Codex 会话管理](docs/codex-sessions.md)。
+在开发版打开 **Codex 会话 → 延迟发送**，可在额度耗尽时选择工作目录和普通或 Goal 模式，预先提交 prompt 和图片。守护进程核实账户额度后发送到新聊天。已有会话可单独启用自动恢复，在原聊天中接续中断的任务。[Codex 会话管理](docs/codex-sessions.md)
 
 运行时 0.1.21+ 会在列表、详情和全文搜索中展示提交的远程 launch 命令，区分本地观察目录与远端执行目录，并明确提示 attach 缺少命令元数据。此改动需要运行时 0.1.21 或更新版本，见[远程命令查看](docs/remote-execution.md#inspect-submitted-commands-0121)。
 

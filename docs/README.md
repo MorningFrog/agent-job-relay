@@ -32,7 +32,7 @@ Choose the task you need below. Installation, everyday operation, maintenance an
 |---|---|
 | Submit a job, read results or recover same-chat notifications / 提交任务、查看结果、恢复通知 | [Usage walkthrough](usage.md) |
 | Pause a goal while Relay jobs run / 后台任务期间暂停 goal | [Goal waiting](goal-waiting.md) (experimental) |
-| Manage Codex sessions and auto resume after quota exhaustion / 管理 Codex 会话与额度耗尽后自动恢复 | [Codex sessions](codex-sessions.md) (experimental) |
+| Continue a quota-limited chat or queue a new text/image task / 恢复原会话或为新聊天预排图文任务 | [Codex sessions](codex-sessions.md) (experimental) |
 | Launch/attach remote commands or observe a workflow attempt / 远程命令和工作流观察 | [Remote execution](remote-execution.md) (0.1.12+) |
 | Look up CLI commands, profiles or MCP equivalents / 查询命令、数据目录和 MCP 工具 | [Command reference](commands.md) |
 | Inspect/watch, add rules, use Web UI or stop work / 检查任务、监控、面板和停止 | [Runtime monitoring and Web UI](runtime-monitoring.md) |

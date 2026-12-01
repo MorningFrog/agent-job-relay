@@ -53,7 +53,7 @@ Use the same launcher and profile to check `--version`, `doctor` and `list`. Fin
 
 Runtime 0.1.12+ replaces older same-profile daemons on runtime-starting operations, including session binding/submission and `ui`; applied native runtime updates also restart an online daemon. Equal/newer peers are reused. Doctor and ordinary read-only queries do not start or replace daemons. Versions before 0.1.12 need a manual same-profile `daemon stop` after their jobs finish; an updated native bundle can select that profile with `daemon stop --install-root <original-installation>`.
 
-Runtime 0.1.20+ requires schema v14 for bounded queuing; published 0.1.17–0.1.19 use v12 and 0.1.12–0.1.16 use v11. Older profiles migrate only after old daemons stop and old runs finish. Older binaries refuse newer schemas and may not understand external-task records. Preserve backups, never downgrade a used database and keep matching runtimes/target identity for remote tasks. See [data maintenance](data-maintenance.md) and [remote task requirements](remote-execution.md).
+Development source uses schema v16 for Codex messages and resume evidence. Release 0.1.29 uses v15 and releases 0.1.20–0.1.28 use v14. Finish older runs before migrating the selected profile. Keep its backups and use matching runtimes for remote tasks. [Data maintenance](data-maintenance.md) · [Remote task requirements](remote-execution.md)
 
 ## Update the terminal command
 
