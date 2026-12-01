@@ -213,11 +213,10 @@ class ReleaseTests(unittest.TestCase):
         body = (self.directory / "release-notes.md").read_text() + f"\n<!-- AgentJobRelay candidate 123 {self.revision} next -->"
         return {"body": body, "tag_name": "v" + self.version, "target_commitish": self.revision, "prerelease": True, "draft": True, "id": release_id}
 
-    def stage_receipt(self, key="runtime"):
+    def publish_receipt(self, key="runtime"):
         entry = self.meta[key]
         return {
             "name": entry["name"], "version": entry["version"], "integrity": entry["integrity"],
-            "stageId": "11111111-1111-4111-8111-111111111111",
         }
 
     @contextmanager
@@ -568,7 +567,7 @@ class ReleaseTests(unittest.TestCase):
         metadata.write_checksums(self.directory)
         with self.assertRaisesRegex(ValueError, "Development-only packages"):
             self.validate()
-        with patch.object(sys, "argv", ["release_actions.py", "stage", "--allow-unreleased"]), patch.object(actions, "stage_release") as publish, self.assertRaises(SystemExit) as stopped, patch("sys.stderr", new=io.StringIO()):
+        with patch.object(sys, "argv", ["release_actions.py", "publish", "--allow-unreleased"]), patch.object(actions, "publish_npm") as publish, self.assertRaises(SystemExit) as stopped, patch("sys.stderr", new=io.StringIO()):
             actions.main()
         self.assertEqual(stopped.exception.code, 1)
         publish.assert_not_called()
@@ -639,17 +638,17 @@ class ReleaseTests(unittest.TestCase):
         credentials.assert_not_called()
         github.assert_not_called()
 
-    def test_only_staging_child_receives_github_oidc_request_environment(self):
+    def test_only_npm_publisher_receives_github_oidc_request_environment(self):
         oidc = {"ACTIONS_ID_TOKEN_REQUEST_URL": "https://example.invalid",
                 "ACTIONS_ID_TOKEN_REQUEST_TOKEN": "fake-oidc-request-token"}
         inherited = {"NPM_STAGE_TOKEN": "stage-token", "NPM_TOKEN": "other-token",
                      "NODE_AUTH_TOKEN": "inherited", "NPM_ID_TOKEN": "fake-npm-id-token",
                      "GH_TOKEN": "github", "NPM_CONFIG_REGISTRY": "https://foreign.invalid"}
         with patch.dict(os.environ, {**oidc, **inherited}):
-            for mode in ("public", "stage"):
+            for mode in ("public", "publish"):
                 with actions.npm_environment(mode) as env:
                     for name, value in oidc.items():
-                        self.assertEqual(env.get(name), value if mode == "stage" else None)
+                        self.assertEqual(env.get(name), value if mode == "publish" else None)
                     self.assertTrue(inherited.keys().isdisjoint(env))
                     config = Path(env["npm_config_userconfig"]).read_text()
                     self.assertIn(actions.REGISTRY, config)
@@ -660,27 +659,27 @@ class ReleaseTests(unittest.TestCase):
         with patch.dict(os.environ, {"NPM_STAGE_TOKEN": "unused",
                                      "ACTIONS_ID_TOKEN_REQUEST_TOKEN": "",
                                      "ACTIONS_ID_TOKEN_REQUEST_URL": "https://example.invalid"}):
-            with self.assertRaisesRegex(ValueError, "id-token: write"), actions.npm_environment("stage"):
-                self.fail("Staging started without OIDC")
+            with self.assertRaisesRegex(ValueError, "id-token: write"), actions.npm_environment("publish"):
+                self.fail("Publishing started without OIDC")
 
     def test_selected_release_operation_is_bound_to_the_actual_event_and_checkout(self):
         event = self.root / "event.json"
-        event.write_text(json.dumps({"inputs": {"operation": "stage", "candidate_run_id": "123"}}))
+        event.write_text(json.dumps({"inputs": {"operation": "publish", "candidate_run_id": "123"}}))
         env = {"GITHUB_ACTIONS": "true", "GITHUB_EVENT_NAME": "workflow_dispatch",
                "GITHUB_REPOSITORY": actions.REPOSITORY, "GITHUB_REF": "refs/heads/main",
                "GITHUB_SHA": self.revision, "EXPECTED_RELEASE_REVISION": "",
                "GITHUB_WORKFLOW_REF": f"{actions.REPOSITORY}/.github/workflows/release-publish.yml@refs/heads/main",
                "GITHUB_EVENT_PATH": str(event)}
         with patch.dict(os.environ, env), patch.object(actions, "command", return_value=self.revision):
-            self.assertEqual(actions.verify_workflow("stage", "123"), self.revision)
+            self.assertEqual(actions.verify_workflow("publish", "123"), self.revision)
             for operation, selected, error in (("finalize", "123", "dispatch selection"),
-                                               ("stage", "456", "candidate differs"),
+                                               ("publish", "456", "candidate differs"),
                                                ("prepare", "", "outside its selected workflow")):
                 with self.subTest(operation=operation, selected=selected), self.assertRaisesRegex(ValueError, error):
                     actions.verify_workflow(operation, selected)
         with patch.dict(os.environ, env), patch.object(actions, "command", return_value="b" * 40):
             with self.assertRaisesRegex(ValueError, "Checkout differs"):
-                actions.verify_workflow("stage", "123")
+                actions.verify_workflow("publish", "123")
 
     def test_prepare_checks_source_without_publishing_credentials(self):
         with patch.object(actions, "actions_context", return_value=self.revision), patch.object(actions, "github", return_value={"full_name": actions.REPOSITORY}), patch.object(actions, "check_tag", return_value=False) as tag, patch.object(actions, "github_list", return_value=[]), patch.object(actions, "registry_version", return_value=None), patch.object(actions, "command") as npm, patch.object(actions, "request") as exchange, patch.object(actions, "output"), patch.object(actions, "summary"):
@@ -700,59 +699,59 @@ class ReleaseTests(unittest.TestCase):
         github.assert_not_called()
         command.assert_not_called()
 
-    def test_trusted_stage_uploads_exact_tarball_once_and_records_review_evidence(self):
+    def test_trusted_publish_uploads_the_exact_tarball_once(self):
         entry = self.meta["runtime"]
         tarball = self.directory / entry["tarball"]
-        receipt = self.stage_receipt()
+        receipt = self.publish_receipt()
         env = {"npm_config_userconfig": str(self.root / "npmrc")}
         reply = json.dumps({entry["name"]: receipt})
         with patch.object(actions, "command", return_value=reply) as npm, patch.object(actions, "summary") as summary:
-            actions.stage_package(entry, tarball, "next", env)
+            actions.publish_package(entry, tarball, "next", env)
         npm.assert_called_once_with(
-            ["npm", "stage", "publish", tarball, "--ignore-scripts", "--access=public",
+            ["npm", "publish", tarball, "--ignore-scripts", "--access=public",
              "--tag=next", "--json", f"--registry={actions.REGISTRY}"],
             env=env, cwd=self.root,
         )
         messages = [call.args[0] for call in summary.call_args_list]
         self.assertIn(metadata.sha256(tarball), messages[0])
-        self.assertIn(receipt["stageId"], messages[1])
+        self.assertIn(entry["name"], messages[1])
 
-    def test_trusted_stage_refuses_malformed_or_conflicting_acknowledgements(self):
+    def test_trusted_publish_refuses_malformed_or_conflicting_acknowledgements(self):
         entry = self.meta["runtime"]
         env = {"npm_config_userconfig": str(self.root / "npmrc")}
         for field, value in (("name", "foreign"), ("version", "9.9.9"),
-                             ("integrity", "foreign"), ("stageId", "invalid")):
-            reply = json.dumps({**self.stage_receipt(), field: value})
+                             ("integrity", "foreign")):
+            reply = json.dumps({**self.publish_receipt(), field: value})
             with self.subTest(field=field), patch.object(actions, "command", return_value=reply) as npm, patch.object(actions, "summary") as summary:
-                with self.assertRaisesRegex(ValueError, "Inspect the npm staging inventory"):
-                    actions.stage_package(entry, self.directory / entry["tarball"], "next", env)
+                with self.assertRaisesRegex(ValueError, "Check Trusted Publisher settings"):
+                    actions.publish_package(entry, self.directory / entry["tarball"], "next", env)
                 npm.assert_called_once()
                 summary.assert_called_once()
 
-    def test_partial_staging_reports_first_ack_and_does_not_repeat_uncertain_upload(self):
-        first = self.stage_receipt()
-        failed = actions.CommandError(["npm", "stage"], 1, "E409")
+    def test_partial_publish_reports_first_ack_and_does_not_repeat_uncertain_upload(self):
+        first = self.publish_receipt()
+        failed = actions.CommandError(["npm", "publish"], 1, "E409")
         env = {"npm_config_userconfig": str(self.root / "npmrc")}
         with patch.object(actions, "validate", return_value=self.candidate), patch.object(actions, "check_registry_selection", return_value=dict.fromkeys(metadata.PACKAGES)), patch.object(actions, "find_release", return_value=None), patch.object(actions, "npm_environment") as credentials, patch.object(actions, "command", side_effect=[json.dumps(first), failed]) as npm, patch.object(actions, "summary") as summary, patch.object(actions, "draft_release") as draft:
             credentials.return_value.__enter__.return_value = env
-            with self.assertRaisesRegex(ValueError, "E409.*Inspect the npm staging inventory"):
-                actions.stage_release(self.directory, "123")
-        self.assertEqual([call.args[0][3].name for call in npm.call_args_list],
+            with self.assertRaisesRegex(ValueError, "E409.*Check Trusted Publisher settings"):
+                actions.publish_npm(self.directory, "123")
+        self.assertEqual([call.args[0][2].name for call in npm.call_args_list],
                          [self.meta[key]["tarball"] for key in metadata.PACKAGES])
-        self.assertIn(first["stageId"], summary.call_args_list[1].args[0])
+        self.assertIn(first["name"], summary.call_args_list[1].args[0])
         draft.assert_not_called()
 
     def test_conflicting_public_version_stops_before_draft_or_upload(self):
         with patch.object(actions, "validate", return_value=self.candidate), patch.object(actions, "check_candidate", return_value=self.meta), patch.object(actions, "registry_version", return_value={"name": metadata.PACKAGES["runtime"], "version": self.version, "dist": {"integrity": "foreign"}}), patch.object(actions, "draft_release") as draft:
             with self.assertRaisesRegex(ValueError, "conflict"):
-                actions.stage_release(self.directory, "123")
+                actions.publish_npm(self.directory, "123")
             draft.assert_not_called()
 
-    def test_stage_ignores_already_public_versions_and_preserves_legacy_receipts(self):
+    def test_publish_skips_public_versions_and_preserves_legacy_receipts(self):
         for public, receipt in (({}, set()), (None, {"runtime"})):
-            with self.subTest(public=public, receipt=receipt), patch.object(actions, "validate", return_value=self.candidate), patch.object(actions, "check_registry_selection", return_value={"runtime": public, "opencode": None}), patch.object(actions, "find_release", return_value={"_accepted_npm_packages": receipt}), patch.object(actions, "npm_environment"), patch.object(actions, "stage_package", return_value=True) as stage, patch.object(actions, "summary"):
-                actions.stage_release(self.directory, "123")
-            self.assertEqual([c.args[0]["name"] for c in stage.call_args_list], [metadata.PACKAGES["opencode"]])
+            with self.subTest(public=public, receipt=receipt), patch.object(actions, "validate", return_value=self.candidate), patch.object(actions, "check_registry_selection", return_value={"runtime": public, "opencode": None}), patch.object(actions, "find_release", return_value={"draft": True, "_accepted_npm_packages": receipt}), patch.object(actions, "npm_environment"), patch.object(actions, "publish_package") as publish, patch.object(actions, "summary"):
+                actions.publish_npm(self.directory, "123")
+            self.assertEqual([c.args[0]["name"] for c in publish.call_args_list], [metadata.PACKAGES["opencode"]])
 
     def test_foreign_release_and_assets_are_preserved(self):
         with patch.object(actions, "check_tag"), patch.object(actions, "github", return_value=[{**self.draft(), "body": "foreign"}]), patch.object(actions, "upload_release_asset") as mutation:
@@ -768,7 +767,7 @@ class ReleaseTests(unittest.TestCase):
     def test_local_process_cannot_select_a_write_operation(self):
         with patch.dict(os.environ, {"GITHUB_ACTIONS": "false"}):
             with self.assertRaisesRegex(ValueError, "manual GitHub"):
-                actions.verify_workflow("stage", "123")
+                actions.verify_workflow("publish", "123")
 
     def test_repository_api_uses_the_canonical_path(self):
         with patch.dict(os.environ, {"GH_TOKEN": "fake"}), patch.object(actions, "request", return_value={}) as api:
@@ -778,7 +777,7 @@ class ReleaseTests(unittest.TestCase):
     def test_newer_npm_channel_stops_before_draft_or_upload(self):
         with patch.object(actions, "validate", return_value=self.candidate), patch.object(actions, "check_candidate", return_value=self.meta), patch.object(actions, "public_package", return_value=None), patch.object(actions, "request", return_value={"next": "99.0.0-beta.1"}), patch.object(actions, "draft_release") as draft, patch.object(actions, "command") as mutation:
             with self.assertRaisesRegex(ValueError, "backwards"):
-                actions.stage_release(self.directory, "123")
+                actions.publish_npm(self.directory, "123")
             draft.assert_not_called()
             mutation.assert_not_called()
 
@@ -941,12 +940,12 @@ class ReleaseTests(unittest.TestCase):
             thread.join()
 
     def test_finalization_requires_both_public_tarballs_and_channels_before_any_write(self):
-        with patch.object(actions, "validate", return_value=self.candidate), patch.object(actions, "verify_public_bytes", side_effect=ValueError("not approved")), patch.object(actions, "github") as mutation, patch.object(actions, "command") as commands:
-            with self.assertRaisesRegex(ValueError, "not approved"):
+        with patch.object(actions, "validate", return_value=self.candidate), patch.object(actions, "public_versions_visible", return_value=True), patch.object(actions, "verify_public_bytes", side_effect=ValueError("conflicting bytes")), patch.object(actions, "github") as mutation, patch.object(actions, "command") as commands:
+            with self.assertRaisesRegex(ValueError, "conflicting bytes"):
                 actions.finalize(self.directory, "123")
             mutation.assert_not_called()
             commands.assert_not_called()
-        with patch.object(actions, "validate", return_value=self.candidate), patch.object(actions, "verify_public_bytes") as verify, patch.object(actions, "draft_release", return_value={"id": 1, "draft": True}), patch.object(actions, "check_tag", return_value=True), patch.object(actions, "github") as mutation, patch.object(actions, "command") as commands, patch.object(actions, "summary"):
+        with patch.object(actions, "validate", return_value=self.candidate), patch.object(actions, "public_versions_visible", return_value=True), patch.object(actions, "verify_public_bytes") as verify, patch.object(actions, "draft_release", return_value={"id": 1, "draft": True}), patch.object(actions, "check_tag", return_value=True), patch.object(actions, "github") as mutation, patch.object(actions, "command") as commands, patch.object(actions, "summary"):
             actions.finalize(self.directory, "123")
         verify.assert_called_once_with(self.directory, self.meta, channel="next")
         commands.assert_not_called()
@@ -1104,7 +1103,7 @@ class ReleaseTests(unittest.TestCase):
                 actions.read_receipt(asset(data), self.candidate, match)
 
     def test_completed_publication_is_idempotent_without_any_remote_write(self):
-        with patch.object(actions, "validate", return_value=self.candidate), patch.object(actions, "verify_public_bytes"), patch.object(actions, "draft_release", return_value={**self.draft(), "draft": False}), patch.object(actions, "check_tag", return_value=True), patch.object(actions, "command") as command, patch.object(actions, "github") as github, patch.object(actions, "summary"):
+        with patch.object(actions, "validate", return_value=self.candidate), patch.object(actions, "public_versions_visible", return_value=True), patch.object(actions, "verify_public_bytes"), patch.object(actions, "draft_release", return_value={**self.draft(), "draft": False}), patch.object(actions, "check_tag", return_value=True), patch.object(actions, "command") as command, patch.object(actions, "github") as github, patch.object(actions, "summary"):
             actions.finalize(self.directory, "123")
         command.assert_not_called()
         github.assert_not_called()
@@ -1268,7 +1267,7 @@ class ReleaseTests(unittest.TestCase):
         env = {"GITHUB_WORKFLOW_REF": actions.RELEASE_ALL_REF, "GITHUB_EVENT_PATH": str(event)}
         for inputs in ({}, {"dry_run": "true"}, {"dry_run": True}, {"dry_run": 0}):
             event.write_text(json.dumps({"inputs": inputs}))
-            for step in ("stage", "finalize", "check"):
+            for step in ("publish", "finalize", "check"):
                 with self.subTest(inputs=inputs, step=step), patch.dict(os.environ, env), patch.object(pipeline, "actions_context", return_value=self.revision), patch.object(pipeline, "candidate_run") as candidate, patch.object(pipeline, "dispatch_and_wait") as dispatch:
                     with self.assertRaisesRegex(ValueError, "explicitly unchecking"):
                         pipeline.run_step(step, "123", "latest", False)
@@ -1296,7 +1295,7 @@ class ReleaseTests(unittest.TestCase):
             return children[path]
 
         with patch.dict(os.environ, env), patch.object(pipeline, "actions_context", return_value=self.revision), patch.object(pipeline, "candidate_run") as candidate, patch.object(pipeline, "github", side_effect=api), patch.object(pipeline, "summary"):
-            for index, step in enumerate(("preview", "stage", "finalize", "check"), start=457):
+            for index, step in enumerate(("preview", "publish", "finalize", "check"), start=457):
                 self.assertEqual(pipeline.run_step(step, "123", "latest", True), str(index))
             with self.assertRaisesRegex(ValueError, "candidate differs"):
                 pipeline.run_step("finalize", "999", "latest", True)
@@ -1304,46 +1303,29 @@ class ReleaseTests(unittest.TestCase):
         expected = {"candidate_run_id": "123", "recover_candidate": "true", "expected_revision": self.revision}
         self.assertEqual(posts, [
             ("actions/workflows/release-publish.yml/dispatches", {"ref": "main", "inputs": {**expected, "pipeline_key": f"release-789-{step}", "operation": step}})
-            for step in ("preview", "stage", "finalize")
+            for step in ("preview", "publish", "finalize")
         ] + [
             ("actions/workflows/release-check.yml/dispatches", {"ref": "main", "inputs": {**expected, "pipeline_key": "release-789-check"}})
         ])
 
-    def test_release_all_approval_loads_only_the_explicitly_selected_formal_candidate(self):
-        event = self.root / "event.json"
-        env = {"GITHUB_WORKFLOW_REF": actions.RELEASE_ALL_REF, "GITHUB_EVENT_PATH": str(event)}
-        with patch.dict(os.environ, env), patch.object(actions, "actions_context", return_value=self.revision), patch.object(actions, "command", return_value=self.revision):
-            for operation in ("run", "await-approval"):
-                event.write_text(json.dumps({"inputs": {"dry_run": "true", "candidate_run_id": "123"}}))
-                with self.assertRaisesRegex(ValueError, "explicitly unchecking"):
-                    actions.verify_workflow(operation, "123")
-                event.write_text(json.dumps({"inputs": {"dry_run": "false", "candidate_run_id": "123"}}))
-                with self.assertRaisesRegex(ValueError, "candidate differs"):
-                    actions.verify_workflow(operation, "999")
-                self.assertEqual(actions.verify_workflow(operation, "123"), self.revision)
+    def test_finalization_waits_for_registry_propagation_before_verifying_bytes(self):
+        draft = {**self.draft(), "draft": False}
+        with self.registry_clock() as sleep, patch.object(actions, "validate", return_value=self.candidate), patch.object(actions, "public_package", side_effect=[True, False, True, True, True, True]), patch.object(actions, "check_channel", side_effect=[{"next": self.version}, {}, {"next": self.version}, {}, {"next": self.version}, {"next": self.version}]), patch.object(actions, "verify_public_bytes") as verify, patch.object(actions, "draft_release", return_value=draft), patch.object(actions, "check_tag", return_value=True), patch.object(actions, "summary"):
+            actions.finalize(self.directory, "123")
+        self.assertEqual([call.args for call in sleep.call_args_list], [(5,), (5,)])
+        verify.assert_called_once_with(self.directory, self.meta, channel="next")
 
-    def test_release_all_approval_is_read_only_and_requires_both_versions_on_the_sealed_channel(self):
-        runtime, opencode = metadata.PACKAGES.values()
-        # First only runtime has been approved, then the OpenCode channel propagates.
-        public_states = [True, False, True, True, True, True]
-        channels = [{"next": self.version}, {}, {"next": self.version}, {},
-                    {"next": self.version}, {"next": self.version}]
-        with self.registry_clock() as sleep, patch.object(actions, "validate", return_value=self.candidate) as validate, patch.object(actions, "public_package", side_effect=public_states), patch.object(actions, "check_channel", side_effect=channels) as channel, patch.object(actions, "github") as github, patch.object(actions, "command") as npm, patch.object(actions, "summary"):
-            actions.await_approval(self.directory, "123")
-        validate.assert_called_once_with(self.directory, "123")
-        self.assertEqual([call.args for call in channel.call_args_list],
-                         [(name, "next", self.version) for name in (runtime, opencode)] * 3)
-        self.assertEqual([call.args for call in sleep.call_args_list], [(15,), (15,)])
-        github.assert_not_called()
-        npm.assert_not_called()
+    def test_finalization_times_out_without_publishing_github(self):
+        with self.registry_clock() as sleep, patch.object(actions, "validate", return_value=self.candidate), patch.object(actions, "public_package", return_value=None), patch.object(actions, "check_channel", return_value={}), patch.object(actions, "draft_release") as draft, patch.object(actions, "summary"):
+            with self.assertRaisesRegex(ValueError, "both published npm versions"):
+                actions.finalize(self.directory, "123")
+        self.assertEqual(sum(call.args[0] for call in sleep.call_args_list), 120)
+        draft.assert_not_called()
 
-    def test_release_all_approval_timeout_preserves_the_candidate_without_publication(self):
-        with self.registry_clock() as sleep, patch.object(actions, "validate", return_value=self.candidate), patch.object(actions, "public_package", return_value=None), patch.object(actions, "check_channel", return_value={}), patch.object(actions, "github") as github, patch.object(actions, "command") as npm, patch.object(actions, "summary"):
-            with self.assertRaisesRegex(ValueError, "rerun the failed Release All jobs"):
-                actions.await_approval(self.directory, "123")
-        self.assertEqual(sum(call.args[0] for call in sleep.call_args_list), 3600)
-        github.assert_not_called()
-        npm.assert_not_called()
+    def test_published_github_release_fences_new_npm_writes(self):
+        with patch.object(actions, "validate", return_value=self.candidate), patch.object(actions, "check_registry_selection", return_value=dict.fromkeys(metadata.PACKAGES)), patch.object(actions, "find_release", return_value={**self.draft(), "draft": False}), patch.object(actions, "npm_environment") as credentials, patch.object(actions, "summary"):
+            actions.publish_npm(self.directory, "123")
+        credentials.assert_not_called()
 
     def test_prepare_refuses_a_partially_published_version_before_any_build(self):
         with patch.object(actions, "actions_context", return_value=self.revision), patch.object(actions, "github", return_value={"full_name": actions.REPOSITORY}), patch.object(actions, "check_tag", return_value=False), patch.object(actions, "github_list", return_value=[]), patch.object(actions, "registry_version", return_value={}), patch.object(actions, "command") as command:

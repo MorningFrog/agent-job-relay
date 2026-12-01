@@ -60,7 +60,7 @@ Shared npm candidates contain the native executable, not selected state or secre
 
 ## Manual release authorization
 
-GitHub Actions CI runs with read-only repository access. Manual preparation checks and seals a candidate bound to the original successful Prepare Release run. Preview and Check Release also use read-only access. Stage receives an expiring npm token without bypass 2FA, and a maintainer approves staged packages with 2FA. The separately authorized GitHub finalizer gets contents write after manual selection and verifies both public tarballs and channels before changing a Release. No local CLI login or npm credential enters CI, preparation or finalization. Historical candidates retain their original provider and receipts. See [release operations](release.md) and [contributor policy](../CONTRIBUTING.md).
+GitHub Actions CI runs with read-only repository access. Manual preparation checks and seals a candidate bound to the original successful Prepare Release run. Preview and Check Release also use read-only access. The npm publish job exchanges its GitHub OIDC identity for expiring npm authorization scoped to the package and workflow. It publishes the sealed archives after explicit manual selection. The separately authorized GitHub finalizer gets contents write after manual selection and verifies both public tarballs and channels before changing a Release. No local CLI login or npm credential enters CI, preparation or finalization. Historical candidates retain their original provider and receipts. See [release operations](release.md) and [contributor policy](../CONTRIBUTING.md).
 
 ## Automatic data maintenance
 

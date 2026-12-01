@@ -12,7 +12,7 @@ from release_actions import (RELEASE_ALL_REF, REPOSITORY, actions_context, candi
 
 WORKFLOWS = {
     "prepare": ("release.yml", "Prepare Release"),
-    **{step: ("release-publish.yml", "Publish Release") for step in ("preview", "stage", "finalize")},
+    **{step: ("release-publish.yml", "Publish Release") for step in ("preview", "publish", "finalize")},
     "check": ("release-check.yml", "Check Release"),
 }
 
@@ -113,7 +113,7 @@ def dispatch_and_wait(step, inputs, revision):
 def run_step(step, selected, channel, recovery):
     revision = actions_context()
     require(os.environ.get("GITHUB_WORKFLOW_REF") == RELEASE_ALL_REF, "Pipeline coordination requires the manual Release All workflow")
-    if step in ("stage", "finalize", "check"):
+    if step in ("publish", "finalize", "check"):
         original = require_formal_dispatch().get("candidate_run_id")
         require(not original or original == selected, "The candidate differs from the manual dispatch selection")
     if step == "prepare" and selected:

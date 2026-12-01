@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       dry_run:
-        description: Dry run (prepare or reuse and preview only). Uncheck to publish after npm 2FA approval.
+        description: Dry run (prepare or reuse and preview only). Uncheck to authorize automatic publication.
         type: boolean
         default: true
       candidate_run_id:
@@ -68,7 +68,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           CANDIDATE_RUN_ID: ${{ needs.prepare.outputs.candidate_run_id }}
         run: python3 scripts/release_pipeline.py preview
-  stage:
+  publish:
     needs: [prepare, preview]
     if: github.event.inputs.dry_run == 'false'
     runs-on: ubuntu-24.04
@@ -80,32 +80,13 @@ jobs:
       - uses: actions/setup-python@v7.1.0
         with:
           python-version: '3.12'
-      - name: Stage the exact npm tarballs with Trusted Publishing
+      - name: Publish the exact npm tarballs with Trusted Publishing
         env:
           GH_TOKEN: ${{ github.token }}
           CANDIDATE_RUN_ID: ${{ needs.prepare.outputs.candidate_run_id }}
-        run: python3 scripts/release_pipeline.py stage
-  npm-approval:
-    needs: [prepare, stage]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 65
-    permissions:
-      contents: read
-      actions: read
-    env:
-      CANDIDATE_RUN_ID: ${{ needs.prepare.outputs.candidate_run_id }}
-    steps:
-      - uses: actions/checkout@v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: ./.github/actions/release-candidate
-      - name: Wait for the maintainer's npm approvals to become public
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python3 scripts/release_actions.py await-approval --candidate-run-id "$CANDIDATE_RUN_ID"
+        run: python3 scripts/release_pipeline.py publish
   finalize:
-    needs: [prepare, npm-approval]
+    needs: [prepare, publish]
     runs-on: ubuntu-24.04
     timeout-minutes: 95
     steps:

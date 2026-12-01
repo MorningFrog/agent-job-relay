@@ -8,10 +8,10 @@ on:
         required: true
         type: string
       operation:
-        description: Preview read-only, stage for npm 2FA approval, or finalize GitHub
+        description: Preview read-only, publish exact npm tarballs, or finalize GitHub
         type: choice
         default: preview
-        options: [preview, stage, finalize]
+        options: [preview, publish, finalize]
       recover_candidate:
         description: Allow only release-tooling or documentation repairs since preparation
         type: boolean
@@ -63,9 +63,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 scripts/release_actions.py preview --candidate-run-id "$CANDIDATE_RUN_ID"
-  stage:
+  publish:
     needs: selection
-    if: github.ref == 'refs/heads/main' && inputs.operation == 'stage'
+    if: github.ref == 'refs/heads/main' && inputs.operation == 'publish'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment: release
@@ -80,10 +80,10 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/release-candidate
       - run: env -u ACTIONS_ID_TOKEN_REQUEST_TOKEN -u ACTIONS_ID_TOKEN_REQUEST_URL npm install --global --ignore-scripts --registry=https://registry.npmjs.org npm@11.21.1
-      - name: Stage exact tarballs with npm Trusted Publishing
+      - name: Publish exact tarballs with npm Trusted Publishing
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 scripts/release_actions.py stage --candidate-run-id "$CANDIDATE_RUN_ID"
+        run: python3 scripts/release_actions.py publish --candidate-run-id "$CANDIDATE_RUN_ID"
   finalize:
     needs: selection
     if: github.ref == 'refs/heads/main' && inputs.operation == 'finalize'

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Manual Actions preparation, staged publication and independent verification."""
+"""Manual Actions preparation, trusted npm publication and independent verification."""
 import argparse
 from contextlib import contextmanager
 from concurrent.futures import ThreadPoolExecutor
@@ -31,9 +31,10 @@ RECOVERY_PATHS = frozenset({
     ".github/workflows/release-check.yml", ".github/workflows/release-all.yml",
     ".github/actions/release-candidate/action.yml", "scripts/release_pipeline.py",
     "tests/integration.rs",  # Fixture isolation only; not embedded in payloads.
-    "scripts/release_actions.py", "scripts/test_release.py", "CONTRIBUTING.md",
+    "scripts/release_actions.py", "scripts/test_release.py", "scripts/README.md",
+    "AGENTS.md", "PROJECT_SPEC.md", "CONTRIBUTING.md",
     "README.md", "README.zh-CN.md", "docs/release.md", "docs/testing.md",
-    "docs/architecture.md", "docs/IMPLEMENTATION_STATUS.md", "docs/TODO.md",
+    "docs/architecture.md", "docs/ci.md", "docs/IMPLEMENTATION_STATUS.md", "docs/TODO.md", "docs/security.md",
     "docs/adr/0013-unified-manual-release.md",
 })
 
@@ -139,9 +140,9 @@ def npm_environment(auth):
         for key in list(env):
             if key.lower().startswith("npm_config_") or key in ("NODE_AUTH_TOKEN", "NPM_TOKEN", "NPM_STAGE_TOKEN", "NPM_ID_TOKEN"):
                 env.pop(key)
-        if auth == "stage":
+        if auth == "publish":
             require(all(env.get(key) for key in OIDC_REQUEST_ENV),
-                    "npm Trusted Publishing requires id-token: write on the Stage job in the release environment")
+                    "npm Trusted Publishing requires id-token: write on the npm publish job in the release environment")
             env["npm_config_fetch_retries"] = "0"
         else:
             for key in OIDC_REQUEST_ENV:
@@ -372,47 +373,45 @@ def draft_release(directory, candidate):
     return release
 
 
-def stage_package(entry, tarball, channel, env):
+def publish_package(entry, tarball, channel, env):
     package = f"{entry['name']}@{entry['version']}"
     summary(f"Candidate tarball for `{package}` on `{channel}`. SHA-256 `{sha256(tarball)}`.")
     try:
         result = json.loads(command(
-            ["npm", "stage", "publish", tarball.resolve(), "--ignore-scripts", "--access=public",
+            ["npm", "publish", tarball.resolve(), "--ignore-scripts", "--access=public",
              f"--tag={channel}", "--json", f"--registry={REGISTRY}"],
             env=env, cwd=Path(env["npm_config_userconfig"]).parent,
         ))
-        require(isinstance(result, dict), "Unexpected npm stage publish response")
-        staged = result.get(entry["name"], result)
-        require(isinstance(staged, dict) and staged.get("name") == entry["name"]
-                and staged.get("version") == entry["version"]
-                and staged.get("integrity") == entry["integrity"],
+        require(isinstance(result, dict), "Unexpected npm publish response")
+        published = result.get(entry["name"], result)
+        require(isinstance(published, dict) and published.get("name") == entry["name"]
+                and published.get("version") == entry["version"]
+                and published.get("integrity") == entry["integrity"],
                 "npm CLI tarball manifest or integrity differs from the sealed candidate")
-        stage_id = staged.get("stageId")
-        require(isinstance(stage_id, str)
-                and re.fullmatch(r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}", stage_id),
-                "npm returned an invalid stage ID")
     except (ValueError, CommandError, subprocess.TimeoutExpired) as error:
         reason = "npm command timed out" if isinstance(error, subprocess.TimeoutExpired) else str(error)
-        raise ValueError(f"Stage acknowledgement for {package} could not be verified ({reason}). "
-                         "Inspect the npm staging inventory before retrying this original candidate.") from None
-    summary(f"npm accepted stage `{stage_id}` for `{package}`. Review its channel and downloadable bytes before approving.")
+        raise ValueError(f"npm publication for {package} could not be verified ({reason}). "
+                         "Check Trusted Publisher settings and the public version before retrying this original candidate.") from None
+    summary(f"npm accepted `{package}` on `{channel}`. GitHub finalization will verify public bytes and channel.")
 
 
-def stage_release(directory, run_id):
+def publish_npm(directory, run_id):
     candidate = validate(directory, run_id)
     meta = check_candidate(directory)
     existing = check_registry_selection(meta, candidate["channel"])
     release = find_release(directory, candidate)
+    if release and not release["draft"]:
+        summary("GitHub Release is already public. Continue with read-only npm verification.")
+        return
     accepted = release.get("_accepted_npm_packages", set()) if release else set()
     pending = [key for key in PACKAGES if existing[key] is None and key not in accepted]
     if not pending:
         summary("Both npm packages are public or have legacy upload receipts. Finalize requires matching public bytes and channels.")
         return
 
-    with npm_environment("stage") as env:
+    with npm_environment("publish") as env:
         for key in pending:
-            stage_package(meta[key], directory / meta[key]["tarball"], candidate["channel"], env)
-    summary("After npm validation, compare stage metadata and downloaded SHA-256 with the summary, then approve with 2FA, runtime first. Release All continues after approval. For standalone staging, select Finalize with the same candidate.")
+            publish_package(meta[key], directory / meta[key]["tarball"], candidate["channel"], env)
 
 
 def verify_public_bytes(directory, meta, *, channel=None):
@@ -420,7 +419,7 @@ def verify_public_bytes(directory, meta, *, channel=None):
     def verify(key):
         entry = meta[key]
         published = public_package(entry)
-        require(published is not None, "Both npm versions must be public before verification; finish maintainer approval or retry read-only verification of the same original candidate")
+        require(published is not None, "Both npm versions must be public before verification; inspect the original npm publication")
         if channel is not None:
             require(check_channel(entry['name'], channel, entry['version']).get(channel) == entry['version'],
                     'Public channel has not selected the sealed version; do not move tags automatically')
@@ -462,7 +461,10 @@ def verify_public(directory, *, source_root=None, channel=None):
 
 def finalize(directory, run_id):
     candidate = validate(directory, run_id)
-    verify_public_bytes(directory, check_candidate(directory), channel=candidate["channel"])
+    meta = check_candidate(directory)
+    wait_for_registry(lambda: public_versions_visible(meta, candidate["channel"]), bool,
+                      "both published npm versions on their sealed channel")
+    verify_public_bytes(directory, meta, channel=candidate["channel"])
     release = draft_release(directory, candidate)
     if release["draft"]:
         github(f"releases/{release['id']}", method="PATCH", payload={"draft": False, "make_latest": "true" if candidate["channel"] == "latest" else "false"})
@@ -474,16 +476,6 @@ def public_versions_visible(meta, channel):
     packages = {key: public_package(meta[key]) for key in PACKAGES}
     channels = {key: check_channel(name, channel, meta["version"]) for key, name in PACKAGES.items()}
     return all(packages[key] is not None and channels[key].get(channel) == meta["version"] for key in PACKAGES)
-
-
-def await_approval(directory, run_id):
-    candidate = validate(directory, run_id)
-    meta = check_candidate(directory)
-    summary(f"Review the npm stages against the Publish Release summary, then approve with 2FA, runtime first. Release All is waiting for both packages from candidate `{run_id}`.")
-    wait_for_registry(lambda: public_versions_visible(meta, candidate["channel"]), bool,
-                      "both approved npm versions and their sealed channel; rerun the failed Release All jobs",
-                      timeout=3600, interval=15)
-    summary("Both versions are visible on the sealed npm channel. Finalize will verify the complete tarball bytes before publishing GitHub.")
 
 
 def check_publication(directory, run_id):
@@ -503,9 +495,8 @@ def check_publication(directory, run_id):
 def verify_workflow(operation, run_id):
     allowed = {
         "prepare": ("release.yml",), "seal": ("release.yml",),
-        "run": ("release-publish.yml", "release-check.yml", "release-all.yml"),
-        "preview": ("release-publish.yml",), "stage": ("release-publish.yml",),
-        "await-approval": ("release-all.yml",),
+        "run": ("release-publish.yml", "release-check.yml"),
+        "preview": ("release-publish.yml",), "publish": ("release-publish.yml",),
         "finalize": ("release-publish.yml",), "check": ("release-check.yml",),
     }
     revision = actions_context()
@@ -513,10 +504,7 @@ def verify_workflow(operation, run_id):
         f"{REPOSITORY}/.github/workflows/{file}@refs/heads/main" for file in allowed[operation]
     }, "Release operation is outside its selected workflow")
     require(command(["git", "rev-parse", "HEAD"]).strip() == revision, "Checkout differs from the manual release revision")
-    if os.environ["GITHUB_WORKFLOW_REF"] == RELEASE_ALL_REF:
-        selected = require_formal_dispatch().get("candidate_run_id")
-        require(not selected or selected == run_id, "The candidate differs from the manual dispatch selection")
-    if operation in ("stage", "finalize", "preview"):
+    if operation in ("publish", "finalize", "preview"):
         inputs = dispatch_inputs()
         require(inputs.get("operation", "preview") == operation, "Release operation differs from the manual dispatch selection")
         require(inputs.get("candidate_run_id") == run_id, "The candidate differs from the manual dispatch selection")
@@ -527,7 +515,7 @@ def verify_workflow(operation, run_id):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("operation", choices=["source", "prepare", "run", "seal", "preview", "stage", "await-approval", "finalize", "check"])
+    parser.add_argument("operation", choices=["source", "prepare", "run", "seal", "preview", "publish", "finalize", "check"])
     parser.add_argument("--release", type=Path, default=REPO / ".tmp/release-candidate")
     parser.add_argument("--candidate-run-id", default="")
     parser.add_argument("--channel", choices=["latest", "next"], default="latest")
@@ -555,7 +543,7 @@ def main():
             output("bundle", str(artifact["name"] == "release-candidate-bundle").lower())
             output("revision", run["head_sha"])
         else:
-            operations = {"preview": preview, "stage": stage_release, "await-approval": await_approval,
+            operations = {"preview": preview, "publish": publish_npm,
                           "finalize": finalize, "check": check_publication}
             operations[args.operation](args.release.resolve(), args.candidate_run_id)
     except (ValueError, RuntimeError, KeyError, OSError) as error:

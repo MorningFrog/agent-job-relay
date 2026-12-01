@@ -2,7 +2,7 @@
 
 [Documentation index](README.md) · [Testing](testing.md) · [Manual release](release.md)
 
-`.github/workflows/ci.yml` runs on pull requests targeting `main`, pushes to `main` and manual dispatch. PRs validate GitHub's merge revision. Push, PR and manual runs have separate concurrency groups, and a new run for the same event and ref supersedes an active one. The workflow uses GitHub-hosted runners and needs no external CI service or publication credentials.
+`.github/workflows/ci.yml` runs on pull requests targeting `main`, pushes to `main` and manual dispatch. PRs validate GitHub's merge revision. Push, PR and manual runs have separate concurrency groups, and a new run for the same event and ref supersedes an active one. GitHub-hosted runners complete all CI checks without maintainer approval or publication credentials.
 
 | Check | Coverage |
 |---|---|
