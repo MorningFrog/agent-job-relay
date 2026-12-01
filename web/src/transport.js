@@ -1,7 +1,11 @@
 const MAX_FRAME = 4 * 1024 * 1024;
 
 export async function api(body, token, request = fetch, signal) {
-  const response = await request("/api/request", {
+  return postJson("/api/request", body, token, request, signal);
+}
+
+export async function postJson(path, body, token, request = fetch, signal) {
+  const response = await request(path, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",

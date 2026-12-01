@@ -133,11 +133,10 @@ export const windowLabel = (w) => {
   const scope = w.limit_id && w.limit_id !== "default" ? w.limit_id : "";
   return [scope, w.label, span].filter(Boolean).join(" · ");
 };
-export const filterSessions = (sessions, { state = "all", source = "", workspace = "", mode = "all" }) =>
+export const filterSessions = (sessions, { state = "all", workspace = "", mode = "all" }) =>
   (sessions || []).filter((s) =>
     (state === "all" || s.state === state) &&
     (mode === "all" || s.mode === mode) &&
-    (!source || `${s.source} ${s.originator}`.toLowerCase().includes(source.toLowerCase())) &&
     (!workspace || (s.cwd || "").toLowerCase().includes(workspace.toLowerCase())),
   );
 export const bulkTargets = (sessions) =>

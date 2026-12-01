@@ -13,9 +13,11 @@ const server = await createServer({
   appType: "custom",
 });
 test.after(() => server.close());
-const { SessionsPage, QuotaPanel, SessionDetail } = await server.ssrLoadModule(
+const { SessionsPage } = await server.ssrLoadModule(
   "/src/components/SessionsPage.jsx",
 );
+const { QuotaPanel } = await server.ssrLoadModule("/src/components/QuotaPanel.jsx");
+const { SessionDetail } = await server.ssrLoadModule("/src/components/SessionDetail.jsx");
 const { PageHeader } = await server.ssrLoadModule("/src/components/PageHeader.jsx");
 
 const session = (over = {}) => ({
@@ -25,7 +27,7 @@ const session = (over = {}) => ({
   created_at: 1795939730000, ...over,
 });
 
-test("session filters combine state, mode, source and workspace without mutating input", () => {
+test("session filters combine state, mode and workspace without mutating input", () => {
   const sessions = [
     session(),
     session({ thread_id: "t2", state: "completed", mode: "goal", source: "cli", originator: "codex_cli_rs", cwd: "/work/other" }),
@@ -33,7 +35,6 @@ test("session filters combine state, mode, source and workspace without mutating
   ];
   assert.deepEqual(filterSessions(sessions, { state: "usage_limited" }).map((s) => s.thread_id), ["t1"]);
   assert.deepEqual(filterSessions(sessions, { mode: "goal" }).map((s) => s.thread_id), ["t2"]);
-  assert.deepEqual(filterSessions(sessions, { source: "DESKTOP" }).map((s) => s.thread_id), ["t1", "t3"]);
   assert.deepEqual(filterSessions(sessions, { workspace: "relay" }).map((s) => s.thread_id), ["t1", "t3"]);
   assert.deepEqual(filterSessions(sessions, { state: "usage_limited", workspace: "other" }), []);
   assert.equal(sessions.length, 3);
