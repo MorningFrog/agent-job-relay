@@ -75,9 +75,9 @@ Runtime 0.1.12+ supports bounded structured progress and repeated stage/step/met
 
 ## Codex session manager and auto resume
 
-- [x] The Sessions UI supports opt-in recovery and durable text/image submission to new ordinary and Goal chats. Linux isolated native-Codex checks cover daemon restart, long-history Goal recovery and first-turn image delivery. [Codex sessions](codex-sessions.md)
+- [x] The Sessions UI supports opt-in recovery and durable text/image submission to new ordinary and Goal chats. Linux isolated native-Codex checks cover daemon restart, long-history recovery with free and held native writers, an early quota reset and first-turn image delivery. [Codex sessions](codex-sessions.md)
 - [ ] **P1:** qualify a production quota reset and real-model continuation in an opted-in chat, plus deferred image delivery, on the original account.
-- [ ] **P1:** qualify a writer-held ordinary Desktop chat and native Goal activation on an owning host that exposes the operation. Check additional Desktop and Codex versions.
+- [ ] **P1:** qualify ordinary and Goal recovery through the installed Desktop owner. The isolated owner test uses two native executors and a simulated Desktop tools endpoint. Check additional Desktop and Codex versions.
 - [ ] **P2:** qualify Windows session discovery/resume behavior and multi-day/multi-cycle waiting across OS restarts and sleep on real hardware.
 
 ## Cancelled work

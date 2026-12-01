@@ -8,7 +8,7 @@
 
 - The Codex CLI job-notification adapter provides MCP tools and a durable inbox. Desktop Goal waiting uses the original host to send the notification. Its separate controller reads Goal state and typed final delegations from the pinned profile. Verifying a final delegation proves arrival in that chat. Model execution requires separate evidence.
 
-- The session manager can acquire a native turn writer for an opted-in quota-interrupted chat or a queued new-chat message. Linux tests exercised quota interruption, reset, Goal continuation and new multimodal chats with a simulated account and model. Production quota resets, writer-held Desktop Goal activation and Windows behavior remain unqualified. Conflicting writers keep eligible Goals waiting. [Codex sessions](codex-sessions.md)
+- Session recovery requires the original native writer or a Desktop endpoint that identifies the loaded chat and its terminal turn. Other held writers keep the task waiting. Linux checks with real Codex runtimes covered both writer paths using simulated quota, model and Desktop tools. Production account-reset execution and Windows session recovery remain unqualified. [Codex sessions](codex-sessions.md)
 
 - ChatGPT Desktop transport is opt-in, private and experimental. v0.1.8 is verified with ChatGPT Desktop on Linux and Windows, including same-chat continuation after task completion. Additional host versions, results completed while the host is closed, real multi-day renewal and receiver deduplication remain separate qualifications. An ack remains accepted_by_host; no adapter automatically confirms resume. See [live verification](live-e2e.md).
 

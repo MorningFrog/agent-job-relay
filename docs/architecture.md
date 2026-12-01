@@ -150,7 +150,7 @@ Source 0.1.19 goal recovery projects existing state through `goal_wait/recovery.
 
 ## Codex session registry and auto resume
 
-The session registry separates discovery, per-chat policy, shared quota and interruption-deduplicated resume tasks. The daemon owns a private app-server child. Reads use thread metadata and a single item-free turn. Goal submission loads the native executor and rechecks the interruption before activating the original objective. Schema v16 persists the previous turn ID. Verification compares it with observed executor activity in the same thread.
+The session registry separates discovery, per-chat policy, shared quota and interruption-deduplicated resume tasks. The daemon owns a private app-server child. A fresh positive quota read releases initial reset estimates for the same account while preserving preflight retry delays. The worker loads a free Goal executor, or verifies the original terminal turn on a loaded Desktop owner and wakes it over the same connection. The native status update preserves objective, budget and accounting. Schema v16 stores the interrupted turn ID. The attempt log records the chosen wake path and an immutable Goal fingerprint. Verification reads up to three item-free turns in a single page so an unfinished history tail can coexist with evidence of a completed wake and subsequent execution.
 
 Explicit new-chat messages have their own bounded SQLite queue. Each row pins the account, workspace, mode, prompt and image bytes. The authenticated Web composer supplies an idempotency key. An atomic claim precedes thread creation, and each acknowledged host ID is recorded before the next write. An interrupted send moves to review. [Codex sessions](codex-sessions.md)
 

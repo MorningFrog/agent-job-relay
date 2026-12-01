@@ -4,12 +4,12 @@
 
 ### Added
 
-- Queue a prompt and optional images from the Sessions Web UI for a new ordinary or native Goal chat in a selected workspace. Queued messages survive restart and ship after quota is verified for the original account.
+- Queue a prompt and optional images, including pasted images with removable previews, from the Sessions Web UI for a new ordinary or native Goal chat in a selected workspace. Queued messages survive restart and ship after quota is verified for the original account.
 
 ### Fixed
 
 - Recover a late or lost Desktop final-notification ACK by verifying the original native delegation. Preserve the delivery history and allow the original authorized request to continue after settlement.
-- Resume long quota-interrupted Goals by loading the original executor without full history and verifying a distinct turn. Keep the queue waiting on failed or ambiguous quota checks.
+- Resume quota-interrupted Goals in the original chat, including long histories and compatible writer-held Desktop chats. Verify executor progress, honor early recovery confirmed by the original account, and retain uncertain submissions for review.
 - Align the auto-resume controls on wide and narrow screens and remove the unreliable host source label and filter from the session UI.
 
 ## [0.1.29] - 2026-12-01
