@@ -126,6 +126,10 @@ For a CLI submission from the current ChatGPT Desktop chat's terminal, use `star
 
 Ordinary terminal `connect --request-label <brief-task>` returns `needs_confirmation` for an active goal without pause permission. `job_goal_consent` asks once through negotiated native input or an Agent host question; a natural affirmative reply covers later rounds of the same request for the lifetime of the original Goal. Reconnect with `--request-id <id>` for each round, submit its binding, acknowledge the originating native pause and end the turn. Put requested post-command delays inside each background workload. Plugin messages cannot provide consent. Pending input creates no jobs/waits and must not trigger repeated questions, polling or blocked status. See [goal waiting](goal-waiting.md).
 
+## Manage Codex sessions and auto resume
+
+Current development source discovers the Codex sessions accessible to the current user and shows them on the Web UI's **Codex 会话 / Sessions** page: state, workspace, source, Normal/Goal mode, shared account quota windows and per-session auto-resume checkboxes. Auto resume is opt-in and defaults to off; the global default only affects newly created sessions. Only sessions paused by account quota exhaustion (`usageLimitExceeded` / Goal `usageLimited`) are ever auto-resumed, after the quota actually recovers, in the original thread. The same operations are available through the `codex_sessions`, `codex_session`, `codex_session_policy`, `codex_sessions_bulk_policy`, `codex_session_settings`, `codex_session_refresh`, `codex_resume_cancel` and `codex_resume_retry` MCP tools. Real quota-triggered resume and the Desktop IPC route are experimental; see [Codex sessions](codex-sessions.md) for states, policy semantics, resume routing and verification limits.
+
 ## Recover notifications
 
 From the same chat's terminal:
@@ -169,7 +173,7 @@ For OpenCode V1, use the plugin's actual tool-context binding and MCP tools; Cha
 
 ## Automatic data maintenance
 
-The daemon automatically archives eligible terminal history and creates rolling local backups; no recurring manual command is required. Use `data status` through the selected command prefix for budgets/backup IDs/errors, `data policy` for configuration previews, `data backup` for an additional snapshot and `data check` for explicit integrity validation. Existing history/log queries include cold records. Upgrade/restore instructions and the default policy are in [data maintenance](data-maintenance.md); runtime 0.1.20+ uses schema v14, published 0.1.17–0.1.19 use v12, earlier 0.1.12–0.1.16 use v11 and 0.1.11 uses v9; finish older runs before migration.
+The daemon automatically archives eligible terminal history and creates rolling local backups; no recurring manual command is required. Use `data status` through the selected command prefix for budgets/backup IDs/errors, `data policy` for configuration previews, `data backup` for an additional snapshot and `data check` for explicit integrity validation. Existing history/log queries include cold records. Upgrade/restore instructions and the default policy are in [data maintenance](data-maintenance.md); runtime 0.1.20+ uses schema v14, current development source uses v15 for the Codex session registry, published 0.1.17–0.1.19 use v12, earlier 0.1.12–0.1.16 use v11 and 0.1.11 uses v9; finish older runs before migration.
 
 ## Remote commands and workflow attempts (0.1.12+)
 

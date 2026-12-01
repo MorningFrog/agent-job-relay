@@ -72,6 +72,13 @@ Runtime 0.1.12+ supports bounded structured progress and repeated stage/step/met
 - [ ] **P2:** qualify additional host/version combinations, OpenCode real-provider mid-run continuation and Windows native/installed structured progress/checker workflows. The user-confirmed real-Agent loop does not establish those unspecified environments; published 0.1.12 Windows storage/progress checks do not independently qualify installed checker workflows or mid-run host continuation. Prolonged high-rate training telemetry remains outside this bounded progress interface.
 - [ ] **P2:** evaluate additional bounded matching conditions and native desktop notification channels from concrete usage. Runtime alert records remain usable without any host or viewer.
 
+## Codex session manager and auto resume
+
+- [x] Session registry with event-driven discovery, eleven-state classification, double-fenced per-session policy inheritance, shared generic quota monitoring, interruption-deduplicated fair scheduling, ownership-routed executors and the Sessions Web page/MCP tools are implemented with simulated-protocol behavioral coverage and live read-only discovery verification. See [Codex sessions](codex-sessions.md).
+- [ ] **P1:** qualify real quota-triggered resume end to end for a normal session and a Goal session after an actual account reset, verifying the original thread's new turn and the native Goal lifecycle without consuming credits or switching accounts. The verification account's reset time was hours away, so execution remains simulated-only.
+- [ ] **P1:** qualify the Desktop IpcRouter owner route with a running Desktop listener (the socket existed but refused connections during verification) and additional Codex/Desktop versions; keep it experimental until then.
+- [ ] **P2:** qualify Windows session discovery/resume behavior and multi-day/multi-cycle waiting across OS restarts and sleep on real hardware.
+
 ## Cancelled work
 
 Independent `.deb`/APT, `.rpm`/DNF, AppImage, Windows installers/WinGet, macOS `.dmg`/Homebrew, Flatpak/Flathub, PyPI/uv packaging and their repository/publication pipelines are cancelled. Reopen only on a new user request. Native payloads inside plugins do not revive independent OS packages.

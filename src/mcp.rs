@@ -230,6 +230,14 @@ pub fn tools() -> Vec<Tool> {
             "deliveries"=>"List notification states, separately from job outcomes and Agent execution.",
             "delivery_attempts"=>"Read the attempt history for one delivery.",
             "retry_delivery"=>"Explicitly retry one retrying or dead-letter delivery after diagnosing the cause.",
+            "codex_sessions"=>"List discovered Codex sessions with state, mode, per-session auto-resume policy and resume status. Filter by state, source, workspace or mode.",
+            "codex_session"=>"Read one Codex session's state basis, last turn, quota snapshot, resume plan and recent attempts.",
+            "codex_session_policy"=>"Enable or disable auto-resume for one Codex session. Disabling revokes waiting resume tasks but never interrupts a started turn.",
+            "codex_sessions_bulk_policy"=>"Enable or disable auto-resume for up to 64 Codex sessions at once.",
+            "codex_session_settings"=>"Read or update the global default auto-resume policy and per-account resume concurrency. Default changes only affect newly created sessions.",
+            "codex_session_refresh"=>"Request an immediate Codex session and quota rescan by the daemon worker.",
+            "codex_resume_cancel"=>"Cancel one waiting auto-resume task without changing the session's policy.",
+            "codex_resume_retry"=>"Explicitly requeue one attention-state resume task after diagnosing its recorded reason.",
             _=>unreachable!("missing MCP description for {op}")
         };
         prune_definitions(&mut schema);

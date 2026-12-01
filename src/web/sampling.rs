@@ -14,6 +14,8 @@ pub(super) struct Sampler {
     overview: Option<(Instant, Value)>,
     health: Option<(Instant, Value)>,
     frames: BTreeMap<Option<String>, Arc<str>>,
+    sessions: Option<(Instant, Value)>,
+    session_frames: BTreeMap<Option<String>, Arc<str>>,
 }
 impl Sampler {
     pub(super) fn new(store: Store) -> Self {
@@ -22,7 +24,60 @@ impl Sampler {
             overview: None,
             health: None,
             frames: BTreeMap::new(),
+            sessions: None,
+            session_frames: BTreeMap::new(),
         }
+    }
+    pub(super) async fn sample_sessions(&mut self, thread: Option<String>) -> Result<Arc<str>> {
+        self.sample_sessions_at(thread, Instant::now()).await
+    }
+    async fn sample_sessions_at(
+        &mut self,
+        thread: Option<String>,
+        at: Instant,
+    ) -> Result<Arc<str>> {
+        if self
+            .sessions
+            .as_ref()
+            .is_none_or(|(sampled, _)| at.duration_since(*sampled) >= SAMPLE_INTERVAL)
+        {
+            self.session_frames.clear();
+            let settings = self
+                .store
+                .read(|db| crate::codex_sessions::store::settings_view(db))
+                .await?;
+            let quota = self
+                .store
+                .read(|db| crate::codex_sessions::store::quota(db))
+                .await?;
+            let sessions = self
+                .store
+                .read(|db| crate::codex_sessions::store::list(db, None, None, None, None, 200))
+                .await?;
+            self.sessions = Some((
+                at,
+                json!({"settings":settings,"quota":quota,"sessions":sessions}),
+            ));
+        }
+        if let Some(frame) = self.session_frames.get(&thread) {
+            return Ok(frame.clone());
+        }
+        let detail = if let Some(id) = thread.clone() {
+            self.store
+                .read(move |db| crate::codex_sessions::store::detail(db, &id))
+                .await?
+                .unwrap_or(Value::Null)
+        } else {
+            Value::Null
+        };
+        let overview = &self.sessions.as_ref().expect("sessions sampled").1;
+        let frame: Arc<str> =
+            serde_json::to_string(&json!({"overview":overview,"detail":detail}))?.into();
+        if self.session_frames.len() == MAX_VIEWERS {
+            self.session_frames.pop_first();
+        }
+        self.session_frames.insert(thread, frame.clone());
+        Ok(frame)
     }
     pub(super) async fn sample(&mut self, job: Option<String>) -> Result<Arc<str>> {
         self.sample_at(job, Instant::now()).await

@@ -208,6 +208,43 @@ pub enum Request {
         #[serde(default = "default_limit")]
         limit: u32,
     },
+    CodexSessions {
+        #[serde(default)]
+        state: Option<String>,
+        #[serde(default)]
+        source: Option<String>,
+        #[serde(default)]
+        workspace: Option<String>,
+        #[serde(default)]
+        mode: Option<String>,
+        #[serde(default = "default_limit")]
+        limit: u32,
+    },
+    CodexSession {
+        thread_id: String,
+    },
+    CodexSessionPolicy {
+        thread_id: String,
+        enabled: bool,
+    },
+    CodexSessionsBulkPolicy {
+        #[schemars(length(min = 1, max = 64))]
+        thread_ids: Vec<String>,
+        enabled: bool,
+    },
+    CodexSessionSettings {
+        #[serde(default)]
+        default_auto_resume: Option<bool>,
+        #[serde(default)]
+        resume_concurrency: Option<i64>,
+    },
+    CodexSessionRefresh,
+    CodexResumeCancel {
+        thread_id: String,
+    },
+    CodexResumeRetry {
+        thread_id: String,
+    },
 }
 fn default_limit() -> u32 {
     20
@@ -276,6 +313,117 @@ pub async fn dispatch(store: &Store, req: Request) -> Result<Value> {
             after,
             limit,
         } => store.attempts(delivery_id, after, limit).await,
+        Request::CodexSessions {
+            state,
+            source,
+            workspace,
+            mode,
+            limit,
+        } => {
+            let sessions = store
+                .read(move |db| {
+                    crate::codex_sessions::store::list(
+                        db,
+                        state.as_deref(),
+                        source.as_deref(),
+                        workspace.as_deref(),
+                        mode.as_deref(),
+                        limit,
+                    )
+                })
+                .await?;
+            Ok(json!({"sessions":sessions}))
+        }
+        Request::CodexSession { thread_id } => {
+            validate_id(&thread_id)?;
+            let detail = store
+                .read(move |db| crate::codex_sessions::store::detail(db, &thread_id))
+                .await?;
+            detail.context("unknown Codex session")
+        }
+        Request::CodexSessionPolicy { thread_id, enabled } => {
+            validate_id(&thread_id)?;
+            let now = now();
+            let id = thread_id.clone();
+            store
+                .call(move |db| crate::codex_sessions::store::set_policy(db, &id, enabled, now))
+                .await?;
+            store.codex_refresh.notify_waiters();
+            Ok(json!({"thread_id":thread_id,"auto_resume":enabled}))
+        }
+        Request::CodexSessionsBulkPolicy {
+            thread_ids,
+            enabled,
+        } => {
+            ensure!(
+                !thread_ids.is_empty() && thread_ids.len() <= 64,
+                "bulk policy accepts 1..=64 sessions"
+            );
+            for id in &thread_ids {
+                validate_id(id)?;
+            }
+            let now = now();
+            let updated = store
+                .call(move |db| {
+                    crate::codex_sessions::store::bulk_policy(db, &thread_ids, enabled, now)
+                })
+                .await?;
+            store.codex_refresh.notify_waiters();
+            Ok(json!({"updated":updated,"auto_resume":enabled}))
+        }
+        Request::CodexSessionSettings {
+            default_auto_resume,
+            resume_concurrency,
+        } => {
+            if default_auto_resume.is_some() || resume_concurrency.is_some() {
+                let now = now();
+                store
+                    .call(move |db| {
+                        if let Some(value) = default_auto_resume {
+                            crate::codex_sessions::store::set_default(db, value, now)?;
+                        }
+                        if let Some(value) = resume_concurrency {
+                            crate::codex_sessions::store::set_resume_concurrency(db, value, now)?;
+                        }
+                        Ok(())
+                    })
+                    .await?;
+                store.codex_refresh.notify_waiters();
+            }
+            let settings = store
+                .read(|db| crate::codex_sessions::store::settings_view(db))
+                .await?;
+            let quota = store
+                .read(|db| crate::codex_sessions::store::quota(db))
+                .await?;
+            Ok(json!({"settings":settings,"quota":quota}))
+        }
+        Request::CodexSessionRefresh => {
+            store.codex_refresh.notify_waiters();
+            Ok(json!({"refresh":"requested"}))
+        }
+        Request::CodexResumeCancel { thread_id } => {
+            validate_id(&thread_id)?;
+            let now = now();
+            let id = thread_id.clone();
+            let cancelled = store
+                .call(move |db| {
+                    crate::codex_sessions::store::cancel_waiting(db, &id, now, "cancelled by user")
+                })
+                .await?;
+            Ok(json!({"thread_id":thread_id,"cancelled":cancelled}))
+        }
+        Request::CodexResumeRetry { thread_id } => {
+            validate_id(&thread_id)?;
+            let now = now();
+            let id = thread_id.clone();
+            let retried = store
+                .call(move |db| crate::codex_sessions::store::retry_attention(db, &id, now))
+                .await?;
+            ensure!(retried, "no attention-state resume task for this session");
+            store.codex_refresh.notify_waiters();
+            Ok(json!({"thread_id":thread_id,"retry":"scheduled"}))
+        }
         Request::Start { spec } => {
             let j = store.start(spec).await?;
             Ok(start_result(store, j).await)

@@ -1,0 +1,62 @@
+.sessions-layout{display:grid;gap:22px}
+.sessions-settings-body,.quota-body{padding:0 22px 19px;display:grid;gap:10px}
+.sessions-quota-empty{padding:0 22px 19px}
+.session-policy-toggle{display:flex;align-items:center;gap:9px;font-weight:500;cursor:pointer}
+.session-policy-toggle input,.session-auto{accent-color:#7464d6;width:15px;height:15px;cursor:pointer}
+.sessions-concurrency{display:flex;align-items:center;gap:9px;color:#5c6270;font-size:12px}
+.sessions-concurrency select{max-width:70px}
+.badge.quota-status.ok,.badge.runtime-connection.connected{background:#eaf7f0;color:#368e6c}
+.badge.quota-status.error,.badge.runtime-connection.disconnected{background:#fceeed;color:#c66d65}
+.badge.quota-status.account_changed{background:#fdf4e8;color:#c5944f}
+.quota-windows{list-style:none;margin:0;padding:0;display:grid;gap:12px}
+.quota-windows li{display:grid;gap:5px}
+.quota-window-head{display:flex;justify-content:space-between;gap:10px;font-size:12px}
+.quota-windows li.exhausted .quota-window-head{color:#c66d65}
+.quota-bar{height:5px;border-radius:3px;background:#f0f1f5;overflow:hidden}
+.quota-bar span{display:block;height:100%;background:#8072d9;border-radius:3px}
+.quota-windows li.exhausted .quota-bar span{background:#c66d65}
+.sessions-filters{flex-wrap:wrap}
+.sessions-filters input{flex:1;min-width:110px}
+.sessions-bulk{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:0 22px 15px}
+.sessions-table .table-heading,.session-row{display:grid;grid-template-columns:minmax(0,1fr) 84px 58px 108px 40px 150px 130px;gap:12px;align-items:center}
+.sessions-table .table-heading{padding:10px 22px}
+.session-row{border-bottom:1px solid #f0f1f5;background:#fff;padding:13px 22px;transition:background .15s}
+.session-row:hover{background:#fafaff}
+.session-row.chosen{background:#f6f4ff;box-shadow:inset 3px 0 #8072d9}
+.session-main{display:flex;gap:11px;align-items:center;border:0;background:none;padding:0;text-align:left;min-width:0;cursor:pointer}
+.session-main>span:last-child{display:grid;min-width:0}
+.session-main strong{font-size:13px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.session-main small{color:#989eac;font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.session-source,.session-mode{font-size:11px;color:#5c6270;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.session-resume{display:grid;gap:2px;font-size:11px;min-width:0}
+.session-resume strong{font-weight:600}
+.session-resume small{color:#989eac}
+.resume-status.waiting{color:#c5944f}
+.resume-status.submitting,.resume-status.verifying{color:#7967c7}
+.resume-status.succeeded{color:#368e6c}
+.resume-status.failed,.resume-status.attention{color:#c66d65}
+.resume-status.cancelled,.resume-status.superseded{color:#7f8597}
+.session-updated{font-size:10px}
+.badge.session-state.running{background:#eeebfc;color:#7967c7}
+.badge.session-state.completed{background:#eaf7f0;color:#368e6c}
+.badge.session-state.usage_limited,.badge.session-state.goal_budget_limited{background:#fdf4e8;color:#c5944f}
+.badge.session-state.failed,.badge.session-state.blocked{background:#fceeed;color:#c66d65}
+.badge.session-state.awaiting_approval,.badge.session-state.awaiting_input{background:#e8f1fb;color:#5b83b8}
+.session-detail-body{padding:0 22px 20px;display:grid;gap:13px}
+.session-detail-state{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.session-detail-body h3{margin:4px 0 0;font-size:12px;color:#5c6270}
+.session-facts{margin:0;display:grid;gap:7px}
+.session-facts>div{display:grid;grid-template-columns:86px minmax(0,1fr);gap:10px;font-size:12px}
+.session-facts dt{color:#989eac}
+.session-facts dd{margin:0;overflow-wrap:anywhere}
+.session-facts code{font-size:11px;background:#f6f7fa;border-radius:4px;padding:1px 5px}
+.session-detail-actions{display:flex;gap:9px;flex-wrap:wrap}
+.resume-attempts{list-style:none;margin:0;padding:0;display:grid;gap:9px}
+.resume-attempts li{display:grid;gap:2px;border-left:2px solid #e4e7ee;padding-left:10px;font-size:12px}
+.resume-attempts p{margin:0;color:#5c6270;overflow-wrap:anywhere}
+@media (max-width:1250px){
+  .sessions-table .table-heading{grid-template-columns:minmax(0,1fr) 108px 40px}
+  .sessions-table .table-heading>span:nth-child(2),.sessions-table .table-heading>span:nth-child(3),.sessions-table .table-heading>span:nth-child(6),.sessions-table .table-heading>span:nth-child(7){display:none}
+  .session-row{grid-template-columns:minmax(0,1fr) 108px 40px}
+  .session-source,.session-mode,.session-resume,.session-updated{display:none}
+}

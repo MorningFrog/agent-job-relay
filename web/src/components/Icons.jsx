@@ -44,6 +44,12 @@ export function Icon({ name, size = 19 }) {
         <path d="m5 7 5 5-5 5M13 17h6" />
       </>
     ),
+    chat: (
+      <>
+        <path d="M21 12a8 8 0 0 1-8 8H4l2.4-2.9A8 8 0 1 1 21 12Z" />
+        <path d="M8.5 10.5h7M8.5 13.5h4.5" />
+      </>
+    ),
     shield: (
       <>
         <path d="m12 3 8 3v6c0 5-8 9-8 9s-8-4-8-9V6Z" />

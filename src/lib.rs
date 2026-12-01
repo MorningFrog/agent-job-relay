@@ -2,6 +2,7 @@ pub mod adapters;
 pub mod archive;
 pub mod batch;
 pub mod client;
+pub mod codex_sessions;
 pub mod config;
 pub mod core;
 pub mod daemon;

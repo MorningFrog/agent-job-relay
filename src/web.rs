@@ -134,6 +134,14 @@ async fn request(State(state): State<Web>, Json(req): Json<Request>) -> Response
             | Request::Doctor
             | Request::Deliveries { .. }
             | Request::DeliveryAttempts { .. }
+            | Request::CodexSessions { .. }
+            | Request::CodexSession { .. }
+            | Request::CodexSessionPolicy { .. }
+            | Request::CodexSessionsBulkPolicy { .. }
+            | Request::CodexSessionSettings { .. }
+            | Request::CodexSessionRefresh
+            | Request::CodexResumeCancel { .. }
+            | Request::CodexResumeRetry { .. }
     ) {
         return error(
             StatusCode::FORBIDDEN,
@@ -157,6 +165,8 @@ async fn request(State(state): State<Web>, Json(req): Json<Request>) -> Response
 #[derive(Deserialize)]
 struct Watch {
     job_id: Option<String>,
+    sessions: Option<bool>,
+    thread_id: Option<String>,
 }
 async fn events(State(state): State<Web>, Query(query): Query<Watch>) -> Response {
     if let Some(job) = &query.job_id
@@ -164,6 +174,12 @@ async fn events(State(state): State<Web>, Query(query): Query<Watch>) -> Respons
     {
         return error(StatusCode::BAD_REQUEST, "Invalid job ID");
     }
+    if let Some(thread) = &query.thread_id
+        && crate::core::validate_id(thread).is_err()
+    {
+        return error(StatusCode::BAD_REQUEST, "Invalid thread ID");
+    }
+    let sessions_view = query.sessions == Some(true);
     let Ok(permit) = state.streams.clone().try_acquire_owned() else {
         return error(StatusCode::TOO_MANY_REQUESTS, "Viewer limit reached");
     };
@@ -173,12 +189,12 @@ async fn events(State(state): State<Web>, Query(query): Query<Watch>) -> Respons
         let mut stopped = state.stopped.clone();
         loop {
             let sample = async {
-                state
-                    .samples
-                    .lock()
-                    .await
-                    .sample(query.job_id.clone())
-                    .await
+                let mut samples = state.samples.lock().await;
+                if sessions_view {
+                    samples.sample_sessions(query.thread_id.clone()).await
+                } else {
+                    samples.sample(query.job_id.clone()).await
+                }
             };
             let value = tokio::select! {
                 _=stopped.changed()=>break,

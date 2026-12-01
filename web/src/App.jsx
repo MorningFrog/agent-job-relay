@@ -23,6 +23,7 @@ import { Icon, Badge } from "./components/Icons.jsx";
 import { TaskDetail } from "./components/TaskDetail.jsx";
 import { PageHeader } from "./components/PageHeader.jsx";
 import { RuntimeStatus, StorageNotice } from "./components/RuntimeStatus.jsx";
+import { SessionsPage } from "./components/SessionsPage.jsx";
 const initialNavigation = consumePanelNavigation();
 const compactLayout = matchMedia("(max-width: 1250px)");
 const subscribeLayout = (listener) => {
@@ -51,6 +52,7 @@ export default function App() {
     [filter, setFilter] = useState(""),
     [status, setStatus] = useState("all"),
     [page, setPage] = useState("tasks"),
+    [sessionsConnection, setSessionsConnection] = useState("connecting"),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
     [form, setForm] = useState(null),
@@ -283,6 +285,15 @@ export default function App() {
             <span className="nav-label">告警与事件</span>
           </button>
           <button
+            aria-label="Codex 会话"
+            aria-current={page === "sessions" ? "page" : undefined}
+            className={page === "sessions" ? "selected" : ""}
+            onClick={() => navigate("sessions")}
+          >
+            <Icon name="chat" />
+            <span className="nav-label">Codex 会话</span>
+          </button>
+          <button
             aria-label="运行时状态"
             aria-current={page === "runtime" ? "page" : undefined}
             className={page === "runtime" ? "selected" : ""}
@@ -318,7 +329,11 @@ export default function App() {
       )}
 
       <main>
-        <PageHeader page={page} overview={overview} connection={connection} />
+        <PageHeader
+          page={page}
+          overview={overview}
+          connection={page === "sessions" ? sessionsConnection : connection}
+        />
         <StorageNotice capacity={overview?.health?.capacity} />
         {(error || connectionError) && (
           <div className="error" role="alert">
@@ -340,7 +355,9 @@ export default function App() {
             请通过终端中的 ui 命令打开带访问凭据的本地面板。
           </div>
         )}
-        {page === "runtime" ? (
+        {page === "sessions" ? (
+          <SessionsPage token={token} onConnection={setSessionsConnection} />
+        ) : page === "runtime" ? (
           <RuntimeStatus connection={connection} overview={overview} />
         ) : (
           <>

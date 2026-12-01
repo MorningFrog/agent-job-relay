@@ -2,6 +2,7 @@ import React from "react";
 
 export function PageHeader({ page, overview, connection }) {
   const runtime = page === "runtime";
+  const sessions = page === "sessions";
   const active = overview?.active_jobs;
   const running = active?.filter((job) =>
     ["launching", "running"].includes(job.status),
@@ -9,12 +10,15 @@ export function PageHeader({ page, overview, connection }) {
   const queued = active?.filter((job) => job.status === "queued").length;
 
   return (
-    <header className={runtime ? undefined : "overview-header"}>
-      <div className={runtime ? undefined : "overview-heading"}>
+    <header className={runtime || sessions ? undefined : "overview-header"}>
+      <div className={runtime || sessions ? undefined : "overview-heading"}>
         {runtime && <div className="eyebrow">工作空间 / 运行时</div>}
-        <h1>{runtime ? "运行时状态" : page === "alerts" ? "告警与事件" : "任务概览"}</h1>
+        {sessions && <div className="eyebrow">工作空间 / Codex</div>}
+        <h1>{runtime ? "运行时状态" : sessions ? "Codex 会话" : page === "alerts" ? "告警与事件" : "任务概览"}</h1>
         {runtime ? (
           <p>查看执行进度，设置规则，在需要时停止任务。</p>
+        ) : sessions ? (
+          <p>自动发现本机 Codex 会话，配置额度耗尽后的自动恢复。</p>
         ) : (
           <dl className="task-counts" aria-label="当前任务状态">
             <div><dt>运行中</dt><dd>{running ?? "—"}</dd></div>

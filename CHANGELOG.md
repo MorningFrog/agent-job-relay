@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- Add an experimental Codex session manager: event-driven discovery of user Codex sessions with eleven-state classification, per-session auto-resume policies inherited from a global default (initially off), shared account rate-limit monitoring, and interruption-deduplicated fair resume scheduling that continues Normal sessions with a new turn in the original thread and restores Goal sessions through the native goal lifecycle. Includes a Sessions page in the Web UI, eight `codex_*` MCP tools and SQLite schema v15. Real quota-triggered resume and the Desktop owner IPC route remain unverified live.
+
 ## [0.1.28] - 2026-11-24
 
 ### Changed

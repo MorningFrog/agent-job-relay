@@ -463,7 +463,11 @@ mod tests {
                     )?;
                 }
                 db.execute_batch(
-                    "ALTER TABLE jobs DROP COLUMN queue_timeout_seconds; PRAGMA user_version=13;",
+                    "ALTER TABLE jobs DROP COLUMN queue_timeout_seconds;
+                     DROP TABLE codex_resume_attempts; DROP TABLE codex_resume_tasks;
+                     DROP TABLE codex_quota; DROP TABLE codex_policy_history;
+                     DROP TABLE codex_session_settings; DROP TABLE codex_sessions;
+                     PRAGMA user_version=13;",
                 )?;
                 Ok(())
             })

@@ -50,8 +50,7 @@ export async function mutateTask(
   return value;
 }
 
-export async function streamTask(job, token, signal, receive, request = fetch) {
-  const query = job ? `?job_id=${encodeURIComponent(job)}` : "";
+async function openEvents(query, token, signal, receive, request) {
   const response = await request(`/api/events${query}`, {
     headers: { Authorization: `Bearer ${token}` },
     signal,
@@ -90,6 +89,18 @@ export async function streamTask(job, token, signal, receive, request = fetch) {
   } finally {
     await reader.cancel().catch(() => {});
   }
+}
+
+export async function streamTask(job, token, signal, receive, request = fetch) {
+  const query = job ? `?job_id=${encodeURIComponent(job)}` : "";
+  return openEvents(query, token, signal, receive, request);
+}
+
+export async function streamSessions(thread, token, signal, receive, request = fetch) {
+  const query = thread
+    ? `?sessions=true&thread_id=${encodeURIComponent(thread)}`
+    : "?sessions=true";
+  return openEvents(query, token, signal, receive, request);
 }
 
 export function observeTask({

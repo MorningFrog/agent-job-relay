@@ -10,6 +10,7 @@ AgentJobRelay is a single-user local runtime for long commands initiated by an A
 |---|---|
 | Explicit commands | Execute argv or an explicitly selected shell with a working directory, timeout and idempotency key |
 | Goal waiting (experimental) | One native or Agent question when pause permission is absent; durable approval covers the original request’s bounded rounds. Native handoff/restoration and one merged completion avoid Agent polling; [scope, interruption and host limits](goal-waiting.md) |
+| Codex session manager (experimental) | Auto-discovered Codex session registry with eleven states, shared account-quota monitoring and opt-in per-session auto resume after quota exhaustion, for Normal and Goal sessions; [design, usage and verification limits](codex-sessions.md) |
 | Batch submission (0.1.12+) | CLI/MCP accepts 1–16 independent specs with per-item results, stable-key retries and per-item admission limits; see [batch usage](usage.md#submit-independent-commands-together-0112) |
 | Remote execution/observation (0.1.12+) | Pinned native remote launch/attach, reconnect and exact-run stop; existing GitHub Actions attempt observation through `gh`; runtime 0.1.20+ origin-owned remote-alert subscriptions deliver intermediate feedback without a checker; [requirements and limits](remote-execution.md) |
 | Independent lifetime | A detached runner owns the workload; closing the submitting chat, MCP client, terminal viewer or browser does not stop it |

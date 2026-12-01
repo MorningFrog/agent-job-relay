@@ -138,6 +138,10 @@ pub async fn serve(config: Config) -> Result<()> {
             }
         };
         let reconcile_task = tokio::spawn(reconciliation_worker(store.clone(), stopped.clone()));
+        let mut codex_task = tokio::spawn(crate::codex_sessions::worker::run(
+            store.clone(),
+            stopped.clone(),
+        ));
         let maintenance_task = tokio::spawn(crate::maintenance::worker(store.clone(), stopped));
         let slots = std::sync::Arc::new(tokio::sync::Semaphore::new(32));
         let mut tasks = tokio::task::JoinSet::new();
@@ -162,6 +166,15 @@ pub async fn serve(config: Config) -> Result<()> {
         let _ = goal_task.await;
         reconcile_task.await?;
         maintenance_task.await?;
+        // The CLI stop path waits five seconds for the daemon lock; aborting
+        // this worker is safe because reconcile_boot fences uncertain resumes.
+        if tokio::time::timeout(std::time::Duration::from_secs(2), &mut codex_task)
+            .await
+            .is_err()
+        {
+            codex_task.abort();
+            let _ = codex_task.await;
+        }
         if let Some(mut task) = web_task
             && tokio::time::timeout(std::time::Duration::from_secs(6), &mut task)
                 .await
