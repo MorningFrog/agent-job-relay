@@ -1080,6 +1080,42 @@ class ReleaseTests(unittest.TestCase):
             sleep.assert_not_called()
             command.assert_not_called()
 
+    def test_tarball_propagation_retries_only_the_missing_download(self):
+        delayed = self.meta["runtime"]["tarball"]
+        attempts = {self.meta[key]["tarball"]: 0 for key in metadata.PACKAGES}
+
+        def download(url, **kwargs):
+            if kwargs.get("binary"):
+                name = url.rsplit("/", 1)[1]
+                attempts[name] += 1
+                if name == delayed and attempts[name] == 1:
+                    self.assertTrue(kwargs["missing"])
+                    return None
+            return self.public_download(url)
+
+        def channel(*_args):
+            self.assertEqual(attempts[delayed], 2)
+            return {"next": self.version}
+
+        with self.registry_clock() as sleep, patch.object(actions, "request", side_effect=download), patch.object(actions, "check_channel", side_effect=channel) as tags, patch.object(actions, "summary"):
+            actions.verify_public_bytes(self.directory, self.meta, channel="next")
+        sleep.assert_called_once_with(5)
+        self.assertEqual(attempts[self.meta["opencode"]["tarball"]], 1)
+        self.assertEqual(tags.call_count, 2)
+
+    def test_missing_tarball_times_out_before_creating_a_github_release(self):
+        def download(url, **kwargs):
+            if kwargs.get("binary") and url.endswith(self.meta["runtime"]["tarball"]):
+                self.assertTrue(kwargs["missing"])
+                return None
+            return self.public_download(url)
+
+        with self.registry_clock() as sleep, patch.object(actions, "request", side_effect=download), patch.object(actions, "validate", return_value=self.candidate), patch.object(actions, "public_versions_visible", return_value=True), patch.object(actions, "draft_release") as draft, patch.object(actions, "summary"):
+            with self.assertRaisesRegex(ValueError, "Timed out waiting for public npm tarball for agent-job-relay-runtime"):
+                actions.finalize(self.directory, "123")
+        self.assertEqual(sum(call.args[0] for call in sleep.call_args_list), 120)
+        draft.assert_not_called()
+
     def test_receipt_is_bound_to_candidate_bytes_and_actual_publisher_run(self):
         receipt = {**actions.receipt_fields(self.candidate, "runtime"), "publisher_run_id": "456", "publisher_run_attempt": "1", "publisher_revision": self.revision}
         run = {**self.run, "id": 456, "path": ".github/workflows/release-publish.yml", "run_attempt": 1, "conclusion": "failure"}

@@ -74,7 +74,8 @@ def github(path, **kwargs):
     token = os.environ.get("GH_TOKEN")
     require(token, "Missing automatic GitHub token")
     suffix = "/" + path if path else ""
-    return request(f"https://api.github.com/repos/{REPOSITORY}{suffix}", token=token, **kwargs)
+    return request(f"https://api.github.com/repos/{REPOSITORY}{suffix}", token=token,
+                   context=f"GitHub repository API {suffix.partition('?')[0] or '/'}", **kwargs)
 
 
 class CommandError(RuntimeError):
@@ -156,7 +157,8 @@ def npm_environment(auth):
 
 
 def registry_version(entry):
-    return request(f"{REGISTRY}/{quote(entry['name'], safe='')}/{quote(entry['version'], safe='')}", missing=True)
+    return request(f"{REGISTRY}/{quote(entry['name'], safe='')}/{quote(entry['version'], safe='')}", missing=True,
+                   context=f"npm version lookup for {entry['name']}@{entry['version']}")
 
 
 def public_package(entry):
@@ -182,7 +184,8 @@ def wait_for_registry(read, ready, description, *, timeout=120, interval=5):
 
 
 def check_channel(name, channel, selected):
-    tags = request(f"{REGISTRY}/-/package/{quote(name, safe='')}/dist-tags", missing=True) or {}
+    tags = request(f"{REGISTRY}/-/package/{quote(name, safe='')}/dist-tags", missing=True,
+                   context=f"npm channel lookup for {name}") or {}
     current = tags.get(channel)
     if current:
         match = re.fullmatch(r"(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?", current)
@@ -420,17 +423,22 @@ def verify_public_bytes(directory, meta, *, channel=None):
         entry = meta[key]
         published = public_package(entry)
         require(published is not None, "Both npm versions must be public before verification; inspect the original npm publication")
-        if channel is not None:
-            require(check_channel(entry['name'], channel, entry['version']).get(channel) == entry['version'],
-                    'Public channel has not selected the sealed version; do not move tags automatically')
         tarball_url = published["dist"]["tarball"]
         require(tarball_url.startswith(REGISTRY + "/"), "Unexpected registry tarball origin")
-        data = request(tarball_url, binary=True)
+        description = f"public npm tarball for {entry['name']}@{entry['version']}"
+        data = wait_for_registry(lambda: request(tarball_url, binary=True, missing=True, context=description),
+                                 lambda content: content is not None, description)
         require(hashlib.sha256(data).hexdigest() == sha256(directory / entry["tarball"]), "Public tarball bytes differ from candidate")
 
     with ThreadPoolExecutor(max_workers=2) as pool:
         # Consume every result before a caller can publish or report success.
         list(pool.map(verify, PACKAGES))
+
+    if channel is not None:
+        for key in PACKAGES:
+            entry = meta[key]
+            require(check_channel(entry['name'], channel, entry['version']).get(channel) == entry['version'],
+                    'Public channel has not selected the sealed version; do not move tags automatically')
 
 
 def verify_public(directory, *, source_root=None, channel=None):

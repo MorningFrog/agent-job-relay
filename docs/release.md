@@ -6,7 +6,7 @@ Only maintainers initiate releases. Release All and its standalone Prepare Relea
 
 ## Current release handoff
 
-[GitHub Release 0.1.29](https://github.com/MorningFrog/agent-job-relay/releases/tag/v0.1.29) is published and both npm packages report that version on `latest`. The [original preparation](https://github.com/MorningFrog/agent-job-relay/actions/runs/46659702293) passed. The [Release All run](https://github.com/MorningFrog/agent-job-relay/actions/runs/46666296675) stopped at finalization and skipped independent checking. Preserve the published assets and original candidate. The [0.1.30 preview candidate](https://github.com/MorningFrog/agent-job-relay/actions/runs/46798012154) predates late native pause recovery. Prepare a new candidate from the updated 0.1.30 source to include that fix. Each candidate retains its own notes, bytes and run identity. [Release notes](../CHANGELOG.md#0130---2026-12-02)
+[GitHub Release 0.1.30](https://github.com/MorningFrog/agent-job-relay/releases/tag/v0.1.30) is public and both npm packages are on `latest`. Use [Prepare Release 46815987888](https://github.com/MorningFrog/agent-job-relay/actions/runs/46815987888) for any verification of this version. [Release All](https://github.com/MorningFrog/agent-job-relay/actions/runs/46820221373/attempts/2) completed and [Check Release](https://github.com/MorningFrog/agent-job-relay/actions/runs/46821572412) verified the public packages, clean installation, tag, notes and assets.
 
 ## Prepare and review
 
@@ -22,7 +22,7 @@ Configure npm Trusted Publisher for both `agent-job-relay-runtime` and `agent-jo
 
 1. To authorize publication, run **Release All** on `main` and uncheck **Dry run**. Enter the reviewed **Prepare Release** Run ID to publish the same bytes. Leaving the field empty builds and previews a new candidate before publishing.
 2. The npm publish job submits the exact runtime archive first, then the OpenCode archive. Its summary records each submitted SHA-256 and the sealed channel. No per-release npm confirmation is required.
-3. Finalize waits briefly for registry propagation and verifies both complete tarballs and their channels before publishing to GitHub. Independent **Check Release** verifies the public downloads, clean npm installation, tag, notes and assets.
+3. Finalize verifies both complete npm tarballs against the candidate, then checks their channels before publishing to GitHub. If the registry lists a package before its tarball is available, Finalize and **Check Release** retry the missing download for up to two minutes. A digest mismatch fails verification. **Check Release** also verifies clean npm installation, the tag, notes and assets.
 
 The standalone workflows can run each phase separately for inspection or recovery.
 
