@@ -64,7 +64,7 @@ A host can begin processing a final notification before Relay records its ACK. R
 
 ## 4. Acknowledge the native pause
 
-Admission returns `sealed`, `host_pause_required=true`, original Job/Run/wait IDs and a revision. Finish other Agent work, invoke this chat's native `update_goal(status="paused")` under the actual user permission, then confirm its successful acknowledgement:
+Admission returns `sealed`, `host_pause_required=true`, original Job/Run/wait IDs and a revision. Before other work, invoke this chat's native `update_goal(status="paused")` under the actual user permission, then confirm its successful acknowledgement:
 
 ```json
 {"goal_wait_id":"<returned-wait-id>","confirm_paused":true,"expected_revision":2}
@@ -74,7 +74,29 @@ Replace `2` with the admission revision. Only `waiting` acknowledges the complet
 
 Current source also waits for the pinned owning Desktop host to report `idle`/`notLoaded` with no in-progress latest turn before restoring the goal for feedback or completion. A fast success or failure remains retained even if it precedes pause confirmation or the end of the submitting/reporting turn. The daemon checks activity only when feedback/completion is ready, then retries busy observations after one second; the Agent ends its turn without polling. Missing `read_thread`, malformed/foreign snapshots and transport loss defer restoration with bounded diagnostic/backoff, retaining the original wait, deliveries and budgets. A separate app-server runtime or a fixed delay cannot prove owning-host idleness. This uses the experimental Desktop tool bridge. The adapter accepts native `inputText` and normalized `text` envelopes and verifies the snapshot schema, chat and turn. Other changed host envelopes require explicit compatibility work.
 
-Missing pause acknowledgement expires with `attention` after five minutes. Retry a lost Relay confirmation using its original revision, or an uncertain admission using the original binding/keys/specs. Never repeat native pause or execution to recover a lost acknowledgement. Direct `connect --wait-goal` without scoped options and `start --wake --wait-goal` retain the single-handoff compatibility path; scoped requests are preferred for multiple rounds.
+Relay allows five minutes from sealing for the confirmation to arrive. If the Agent reaches the pause instruction after `expires_at`, inspect the same wait before touching the Goal. An on-time confirmation can finish its host read after the deadline. An expired initial handoff returns `attention`. See [late pause recovery](#recover-a-late-native-pause-confirmation). Retry a lost Relay confirmation using its original revision, or an uncertain admission using the original binding/keys/specs. Never repeat native pause or execution to recover a lost acknowledgement. Direct `connect --wait-goal` without scoped options and `start --wake --wait-goal` retain the single-handoff compatibility path; scoped requests are preferred for multiple rounds.
+
+### Recover a late native pause confirmation
+
+For a scoped initial handoff in `attention`, use the revision of the timeout receipt and the ID of the submitting chat turn that called `job_goal_wait(confirm_paused=true)`. The following commands require a runtime with `--recover-paused`. Its read-only preview also works with a 0.1.29 Relay profile. Finish active 0.1.29 jobs before upgrading that profile to schema 16.
+
+```bash
+relay=(agent-job-relay --state-dir "$RELAY_STATE" goal-wait "$WAIT")
+recover=(--recover-paused --turn-id "$TURN" --expected-revision "$TIMEOUT_REV")
+"${relay[@]}" "${recover[@]}" --check-only
+```
+
+Expect `status=attention`, the original Job/Run IDs and `late_pause.status=verified` with the matching native confirmation item, pause timestamp and proof. The preview checks the original endpoint, scoped approval, frozen runs, submitting turn and current paused Goal. A newer handoff, a changed pause, missing evidence, user cancellation or revoked approval stops recovery.
+
+While the original Goal is still paused, reconnecting returns the retained handoff with `can_admit=false`. To **keep the Goal paused**, leave the wait in `attention`. To close this recovery option explicitly, use `"${relay[@]}" --cancel --expected-revision "$TIMEOUT_REV"`. The admitted jobs retain their original runs.
+
+If the user still wants the original approved restoration, apply the proof from the original chat terminal:
+
+```bash
+"${relay[@]}" "${recover[@]}" --pause-proof "$PROOF"
+```
+
+Expect `late_pause.status=recovered` and `status=waiting` on first application. Running jobs continue. For finished jobs the receipt lists the original unattempted, unexpired terminal delivery IDs re-enabled for notification. The ordinary worker waits for the owning turn to finish and rechecks the Goal before restoration. Reusing the same proof returns the saved receipt and current state across restarts. Native Goal snapshots have second-resolution timestamps. Keep the Goal paused if an intervening user decision is uncertain.
 
 ## 5. Report intermediate feedback and pause again
 

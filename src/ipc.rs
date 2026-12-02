@@ -70,6 +70,13 @@ pub enum Request {
         #[serde(default)]
         check_only: bool,
     },
+    RecoverGoalPause {
+        goal_wait_id: String,
+        expected_revision: i64,
+        turn_id: String,
+        proof: Option<String>,
+        caller_snapshot: Option<String>,
+    },
     GoalWait {
         goal_wait_id: String,
         #[serde(default)]
@@ -524,6 +531,23 @@ pub async fn dispatch(store: &Store, req: Request) -> Result<Value> {
                 } else {
                     crate::goal_wait::receipts::Check::Record
                 },
+            )
+            .await
+        }
+        Request::RecoverGoalPause {
+            goal_wait_id,
+            expected_revision,
+            turn_id,
+            proof,
+            caller_snapshot,
+        } => {
+            crate::goal_wait::late_pause::recover(
+                store,
+                goal_wait_id,
+                expected_revision,
+                turn_id,
+                proof,
+                caller_snapshot,
             )
             .await
         }

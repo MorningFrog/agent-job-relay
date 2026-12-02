@@ -10,6 +10,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 mod diagnostics;
 mod feedback;
+pub(crate) mod late_pause;
 pub(crate) mod receipts;
 mod recovery;
 pub(crate) use recovery::{for_request, set_action};
@@ -105,6 +106,13 @@ fn brief(db: &Connection, id: &str) -> Result<Value> {
         |r| r.get::<_, Option<String>>(0),
     )?);
     recovery::describe(&mut value);
+    if value["request_id"].is_string() && late_pause::timed_out(db, &record)? {
+        value["late_pause"] = json!({"status":"confirmation_expired","sealed_revision":record.revision-1,
+            "timeout_revision":record.revision,"deadline_ms":record.expires});
+        value["next_step"] = json!(
+            "Keep paused, or check the original native confirmation with goal-wait --recover-paused --turn-id and --check-only. Do not pause or submit again."
+        );
+    }
     value["diagnostics"] = diagnostics::summarize(db, &record, &value)?;
     Ok(value)
 }
@@ -294,7 +302,7 @@ impl Store {
                     matches!(
                         record.status.as_str(),
                         "prepared" | "sealed" | "pausing" | "waiting" | "resuming" | "resumed"
-                    ),
+                    ) || late_pause::timed_out(&tx, &record)?,
                     "goal wait is already closed"
                 );
                 close_tx(
@@ -320,6 +328,10 @@ impl Store {
         expected_revision: Option<i64>,
     ) -> Result<Value> {
         validate_id(&id)?;
+        let received = now();
+        // Use the same per-wait lock as the deadline worker. A confirmation
+        // received on time may finish its bounded host read after the deadline.
+        let _guard = hold_wait_lock(self, &id).await?;
         let key = id.clone();
         let record = self.read(move |db| read(db, &key)).await?;
         ensure!(
@@ -330,6 +342,19 @@ impl Store {
         if record.status == "waiting" && expected_revision == Some(record.revision - 1) {
             return self.goal_wait(id, false, None).await;
         }
+        if record.status == "sealed"
+            && expected_revision == Some(record.revision)
+            && received >= record.expires
+        {
+            close(self, &record, "attention", late_pause::TIMEOUT_REASON).await?;
+            return self.goal_wait(id, false, None).await;
+        }
+        if record.status == "attention" && expected_revision == Some(record.revision - 1) {
+            let state = self.goal_wait(id.clone(), false, None).await?;
+            if state["late_pause"].is_object() {
+                return Ok(state);
+            }
+        }
         ensure!(
             (record.status == "sealed"
                 || (record.status == "resumed" && record.feedback_delivery.is_some()))
@@ -337,7 +362,7 @@ impl Store {
             "goal wait phase or revision changed; inspect before confirming pause"
         );
         ensure!(
-            record.expires > now(),
+            record.expires > received,
             "host pause acknowledgement expired; use host goal controls explicitly"
         );
         let session = self.session(record.session_key.clone()).await?;
@@ -355,7 +380,7 @@ impl Store {
         self.call(move |db| {
             let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
             let current = read(&tx, &expected.id)?;
-            ensure!(current.status == expected.status && current.revision == expected.revision && current.expires > now() && current.feedback_delivery == expected.feedback_delivery, "goal wait changed before pause confirmation");
+            ensure!(current.status == expected.status && current.revision == expected.revision && current.expires > received && current.feedback_delivery == expected.feedback_delivery, "goal wait changed before pause confirmation");
             binding_matches(&current, &crate::session::read_session(&tx, &current.session_key)?)?;
             tx.execute("UPDATE goal_waits SET status='waiting',revision=revision+1,paused=?,updated=?,next_at=?,expires=?,feedback_delivery=NULL WHERE id=? AND revision=?",params![serde_json::to_string(&paused)?,now(),now(),i64::MAX,current.id,current.revision])?;
             if let Some(delivery)=&current.feedback_delivery {
@@ -542,12 +567,24 @@ async fn mutation_allowed(store: &Store, record: &Wait) -> Result<bool> {
         })
         .await
 }
+fn wait_lock(store: &Store, id: &str) -> Result<std::fs::File> {
+    let dir = store.config.root.join("goal-waits");
+    crate::platform::secure_dir(&dir)?;
+    crate::platform::private_file(&dir.join(format!("{id}.lock")))
+}
+async fn hold_wait_lock(store: &Store, id: &str) -> Result<std::fs::File> {
+    let file = wait_lock(store, id)?;
+    tokio::task::spawn_blocking(move || -> Result<_> {
+        file.lock()?;
+        Ok(file)
+    })
+    .await?
+}
+
 pub async fn progress(store: &Store, id: &str) -> Result<()> {
     validate_id(id)?;
     // Cross-task/process fencing, without holding a SQLite transaction over I/O.
-    let dir = store.config.root.join("goal-waits");
-    crate::platform::secure_dir(&dir)?;
-    let lock = crate::platform::private_file(&dir.join(format!("{id}.lock")))?;
+    let lock = wait_lock(store, id)?;
     match lock.try_lock() {
         Ok(()) => {}
         Err(std::fs::TryLockError::WouldBlock) => return Ok(()),
@@ -584,7 +621,7 @@ pub async fn progress(store: &Store, id: &str) -> Result<()> {
         }
         "sealed" => {
             if record.expires <= now() {
-                close(store, &record, "attention", "originating-host pause was not confirmed within five minutes; admitted commands were retained; use host goal controls explicitly").await?;
+                close(store, &record, "attention", late_pause::TIMEOUT_REASON).await?;
             }
         }
         "waiting" => {

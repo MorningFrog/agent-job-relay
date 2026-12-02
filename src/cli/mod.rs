@@ -310,11 +310,31 @@ pub(super) async fn run() -> Result<()> {
             confirm_paused,
             expected_revision,
             reconcile_delivery,
+            recover_paused,
+            pause_proof,
             turn_id,
             check_only,
             full,
         } => {
-            let request = if let Some(delivery_id) = reconcile_delivery {
+            anyhow::ensure!(
+                recover_paused
+                    || reconcile_delivery.is_some()
+                    || (!check_only && turn_id.is_none()),
+                "--check-only and --turn-id require a recovery operation"
+            );
+            let request = if recover_paused {
+                anyhow::ensure!(
+                    check_only || pause_proof.is_some(),
+                    "preview with --check-only or supply the verified --pause-proof"
+                );
+                Request::RecoverGoalPause {
+                    goal_wait_id,
+                    expected_revision: expected_revision.context("missing revision")?,
+                    turn_id: turn_id.context("missing confirmation turn")?,
+                    caller_snapshot: None,
+                    proof: pause_proof,
+                }
+            } else if let Some(delivery_id) = reconcile_delivery {
                 Request::ReconcileGoalDelivery {
                     goal_wait_id,
                     delivery_id,

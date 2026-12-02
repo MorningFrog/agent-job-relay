@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- Allow an on-time native Goal pause confirmation to finish across the deadline. Recover a verified late initial pause in the original chat with an idempotent receipt, preserving the original runs and terminal notifications.
+
 ## [0.1.30] - 2026-12-02
 
 ### Added

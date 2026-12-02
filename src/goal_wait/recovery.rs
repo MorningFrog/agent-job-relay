@@ -31,7 +31,7 @@ pub(crate) fn set_action(value: &mut Value, action: &str) {
         "submit" => ("agent", "Submit with this original binding."),
         "native_pause" => (
             "original_chat",
-            "Native-pause this Goal, then confirm success with job_goal_wait(confirm_paused=true, expected_revision=confirmation_revision). If pause is uncertain, preserve this handoff.",
+            "Before expires_at, native-pause this Goal now and immediately confirm success with job_goal_wait(confirm_paused=true, expected_revision=confirmation_revision). If delayed past expiry, inspect this wait before touching the Goal.",
         ),
         "confirm_pause" => (
             "agent",
@@ -99,7 +99,21 @@ impl Store {
                     "SELECT id FROM goal_waits WHERE session_key=?1 AND (status IN ('prepared','sealed','pausing','waiting','resuming') OR (status='resumed' AND notified=0)) AND (status<>'prepared' OR expires>?2) ORDER BY rowid LIMIT 1",
                     params![key,now()], |r| r.get(0),
                 ).optional()?;
-                let Some(id) = id else { return Ok(None) };
+                // After an initial pause timeout, an unscoped reconnect must
+                // not issue an ordinary job binding for that same paused Goal.
+                let id = match id {
+                    Some(id) => id,
+                    None if observed.as_ref().is_some_and(|(_, goal)| goal.status == "paused") => {
+                        let latest = tx.query_row(
+                            "SELECT id FROM (SELECT id,status,consent_id FROM goal_waits WHERE session_key=? ORDER BY rowid DESC LIMIT 1)
+                             WHERE status='attention' AND consent_id IS NOT NULL",
+                            [&key], |row| row.get(0),
+                        ).optional()?;
+                        let Some(id) = latest else { return Ok(None) };
+                        id
+                    }
+                    None => return Ok(None),
+                };
                 let record = read(&tx, &id)?;
                 let session = crate::session::read_session(&tx, &key)?;
                 let mut value = brief(&tx, &id)?;
@@ -111,6 +125,9 @@ impl Store {
                 let same_binding = serde_json::to_string(&json!({"registration":session.registration,"endpoint_identity":session.endpoint_identity}))? == record.session_snapshot
                     && session.connected;
                 let status = observed.as_ref().map(|(_, goal)| goal.status.as_str());
+                if record.status == "attention" && !(same_goal && same_binding && value["late_pause"].is_object()) {
+                    return Ok(None);
+                }
                 value["goal_status"] = json!(status);
                 if !same_goal || !same_binding || !matches!(status, Some("active" | "paused")) {
                     set_action(&mut value, "host_control");

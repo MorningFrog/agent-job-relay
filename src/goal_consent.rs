@@ -432,6 +432,27 @@ fn approve(db: &Connection, c: &Consent, source: &str) -> Result<()> {
     audit(db, &read(db, &c.id)?, source)
 }
 
+/// Recovery concerns jobs already charged to this consent, including the last
+/// allowed slot. Verify the original authority without consuming a new slot.
+pub(crate) fn verify_admitted(
+    db: &Connection,
+    id: &str,
+    session: &str,
+    goal: &Goal,
+    controller: &Controller,
+) -> Result<()> {
+    let c = read(db, id)?;
+    owner(db, &c, session)?;
+    ensure!(
+        c.status == "approved"
+            && c.expires > now()
+            && c.expected.same_identity(goal)
+            && serde_json::to_value(c.controller)? == serde_json::to_value(controller)?,
+        "original pause consent is no longer valid"
+    );
+    Ok(())
+}
+
 pub(crate) fn check_scope(
     db: &Connection,
     id: &str,

@@ -123,11 +123,17 @@ pub(super) enum Commands {
         /// Verify a final delivery against native history in the original chat
         #[arg(long,requires="expected_revision",conflicts_with_all=["cancel","confirm_paused"])]
         reconcile_delivery: Option<String>,
-        /// Inspect a specific native delegation turn outside the recent history window
-        #[arg(long, requires = "reconcile_delivery")]
+        /// Recover an acknowledged initial pause after its confirmation deadline
+        #[arg(long,requires_all=["expected_revision","turn_id"],conflicts_with_all=["confirm_paused","cancel","reconcile_delivery"])]
+        recover_paused: bool,
+        /// Apply the checked pause only if automatic restoration is still wanted
+        #[arg(long, requires = "recover_paused", conflicts_with = "check_only")]
+        pause_proof: Option<String>,
+        /// Original native confirmation or delegation turn
+        #[arg(long)]
         turn_id: Option<String>,
         /// Verify native evidence without starting a daemon or writing the Relay profile
-        #[arg(long, requires = "reconcile_delivery")]
+        #[arg(long)]
         check_only: bool,
         /// Return control audits and delivery diagnostics
         #[arg(long)]

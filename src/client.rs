@@ -42,6 +42,13 @@ fn desktop_registration() -> Result<(Registration, String)> {
     Ok((registration, fingerprint))
 }
 
+/// Capture only the invoking terminal's registration for an explicit recovery.
+fn desktop_snapshot() -> Result<String> {
+    let (registration, fingerprint) = desktop_registration()?;
+    Ok(serde_json::to_string(
+        &json!({"registration":registration,"endpoint_identity":fingerprint}),
+    )?)
+}
 pub fn context_summary() -> Value {
     match desktop_registration() {
         Ok(_) => {
@@ -918,12 +925,34 @@ pub async fn call(config: &Config, request: Request) -> Result<Value> {
             );
             ipc::call(config, request).await
         }
-        request @ Request::ReconcileGoalDelivery {
+        request @ (Request::RecoverGoalPause { proof: None, .. }
+        | Request::ReconcileGoalDelivery {
             check_only: true, ..
-        } => {
+        }) => {
             ipc::dispatch(
                 &crate::storage::Store::readonly_goal_receipt(config.clone()),
                 request,
+            )
+            .await
+        }
+        Request::RecoverGoalPause {
+            goal_wait_id,
+            expected_revision,
+            turn_id,
+            proof,
+            ..
+        } => {
+            let caller_snapshot = Some(desktop_snapshot()?);
+            ensure_daemon(config).await?;
+            ipc::call(
+                config,
+                Request::RecoverGoalPause {
+                    goal_wait_id,
+                    expected_revision,
+                    turn_id,
+                    proof,
+                    caller_snapshot,
+                },
             )
             .await
         }

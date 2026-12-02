@@ -3751,3 +3751,6 @@ mod receipts;
 
 #[path = "goal_wait/feedback_receipts.rs"]
 mod feedback_receipts;
+
+#[path = "goal_wait/late_pause.rs"]
+mod late_pause;

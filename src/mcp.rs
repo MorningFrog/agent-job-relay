@@ -177,7 +177,7 @@ fn prune_definitions(schema: &mut Value) {
 pub fn tools() -> Vec<Tool> {
     let full = serde_json::to_value(rmcp::schemars::schema_for!(Request))
         .expect("serializable request schema");
-    let mut tools=full["oneOf"].as_array().expect("tagged request schema").iter().filter(|v| !matches!(v["properties"]["op"]["const"].as_str(),Some("shutdown"|"reconcile_goal_delivery"|"ui_info"|"prepare_goal_wait"|"prepare_goal_consent"|"start_goal"|"start_goal_batch"))).map(|v|{
+    let mut tools=full["oneOf"].as_array().expect("tagged request schema").iter().filter(|v| !matches!(v["properties"]["op"]["const"].as_str(),Some("shutdown"|"recover_goal_pause"|"reconcile_goal_delivery"|"ui_info"|"prepare_goal_wait"|"prepare_goal_consent"|"start_goal"|"start_goal_batch"))).map(|v|{
         let mut schema=v.clone();let op=schema["properties"]["op"]["const"].as_str().expect("op tag").to_string();
         schema.as_object_mut().unwrap().remove("description");
         schema["properties"].as_object_mut().unwrap().remove("op");

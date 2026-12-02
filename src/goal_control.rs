@@ -234,6 +234,60 @@ impl Controller {
         .context("Codex delegation history deadline exceeded")?
     }
 
+    /// Read the original chat's typed MCP attestation. Text, model output and
+    /// the persisted Goal status alone cannot attribute a pause to this wait.
+    pub(crate) async fn pause_confirmation(
+        &self,
+        turn: &str,
+        wait: &str,
+        revision: i64,
+        since: i64,
+    ) -> Result<Value> {
+        self.validate_async().await?;
+        tokio::time::timeout(Duration::from_secs(8), async {
+            let mut process = self.open_profile().await?;
+            let mut cursor = Value::Null;
+            let mut evidence = None;
+            let mut reached_seal = false;
+            for _ in 0..32 {
+                let page = process.rpc("thread/items/list", json!({
+                    "threadId":self.thread_id,"turnId":turn,"sortDirection":"desc",
+                    "limit":4,"cursor":cursor,"deferOutput":{}
+                })).await?;
+                for entry in page["data"].as_array().context("missing turn items")? {
+                    ensure!(entry["turnId"] == turn, "history returned a different turn");
+                    let Some(at) = entry["startedAtMs"].as_i64().or(entry["completedAtMs"].as_i64()) else { continue };
+                    reached_seal |= at <= since;
+                    let item = &entry["item"];
+                    let args = &item["arguments"];
+                    if item["type"] == "mcpToolCall" && item["server"] == "agent-job-relay"
+                        && item["tool"] == "job_goal_wait"
+                        && matches!(item["status"].as_str(), Some("completed" | "failed"))
+                        && args["goal_wait_id"] == wait && args["confirm_paused"] == true
+                        && args["expected_revision"] == revision && args["cancel"] != true
+                        && entry["startedAtMs"].as_i64() == Some(at)
+                        && (since..=crate::core::now()).contains(&at)
+                        && let Some(id) = item["id"].as_str().filter(|s| !s.is_empty() && s.len() <= 160)
+                    {
+                        evidence = Some(json!({"thread_id":self.thread_id,"turn_id":turn,"item_id":id,"confirmation_at_ms":at}));
+                    }
+                }
+                // Require the originating turn to span the seal. Reading back
+                // to the seal anchors the pause to its first attestation; a
+                // later repeat cannot authorize an intervening manual pause.
+                if reached_seal {
+                    break;
+                }
+                let next = &page["nextCursor"];
+                ensure!(next.as_str().is_some() && next != &cursor, "cannot verify the original submitting turn");
+                cursor = next.clone();
+            }
+            process.close().await;
+            ensure!(reached_seal, "submitting turn evidence exceeds the verification bound");
+            evidence.context("missing original native confirmation in the bounded submitting turn")
+        }).await.context("Codex pause confirmation history deadline exceeded")?
+    }
+
     pub async fn read(&self) -> Result<Option<Goal>> {
         self.exchange(None, None, std::future::ready(Ok(true)))
             .await
