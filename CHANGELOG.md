@@ -2,10 +2,6 @@
 
 ## [Unreleased]
 
-### Fixed
-
-- Complete each intermediate Goal feedback cycle once. A confirmed native re-pause retires retries for that alert and preserves the final result notification across daemon restarts.
-
 ## [0.1.30] - 2026-12-02
 
 ### Added
@@ -17,6 +13,11 @@
 - Recover a late or lost Desktop final-notification ACK by verifying the original native delegation. Preserve the delivery history and allow the original authorized request to continue after settlement.
 - Resume quota-interrupted Goals in the original chat, including long histories and compatible writer-held Desktop chats. Verify executor progress, honor early recovery confirmed by the original account, and retain uncertain submissions for review.
 - Align the auto-resume controls on wide and narrow screens and remove the unreliable host source label and filter from the session UI.
+- Complete each intermediate Goal feedback cycle once. A confirmed native re-pause retires retries for that alert and preserves the final result notification across daemon restarts.
+
+### Documentation
+
+- Record user verification of task continuation on macOS ARM64 with AgentJobRelay 0.1.28.
 
 ## [0.1.29] - 2026-12-01
 
