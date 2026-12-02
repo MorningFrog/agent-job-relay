@@ -2,7 +2,7 @@
 
 [Documentation index](README.md) · [Published installation](installation.md) · [Implementation status](IMPLEMENTATION_STATUS.md)
 
-The source includes an experimental Apple Silicon adapter and a Linux-to-macOS cross-build entry. This is an open-loop implementation: no macOS tests, runtime acceptance, host loading or same-chat continuation have been performed. Published 0.1.24 packages still contain only Linux x64 and Windows x64. Intel macOS, Linux ARM and Windows ARM are outside this change.
+The source includes an experimental Apple Silicon adapter and a Linux-to-macOS cross-build entry. A user verified task continuation with AgentJobRelay 0.1.28 on macOS ARM64. Published runtime packages target Linux x64 and Windows x64. Intel macOS, Linux ARM and Windows ARM are outside this change. [Verification record](live-e2e.md#macos-arm64-task-continuation)
 
 ## Cross-build from Linux
 
@@ -51,9 +51,9 @@ These packages are `development=true`, never formal candidates. Existing CI exch
 ## Runtime guarantees and limits
 
 - Process instances use the kernel boot-session UUID plus PID and `proc_pidinfo` start time. PID-only liveness is not substituted when identity lookup fails. Unix sockets retain same-owner credentials, private permissions, bounded frames and endpoint identity checks through the existing Tokio Darwin transport.
-- Daemon/runner startup uses detached Unix sessions. Workloads have their own process group; normal stop/error cleanup sends bounded graceful/forced signals and waits for that group to disappear. Signals reject IDs outside the positive native PID range before negating a group ID. macOS has no Linux subreaper or parent-death signal here: descendants that create another group/session, abrupt runner loss and machine failure are not guaranteed to be cleaned up. This is not Linux-equivalent containment, and no native behavior is qualified.
+- Daemon/runner startup uses detached Unix sessions. Workloads have their own process group; normal stop/error cleanup sends bounded graceful/forced signals and waits for that group to disappear. Signals reject IDs outside the positive native PID range before negating a group ID. macOS has no Linux subreaper or parent-death signal here: descendants that create another group/session, abrupt runner loss and machine failure are not guaranteed to be cleaned up.
 - Ordinary, backup and restore SQLite connections request `synchronous=FULL` plus `fullfsync=ON`, including WAL checkpoints. On Darwin this asks SQLite to use `F_FULLFSYNC`; SQLite can fall back to `fsync` on filesystems that do not support it. Build-host regression checks cover connection policy and backup/restore behavior, not Mac disk or power-loss durability.
 - Backup/restore uses Darwin exclusive rename, directory `fsync` and existing locks/private files. Runner startup compares the on-disk Mach-O UUID with the loaded image and refuses a replaced executable path. UUID matching detects build replacement at inspection time; it is not atomic file-handle execution, a signature or a publisher-authentication guarantee. Stop the original processes before manually replacing executable files. Active-task package replacement remains refused on macOS, as on Windows.
-- The Web opener uses `/usr/bin/open`; the existing CLI/MCP/Web, offline installation and host adapters remain shared. Startup and Doctor identify the runtime as experimental/untested. Desktop continuation, goal control, actual OpenCode/Codex loaders, installation/update/removal and filesystem recovery all remain untested on Mac.
+- The Web opener uses `/usr/bin/open`; the existing CLI/MCP/Web, offline installation and host adapters remain shared. Startup and Doctor identify the runtime as experimental/untested. Host-specific Goal control, OpenCode/Codex plugin loading, installation/update/removal and filesystem recovery still need Mac verification.
 
 No Mac Worker or new workflow is enabled by this source change. Cross-compilation does not replace the old macOS portable-test coverage or qualify a supported published platform. Native tests and stronger process containment require a separate task.

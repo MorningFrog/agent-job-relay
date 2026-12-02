@@ -2,7 +2,7 @@
 
 ## Decision
 
-Keep the single Rust executable and existing IPC/storage contracts. Add a Darwin-specific adapter behind the shared Unix implementation and allow native runtime startup only for Apple Silicon. Build from Linux through a user-supplied osxcross toolchain and macOS SDK; never spoof Linux process identity or execute target binaries on the build host. Native Mac tests and acceptance remain excluded; build-host regression checks do not qualify the target runtime.
+Keep the single Rust executable and existing IPC/storage contracts. Add a Darwin-specific adapter behind the shared Unix implementation and allow native runtime startup only for Apple Silicon. Build from Linux through a user-supplied osxcross toolchain and macOS SDK; never spoof Linux process identity or execute target binaries on the build host. The cross-build workflow runs build-host checks. Native behavior is tracked in [live verification](../live-e2e.md#macos-arm64-task-continuation).
 
 Process identity combines `kern.bootsessionuuid`, PID and `proc_pidinfo` start time. Tokio's Darwin peer credentials preserve same-user socket checks. Use `renamex_np(RENAME_EXCL)` for new backup/profile publication and directory `fsync`; keep regular-file synchronization and private-file protections. Compare the loaded Mach-O UUID with the on-disk executable before launching daemon/runners, and refuse replacement instead of using an unrelated new image. Active runners must finish before Mac package replacement.
 

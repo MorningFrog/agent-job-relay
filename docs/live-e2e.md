@@ -17,6 +17,10 @@ On 2026-11-02, the user confirmed the following results from sustained use in ac
 
 These user-reported real-work results are separate from simulated-host acknowledgements and bounded tests. The broad report omits OS, host/runtime versions, model, route, exact duration and failure counts, so it establishes neither version/platform attribution nor a numerical reliability rate. Goal intermediate feedback/native re-pause, a specific `remote_alert` subscription and multi-day lease/restart/load behavior remain unqualified. A later fast-completion report motivated the owning-turn guard. On 2026-11-12 the user reported completed 0.1.26 work remaining paused: read-only correlation of the supplied Job ID, original wait and original endpoint identifies `Desktop activity read has an unsupported content envelope`. Native `contentItems` use `inputText`, while 0.1.26 requires `text`; the host was idle with a completed latest turn. Source 0.1.27 accepts both formats and retains the guard. No real goal, delivery or installation was changed during diagnosis; installed real-model acceptance and the separate `blocked` report remain open.
 
+## macOS ARM64 task continuation
+
+On 2026-12-02, a user confirmed that task continuation worked with AgentJobRelay **0.1.28** on macOS ARM64 (Apple Silicon).
+
 ## Linux ChatGPT Desktop
 
 The user verified AgentJobRelay v0.1.8 local plugin/MCP submission and same-chat continuation after task completion, and separately confirmed local automatic goal pause after approval. The broader sustained-use results above have no platform/version attribution; the new direct MCP form and a specifically observed complete three-round workflow remain separate acceptance items.

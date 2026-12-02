@@ -14,7 +14,7 @@ This is the sole project backlog. Current functionality, completed acceptance an
 - [x] Qualify a GitHub-hosted main push, including Linux and Windows installed-package checks. See the [CI evidence](IMPLEMENTATION_STATUS.md#current-verification).
 - [ ] Qualify the GitHub-hosted PR path, then configure the `CI required` ruleset check with maintainer authorization. Retire any external repository integration separately.
 - [ ] Qualify Release All formal mode on GitHub Actions through direct OIDC npm publication, GitHub finalization and independent public verification. Preserve each version's original candidate and publication receipts.
-- [ ] Qualify macOS runtime/installation/host behavior in a separate task. Compilation and cross-build checks do not close this item.
+- [ ] Qualify installation and individual host integrations on macOS ARM64. Task continuation in 0.1.28 has [user verification](live-e2e.md#macos-arm64-task-continuation).
 
 ## Host integration and distribution
 

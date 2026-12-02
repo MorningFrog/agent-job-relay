@@ -18,7 +18,7 @@ cargo test --all-targets
 cargo build --release --locked
 ```
 
-Current toolchains and evidence are maintained in [implementation status](IMPLEMENTATION_STATUS.md). [GitHub Actions CI](ci.md) builds the frontend before native checks, verifies minimum Rust separately, runs Linux/Windows native and installed-package gates and compiles all targets on macOS ARM64. The [macOS ARM64 cross-build/native adapter](macos-arm64.md) still requires runtime and installation evidence. The [release guide](release.md) covers manual preparation and publication.
+Current toolchains and evidence are maintained in [implementation status](IMPLEMENTATION_STATUS.md). [GitHub Actions CI](ci.md) builds the frontend before native checks, verifies minimum Rust separately, runs Linux/Windows native and installed-package gates and compiles all targets on macOS ARM64. The [macOS ARM64 cross-build/native adapter](macos-arm64.md) has [user-verified task continuation in 0.1.28](live-e2e.md#macos-arm64-task-continuation). Native installation checks remain open. The [release guide](release.md) covers manual preparation and publication.
 
 Development notes stay under `## [Unreleased]`; validate synchronized versions with `python3 scripts/release_actions.py source --allow-unreleased`. Local/CI package checks use `prepare_release.py --allow-unreleased`, which marks the packages as development-only. For formal local preparation, `python3 scripts/finalize_release.py --version <unused-x.y.z>` synchronizes release versions/pins, then runs frontend/native/release-flow/online-maintenance gates before automatically finalizing the notes; see [requirements and expected result](release.md#prepare-and-review) and the [script index](../scripts/README.md). Formal preparation requires committed dated notes and refuses development-only promotion. Release fixtures cover version/pin synchronization before gates, untouched dependency locks/private web metadata, preserved launcher modes/line endings, invalid/public-version refusal before edits, failed-gate and interrupted-replacement retry, successful ordering, failure preservation, repeated dates, malformed/duplicate/empty notes, partial publication, source changes and inventory refusal without real publication.
 
@@ -157,7 +157,7 @@ The developer-only `scripts/check_desktop_restart.py` provides a bounded FIFO ha
 
 The goal-controller image regression rewrites an equal-length executable while preserving its modification time and requires validation to reject the changed bytes, including filesystems that round consecutive writes into one timestamp tick.
 
-The portable progress test verifies archival on every build platform, explicit atomic-backup refusal on unsupported platforms, and complete backup/restore evidence on Linux/Windows. The macOS source branch now uses exclusive directory rename, but no Mac tests or backup/restore acceptance have been performed.
+The portable progress test verifies archival on every build platform, explicit atomic-backup refusal on unsupported platforms, and complete backup/restore evidence on Linux/Windows. The macOS source branch now uses exclusive directory rename, and native Mac backup/restore verification remains open.
 
 The Python MCP probes allow at most 1 MiB per JSON line so the full tool catalog fits (25 tools in the current runtime); asyncio's default 64-KiB reader limit is too small for the expanded schemas. The Claude scaffold check retains its request deadlines, required-tool checks, explicit caller-isolation assertions and inbox-only boundary.
 

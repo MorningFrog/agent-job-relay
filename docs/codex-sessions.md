@@ -36,3 +36,5 @@ The eight session tools are `codex_sessions`, `codex_session`, `codex_session_po
 ## Verification levels and limits
 
 Linux checks used Codex CLI 0.172.0, the Relay daemon and bundled Web UI. Both a free Goal and a Goal held by another native executor resumed in their original threads. The writer-held check simulated the Desktop tools endpoint, account reset and model, retained the writer across Relay restart, and observed one wake followed by a separate native Goal turn. Ordinary and Goal first-turn requests contained the expected image pixels. Production quota resets with an installed Desktop owner and native Windows execution still require qualification. [Live verification](live-e2e.md#codex-session-discovery-and-policy)
+
+On macOS ARM64 the user verified task continuation with AgentJobRelay 0.1.28. Quota recovery and deferred new-chat delivery require separate Mac verification. [Mac verification record](live-e2e.md#macos-arm64-task-continuation)

@@ -9,7 +9,7 @@
 | Minimum Rust | Rust 1.89.0 compiles all targets with the lockfile on Linux |
 | Linux native | Rust 1.99.1 in the pinned Debian Bookworm image. Frontend and shared script tests, fmt, Clippy, every Cargo native test suite and the release build |
 | Windows native | Rust 1.99.1 and MSVC on a fresh Windows runner. Clippy, every Cargo native test suite, release build and PE version, revision and SHA-256 metadata |
-| macOS ARM64 | All-target compilation on macOS 15. Runtime, installation and real-host acceptance remain deferred |
+| macOS ARM64 | All-target compilation on macOS 15. Native runtime, installation and host integration tests are outside this CI job |
 | Installed packages | Pack the exact Linux and Windows executables from the current run. Both platforms exercise those development packages with isolated state. Linux also runs the release script fixtures |
 
 The frontend bundle builds before native checks. Compiler caches are scoped by platform and CI/release purpose. Only pushes to `main` save CI caches. PRs, manual runs and release preparation rerun every applicable check. Same-run Actions artifacts wrap the repository ID, Run ID, commit, producer and complete SHA-256 inventory; consumers verify the inventory before extracting payloads. Artifact uploads use immutable names within each run. A conflicting upload fails.

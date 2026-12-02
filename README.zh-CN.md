@@ -27,7 +27,7 @@ Tasks run in the background. Agents pick up when needed.
 | Codex 会话管理（实验性） | 额度恢复后接续已启用恢复的聊天。运行时 0.1.30 支持续接仍由 Desktop 持有的 Goal，也可为新的普通或 Goal 聊天预排任务和图片。[会话指南](docs/codex-sessions.md) |
 | 数据维护 | 自动归档、滚动备份，以及显式恢复到新数据目录 |
 
-**已发布运行时支持 Linux x86_64/glibc 和 Windows x86_64。** ChatGPT Desktop 同聊天续接已在两者上通过实验性私有接口验证，Windows 验证使用 Full access 权限。Codex CLI 和 Claude Code 开发框架提供收件箱，不会自动继续聊天。OpenCode V1 属于实验性支持，实际加载器已配合模拟模型验证。开发源码新增[实验性 macOS ARM64 适配与交叉构建入口](docs/macos-arm64.md)，已完成交叉构建，未做 Mac 测试或原生验收，尚无已发布的 Mac 包。其他 ARM 平台仍不支持。能力说明见[功能与支持范围](docs/features.md)，已验证版本见[真实验证记录](docs/live-e2e.md)。
+**已发布运行时支持 Linux x86_64/glibc 和 Windows x86_64。** ChatGPT Desktop 同聊天续接已在两者上通过实验性私有接口验证，Windows 验证使用 Full access 权限。Codex CLI 和 Claude Code 开发框架提供收件箱，不会自动继续聊天。OpenCode V1 属于实验性支持，实际加载器已配合模拟模型验证。用户已在 macOS ARM64（Apple Silicon）上验证 AgentJobRelay 0.1.28 的任务接续功能。Mac 运行时仍为实验性支持，可通过[开发构建](docs/macos-arm64.md)使用。其他 ARM 平台仍不支持。能力说明见[功能与支持范围](docs/features.md)，已验证版本见[真实验证记录](docs/live-e2e.md)。
 
 ## 安装
 
