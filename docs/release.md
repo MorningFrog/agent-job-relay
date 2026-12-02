@@ -6,7 +6,7 @@ Only maintainers initiate releases. Release All and its standalone Prepare Relea
 
 ## Current release handoff
 
-[GitHub Release 0.1.29](https://github.com/MorningFrog/agent-job-relay/releases/tag/v0.1.29) is published and both npm packages report that version on `latest`. The [original preparation](https://github.com/MorningFrog/agent-job-relay/actions/runs/46659702293) passed. The [Release All run](https://github.com/MorningFrog/agent-job-relay/actions/runs/46666296675) stopped at finalization and skipped independent checking. Preserve the published assets and original candidate. The 0.1.30 source and [dated release notes](../CHANGELOG.md#0130---2026-12-02) include the Goal feedback fix and are prepared for manual candidate creation.
+[GitHub Release 0.1.29](https://github.com/MorningFrog/agent-job-relay/releases/tag/v0.1.29) is published and both npm packages report that version on `latest`. The [original preparation](https://github.com/MorningFrog/agent-job-relay/actions/runs/46659702293) passed. The [Release All run](https://github.com/MorningFrog/agent-job-relay/actions/runs/46666296675) stopped at finalization and skipped independent checking. Preserve the published assets and original candidate. The [0.1.30 preview candidate](https://github.com/MorningFrog/agent-job-relay/actions/runs/46798012154) predates late native pause recovery. Prepare a new candidate from the updated 0.1.30 source to include that fix. Each candidate retains its own notes, bytes and run identity. [Release notes](../CHANGELOG.md#0130---2026-12-02)
 
 ## Prepare and review
 

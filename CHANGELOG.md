@@ -2,10 +2,6 @@
 
 ## [Unreleased]
 
-### Fixed
-
-- Allow an on-time native Goal pause confirmation to finish across the deadline. Recover a verified late initial pause in the original chat with an idempotent receipt, preserving the original runs and terminal notifications.
-
 ## [0.1.30] - 2026-12-02
 
 ### Added
@@ -14,6 +10,7 @@
 
 ### Fixed
 
+- Allow an on-time native Goal pause confirmation to finish across the deadline. Recover a verified late initial pause in the original chat with an idempotent receipt, preserving the original runs and terminal notifications.
 - Recover a late or lost Desktop final-notification ACK by verifying the original native delegation. Preserve the delivery history and allow the original authorized request to continue after settlement.
 - Resume quota-interrupted Goals in the original chat, including long histories and compatible writer-held Desktop chats. Verify executor progress, honor early recovery confirmed by the original account, and retain uncertain submissions for review.
 - Align the auto-resume controls on wide and narrow screens and remove the unreliable host source label and filter from the session UI.
