@@ -357,8 +357,9 @@ impl Store {
             let current = read(&tx, &expected.id)?;
             ensure!(current.status == expected.status && current.revision == expected.revision && current.expires > now() && current.feedback_delivery == expected.feedback_delivery, "goal wait changed before pause confirmation");
             binding_matches(&current, &crate::session::read_session(&tx, &current.session_key)?)?;
-            tx.execute("UPDATE goal_waits SET status='waiting',revision=revision+1,paused=?,updated=?,next_at=?,expires=?,feedback_event=NULL,feedback_delivery=NULL WHERE id=? AND revision=?",params![serde_json::to_string(&paused)?,now(),now(),i64::MAX,current.id,current.revision])?;
+            tx.execute("UPDATE goal_waits SET status='waiting',revision=revision+1,paused=?,updated=?,next_at=?,expires=?,feedback_delivery=NULL WHERE id=? AND revision=?",params![serde_json::to_string(&paused)?,now(),now(),i64::MAX,current.id,current.revision])?;
             if let Some(delivery)=&current.feedback_delivery {
+                feedback::finish_delivery(&tx, delivery)?;
                 audit(&tx,&current.id,current.revision+1,"waiting",&format!("feedback cycle {} native re-pause acknowledged; delivery {delivery}",current.feedback_count))?;
             }
             audit(&tx,&current.id,current.revision+1,"waiting","originating Agent acknowledged native host pause; original paused goal verified")?;
@@ -796,10 +797,11 @@ pub(crate) async fn worker(store: Store) {
         tokio::time::sleep(std::time::Duration::from_secs(1)).await;
     }
 }
-/// Called once under daemon exclusivity, before accepting new admissions.
-pub(crate) async fn recover_admissions(store: &Store) -> Result<()> {
+/// Recover committed admissions and finished feedback cycles before workers start.
+pub(crate) async fn recover_handoffs(store: &Store) -> Result<()> {
     store.call(|db| {
         let tx=db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        feedback::recover_finished(&tx)?;
         let mut q=tx.prepare("SELECT id,revision FROM goal_waits WHERE status='prepared' AND EXISTS(SELECT 1 FROM goal_wait_jobs m WHERE m.wait_id=goal_waits.id)")?;
         let rows=q.query_map([],|r|Ok((r.get::<_,String>(0)?,r.get::<_,i64>(1)?)))?.collect::<rusqlite::Result<Vec<_>>>()?;drop(q);
         for (id,revision) in rows {

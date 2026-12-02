@@ -22,6 +22,72 @@ pub(super) fn context(db: &Connection, delivery: &str) -> Result<Value> {
     )
 }
 
+/// The owning Agent confirmed that this feedback cycle ended. Retire only
+/// unresolved retries. An in-flight sender may still record a genuine ACK.
+pub(super) fn finish_delivery(db: &Connection, delivery: &str) -> Result<()> {
+    let at = now();
+    let changed = db.execute(
+        "UPDATE deliveries SET status='cancelled', failure_kind='feedback_handled',
+             last_error='original chat confirmed native re-pause', token=NULL, lease_until=NULL
+         WHERE id=?1 AND (status IN ('pending','retry_wait','dead_letter')
+                          OR (status='leased' AND lease_until<=?2))",
+        params![delivery, at],
+    )?;
+    if changed == 1 {
+        // A crash can leave an attempt without a transport outcome. The pause
+        // confirms the control phase only; keep the missing ACK explicit.
+        db.execute(
+            "UPDATE delivery_attempts SET ended=?, outcome='lease_expired',
+                 error='feedback re-pause confirmed with no transport receipt'
+             WHERE delivery_id=? AND ended IS NULL",
+            params![at, delivery],
+        )?;
+    }
+    Ok(())
+}
+
+/// Older daemons cleared the selected IDs on re-pause without retiring retries.
+/// Match their durable confirmation to the original wait, run and destination.
+/// Skip closed waits and the delivery selected by a current reporting cycle.
+pub(super) fn recover_finished(db: &Connection) -> Result<()> {
+    let mut query = db.prepare(
+        "SELECT d.id, w.id, e.id,
+                w.status='waiting' AND w.feedback_event IS NULL
+                AND a.detail=printf('feedback cycle %d native re-pause acknowledged; delivery %s',
+                                    w.feedback_count,d.id) AS latest_confirmation
+         FROM goal_wait_audits a
+         JOIN goal_waits w ON w.id=a.wait_id
+         JOIN deliveries d ON d.id=substr(a.detail,-36)
+         JOIN events e ON e.id=d.event_id AND e.kind='monitor_alert'
+         JOIN goal_wait_jobs m ON m.wait_id=w.id AND m.job_id=e.job_id AND m.run_id=e.run_id
+         JOIN targets t ON t.id=d.target_id AND t.job_id=e.job_id AND t.session_key=w.session_key
+         WHERE a.status='waiting' AND a.revision<=w.revision
+           AND a.detail GLOB ('feedback cycle [0-9]* native re-pause acknowledged; delivery ' || d.id)
+           AND w.status IN ('waiting','resuming','resumed') AND w.notified=0 AND w.feedback_delivery IS NOT d.id
+           AND (latest_confirmation OR d.status IN ('pending','retry_wait','dead_letter','leased'))",
+    )?;
+    let deliveries = query
+        .query_map([], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, bool>(3)?,
+            ))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    for (delivery, wait, event, latest_confirmation) in deliveries {
+        if latest_confirmation {
+            db.execute(
+                "UPDATE goal_waits SET feedback_event=? WHERE id=?",
+                params![event, wait],
+            )?;
+        }
+        finish_delivery(db, &delivery)?;
+    }
+    Ok(())
+}
+
 #[derive(Clone)]
 pub(super) struct Selection {
     pub event: String,
@@ -33,9 +99,14 @@ pub(super) fn select(db: &Connection, record: &Wait) -> Result<Option<Selection>
     if record.feedback_count >= LIMIT || now().saturating_sub(record.feedback_last_at) < COOLDOWN {
         return Ok(None);
     }
+    // While waiting, feedback_event is the last confirmed cycle. Older alerts
+    // were coalesced before that cycle began. A later transport retry must
+    // never make any of those events eligible for a new Goal restoration.
     Ok(db.query_row(
-        "SELECT e.id,d.id,e.seq FROM deliveries d JOIN events e ON e.id=d.event_id JOIN targets t ON t.id=d.target_id JOIN goal_wait_jobs m ON m.job_id=e.job_id JOIN jobs j ON j.id=m.job_id WHERE m.wait_id=?1 AND m.run_id=e.run_id AND j.run_id=m.run_id AND j.status NOT IN ('completed','failed','cancelled','timeout','orphaned') AND e.kind='monitor_alert' AND t.active=1 AND t.session_key=?2 AND d.expires>?3 AND d.status IN ('pending','retry_wait') AND d.next_at<=?3 ORDER BY e.seq DESC,d.rowid LIMIT 1",
-        params![record.id,record.session_key,now()], |r| Ok(Selection { event:r.get(0)?,delivery:r.get(1)?,sequence:r.get(2)? }),
+        "SELECT e.id,d.id,e.seq FROM deliveries d JOIN events e ON e.id=d.event_id JOIN targets t ON t.id=d.target_id JOIN goal_wait_jobs m ON m.job_id=e.job_id JOIN jobs j ON j.id=m.job_id WHERE m.wait_id=?1 AND m.run_id=e.run_id AND j.run_id=m.run_id AND j.status NOT IN ('completed','failed','cancelled','timeout','orphaned') AND e.kind='monitor_alert' AND t.active=1 AND t.session_key=?2 AND d.expires>?3 AND d.status IN ('pending','retry_wait') AND d.next_at<=?3
+         AND e.seq>coalesce((SELECT seq FROM events WHERE id=?4),0)
+         ORDER BY e.seq DESC,d.rowid LIMIT 1",
+        params![record.id,record.session_key,now(),record.feedback_event], |r| Ok(Selection { event:r.get(0)?,delivery:r.get(1)?,sequence:r.get(2)? }),
     ).optional()?)
 }
 

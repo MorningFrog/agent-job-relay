@@ -14,7 +14,7 @@ pub(crate) enum Check {
 // errors enable matching the old envelope without a delivery and event ID.
 const LEGACY_TIMEOUT: &str = "(error LIKE 'host delivery deadline exceeded (3s)%'
                               OR error LIKE 'Desktop sequence deadline exceeded (3s)%')";
-fn uncertain_attempts() -> String {
+pub(crate) fn uncertain_attempts() -> String {
     format!("(outcome IN ('lease_expired','receipt_unknown') OR {LEGACY_TIMEOUT})")
 }
 

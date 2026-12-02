@@ -113,7 +113,7 @@ pub async fn serve(config: Config) -> Result<()> {
     let store = Store::new(config.clone());
     store.init().await?;
     let _lock = config.daemon_lock()?;
-    crate::goal_wait::recover_admissions(&store).await?;
+    crate::goal_wait::recover_handoffs(&store).await?;
     #[cfg(any(unix, windows))]
     {
         let path = config.socket();

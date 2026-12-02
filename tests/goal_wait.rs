@@ -3748,3 +3748,6 @@ async fn queued_goal_members_keep_original_consent_budget_and_wait_for_terminal_
 
 #[path = "goal_wait/receipts.rs"]
 mod receipts;
+
+#[path = "goal_wait/feedback_receipts.rs"]
+mod feedback_receipts;

@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- Complete each intermediate Goal feedback cycle once. A confirmed native re-pause retires retries for that alert and preserves the final result notification across daemon restarts.
+
 ## [0.1.30] - 2026-12-02
 
 ### Added

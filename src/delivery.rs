@@ -177,22 +177,44 @@ impl Store {
 fn candidate(db: &rusqlite::Connection, at: i64) -> Result<Option<(String, String)>> {
     // Serialize attempts for the same logical destination, even across host
     // registrations. Other chats can progress while this destination is slow.
-    Ok(db.query_row(
-        "SELECT d.id,t.session_key FROM deliveries d
-         JOIN targets t ON t.id=d.target_id JOIN sessions s ON s.key=t.session_key JOIN events e ON e.id=d.event_id
-         WHERE t.active=1 AND d.expires>?1
-         AND NOT EXISTS(SELECT 1 FROM goal_wait_jobs gm JOIN goal_waits gw ON gw.id=gm.wait_id WHERE gm.job_id=t.job_id AND (gw.status<>'resumed' OR gw.notified<>0 OR gw.expires<=?1 OR gw.session_key<>t.session_key OR (gw.feedback_delivery IS NOT NULL AND gw.feedback_delivery<>d.id) OR (gw.feedback_delivery IS NULL AND e.kind='monitor_alert')))
-         AND ((d.status IN ('pending','retry_wait') AND d.next_at<=?1)
-              OR (d.status='leased' AND d.lease_until<=?1))
-         AND NOT EXISTS(SELECT 1 FROM deliveries busy
-             JOIN targets bt ON bt.id=busy.target_id JOIN sessions bs ON bs.key=bt.session_key
-             WHERE busy.id<>d.id AND busy.status='leased' AND busy.lease_until>?1 AND busy.expires>?1
-             AND bs.agent=s.agent AND bs.logical=s.logical AND bs.host=s.host
-             AND json_extract(bs.registration,'$.adapter')=json_extract(s.registration,'$.adapter'))
-         ORDER BY d.rowid LIMIT 1",
-        [at],
-        |r| Ok((r.get(0)?,r.get(1)?)),
-    ).optional()?)
+    // A feedback send with an uncertain receipt (including an abandoned
+    // lease) waits for the native re-pause. Reclaiming it could send twice
+    // or promote an already transmitted alert to a final notification.
+    static SQL: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+        let uncertain = crate::goal_wait::receipts::uncertain_attempts();
+        format!(
+            "SELECT d.id,t.session_key FROM deliveries d
+             JOIN targets t ON t.id=d.target_id JOIN sessions s ON s.key=t.session_key
+             JOIN events e ON e.id=d.event_id
+             WHERE t.active=1 AND d.expires>?1
+               AND ((d.status IN ('pending','retry_wait') AND d.next_at<=?1)
+                    OR (d.status='leased' AND d.lease_until<=?1))
+               AND NOT EXISTS(
+                   SELECT 1 FROM goal_wait_jobs gm JOIN goal_waits gw ON gw.id=gm.wait_id
+                   WHERE gm.job_id=t.job_id AND (
+                       gw.status<>'resumed' OR gw.notified<>0 OR gw.expires<=?1 OR gw.session_key<>t.session_key
+                       OR (gw.feedback_delivery IS NOT NULL AND gw.feedback_delivery<>d.id)
+                       OR (gw.feedback_delivery IS NULL AND e.kind='monitor_alert')
+                       OR (gw.feedback_delivery=d.id AND (
+                           d.status='leased' OR EXISTS(
+                               SELECT 1 FROM delivery_attempts WHERE delivery_id=d.id AND {uncertain}
+                           )
+                       ))
+                   )
+               )
+               AND NOT EXISTS(
+                   SELECT 1 FROM deliveries busy
+                   JOIN targets bt ON bt.id=busy.target_id JOIN sessions bs ON bs.key=bt.session_key
+                   WHERE busy.id<>d.id AND busy.status='leased' AND busy.lease_until>?1 AND busy.expires>?1
+                     AND bs.agent=s.agent AND bs.logical=s.logical AND bs.host=s.host
+                     AND json_extract(bs.registration,'$.adapter')=json_extract(s.registration,'$.adapter')
+               )
+             ORDER BY d.rowid LIMIT 1"
+        )
+    });
+    Ok(db
+        .query_row(&SQL, [at], |r| Ok((r.get(0)?, r.get(1)?)))
+        .optional()?)
 }
 pub(crate) fn page(
     db: &rusqlite::Connection,
