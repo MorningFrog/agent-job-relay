@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.1.30] - 2026-12-02
+
 ### Added
 
 - Queue a prompt and optional images, including pasted images with removable previews, from the Sessions Web UI for a new ordinary or native Goal chat in a selected workspace. Queued messages survive restart and ship after quota is verified for the original account.

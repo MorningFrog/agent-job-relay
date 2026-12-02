@@ -2,7 +2,7 @@
 
 [Documentation index](README.md) · [Usage](usage.md) · [Live verification](live-e2e.md#codex-session-discovery-and-policy)
 
-The development version adds writer-held Goal recovery and the new-chat queue to the session manager introduced in 0.1.29. Open the local task manager with `ajr ui` and select **Codex 会话**. The page shows the account quota, the current state of each chat and two ways to schedule work. Keep the Relay daemon running when you expect work to start. Waiting work survives closing the browser and restarting the daemon.
+Runtime 0.1.30 adds writer-held Goal recovery and the new-chat queue to the session manager introduced in 0.1.29. Open the local task manager with `ajr ui` and select **Codex 会话**. The page shows the account quota, the current state of each chat and two ways to schedule work. Keep the Relay daemon running when you expect work to start. Waiting work survives closing the browser and restarting the daemon.
 
 ## Continue an interrupted chat
 

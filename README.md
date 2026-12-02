@@ -24,7 +24,7 @@ Run long commands independently of the Agent connection, keep their results, and
 | Results and history | Exact-run completion summaries, bounded output and on-demand event and log details |
 | Session-bound notifications | Deliver results to the initiating session; resume the chat when supported by its host |
 | Local task manager | Inspect tasks, configure persistent output/silence/elapsed rules and stop work through CLI or the bundled Web UI |
-| Codex sessions (experimental) | Continue an opted-in chat after quota recovery. Development source adds writer-held Goal recovery and queues prompts and images for new ordinary or Goal chats. [Session guide](docs/codex-sessions.md) |
+| Codex sessions (experimental) | Continue an opted-in chat after quota recovery. Runtime 0.1.30 adds writer-held Goal recovery and queues prompts and images for new ordinary or Goal chats. [Session guide](docs/codex-sessions.md) |
 | Data maintenance | Automatic archival, rolling backups and explicit restore into a new profile |
 
 **Published runtime: Linux x86_64/glibc and Windows x86_64.** ChatGPT Desktop same-chat continuation is verified on both through an experimental private interface; Windows verification uses Full access. Codex CLI and the Claude Code scaffold provide an inbox without automatic continuation. OpenCode V1 is experimental and has actual-loader checks with a simulated model. Development source adds an [experimental macOS ARM64 adapter and cross-build entry](docs/macos-arm64.md), with a successful cross-build but no Mac tests, native acceptance or published Mac package. Other ARM platforms remain unsupported. See [features and support](docs/features.md) for capabilities and [live evidence](docs/live-e2e.md) for verified versions.
@@ -119,7 +119,7 @@ Runtime 0.1.20+ adds an effective-feedback card and editable stage/time shortcut
 
 Task/alert page headers show current running and queued counts beside the title, without cumulative historical reminders. Task details open on terminal output, with optional following of new text. Separate tabs hold progress, feedback/notifications, rules and events; expand execution information for the full command and original IDs.
 
-In the development build, open **Codex 会话 → 延迟发送** to queue a prompt and images while quota is exhausted. Choose the workspace and ordinary or Goal mode. The daemon sends the first turn after verifying account quota. Per-chat auto resume continues an interrupted chat in its original thread. [Codex sessions](docs/codex-sessions.md)
+With runtime 0.1.30, open **Codex 会话 → 延迟发送** to queue a prompt and images while quota is exhausted. Choose the workspace and ordinary or Goal mode. The daemon sends the first turn after verifying account quota. Per-chat auto resume continues an interrupted chat in its original thread. [Codex sessions](docs/codex-sessions.md)
 
 Runtime 0.1.21+ shows submitted remote launch commands in the list/details and full-command search, distinguishes local observer and remote execution directories, and labels missing attach command metadata. This requires runtime 0.1.21 or newer; see [remote command inspection](docs/remote-execution.md#inspect-submitted-commands-0121).
 
