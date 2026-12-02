@@ -5,7 +5,17 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { inspectMarketplace, updateMarketplace } from "../packages/runtime/update.mjs";
+import { inspectMarketplace, run, updateMarketplace } from "../packages/runtime/update.mjs";
+
+test("maintenance commands distinguish timeout, output limit and nonzero exit", async () => {
+  await assert.rejects(run(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { timeoutMs: 100 }), /timed out after 0\.1 seconds/);
+  await assert.rejects(run(process.execPath, ["-e", "process.stdout.write(Buffer.alloc(4 * 1024 * 1024 + 1))"]), /exceeded the 4 MiB output limit/);
+  await assert.rejects(run(process.execPath, ["-e", "console.error('fetch refused'); process.exitCode = 7"]), /failed \(exit code 7\): fetch refused$/);
+});
+
+test("maintenance commands identify a native termination signal", { skip: process.platform === "win32" }, async () => {
+  await assert.rejects(run(process.execPath, ["-e", "process.kill(process.pid, 'SIGTERM')"]), /failed \(terminated by SIGTERM\)$/);
+});
 
 function marketplaceFixture(t) {
   const temporary = fileURLToPath(new URL("../.tmp/", import.meta.url));
@@ -64,7 +74,11 @@ test("first installation and an unchanged retry use exact tag/plugin without rep
 test("partial marketplace replacement finishes forward without repeating removal", async () => {
   const h = host("0.1.13"), stages = [];
   h.failAdd = true;
-  await assert.rejects(updateMarketplace("codex", "0.1.14", { version: "0.1.13" }, true, stage => stages.push(stage), h.run), /fetch failure/);
+  await assert.rejects(updateMarketplace("codex", "0.1.14", { version: "0.1.13" }, true, stage => stages.push(stage), h.run), error => {
+    assert.match(error.message, /fetch failure/);
+    assert(error.message.includes("codex plugin marketplace add https://github.com/MorningFrog/agent-job-relay.git --ref v0.1.14 --json"));
+    return true;
+  });
   assert(stages.includes("marketplace_removed"));
   h.failAdd = false;
   await updateMarketplace("codex", "0.1.14", null, true, () => {}, h.run);

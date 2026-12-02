@@ -127,6 +127,14 @@ Reconnect MCP once after migrating historical full-skill/pre-forwarder entries. 
 
 Completed online stages remain in the selected profile's private `online-update.json`, pinning the target, npm prefix and original Codex executable/configuration home. Rerun `ajr update` with the original options to finish that recorded version forward. Public host reads reconcile uncertain replies before mutations are repeated; no package rollback or workload replay occurs. Finish an incomplete update before uninstalling, and an incomplete uninstall before updating. Do not delete an unfamiliar journal or partial `.new` file.
 
+If the journal shows `adding_marketplace`, the CLI can already report the target version while the plugin still needs installation. Releases through 0.1.30 can print `plugin marketplace add failed (null)` when a signal ends the host command, including when the updater stops it after five minutes. First run `ajr update --dry-run` with the original options and `codex plugin marketplace list --json` in the original Codex home. If the official marketplace is absent and the previous Codex add command has exited, add the journal's exact tag directly. The following command applies to a recorded target of 0.1.30.
+
+```bash
+codex plugin marketplace add https://github.com/MorningFrog/agent-job-relay.git --ref v0.1.30 --json
+```
+
+The host command can take longer than the updater's five-minute limit and shows Git errors directly. After it succeeds, or if the matching official marketplace is already registered, repeat `ajr update` with the original options. Expect the journal to reach `complete` and `codex plugin list --json` to show the matching installed version. Reconnect Desktop to load the plugin.
+
 If npm failure leaves the CLI unavailable, reinstall the journal's recorded target version in the original prefix, then retry with the same profile/options. A lost controller leaves stopped profiles stopped; follow the reported same-profile daemon recovery command. Windows held-image/self-update and real Desktop refresh need their own qualification.
 
 ### Native installation or cache repair

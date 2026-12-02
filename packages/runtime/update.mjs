@@ -54,22 +54,39 @@ function command(program, args, options = {}) {
   return spawn(program, args, options);
 }
 
-async function run(program, args, { raw = false } = {}) {
+export async function run(program, args, { raw = false, timeoutMs = 300000 } = {}) {
   if (interrupted) throw new Error("Update interrupted");
   const child = command(program, args, { stdio: ["ignore", "pipe", "pipe"] });
   running.add(child);
-  let stdout = "", stderr = "";
-  const timer = setTimeout(() => child.kill(), 300000);
-  for (const [stream, append] of [[child.stdout, data => stdout += data], [child.stderr, data => stderr += data]]) {
-    stream.on("data", data => { append(data); if (stdout.length + stderr.length > 4 * 1024 * 1024) child.kill(); });
+  const stdout = [], stderr = [];
+  let size = 0, stopReason;
+  function stop(reason) {
+    if (stopReason) return;
+    stopReason = reason;
+    child.kill();
+  }
+  const timer = setTimeout(() => stop(`timed out after ${timeoutMs / 1000} seconds`), timeoutMs);
+  for (const [stream, chunks] of [[child.stdout, stdout], [child.stderr, stderr]]) {
+    stream.on("data", data => {
+      if (stopReason) return;
+      size += data.length;
+      if (size > 4 * 1024 * 1024) stop("exceeded the 4 MiB output limit");
+      else chunks.push(data);
+    });
   }
   try {
-    const code = await new Promise((accept, reject) => { child.once("error", reject); child.once("close", accept); });
-    if (code !== 0) {
+    const [code, signal] = await new Promise((accept, reject) => {
+      child.once("error", reject);
+      child.once("close", (code, signal) => accept([code, signal]));
+    });
+    if (stopReason || code !== 0) {
       const operation = args[0] === "update-guard" ? "Update preflight" : args.slice(0, 3).join(" ");
-      throw new Error(`${operation} failed (${code}): ${stderr.slice(-2000).trim()}`);
+      const reason = stopReason ?? (signal ? `terminated by ${signal}` : `exit code ${code}`);
+      const detail = Buffer.concat(stderr).toString().slice(-2000).trim();
+      throw new Error(`${operation} failed (${reason})${detail ? `: ${detail}` : ""}`);
     }
-    return raw ? stdout : stdout.trim();
+    const output = Buffer.concat(stdout).toString();
+    return raw ? output : output.trim();
   } finally { clearTimeout(timer); running.delete(child); }
 }
 
@@ -169,7 +186,12 @@ export async function updateMarketplace(codex, target, before, enabled, record, 
   }
   if (!before || before.version !== target) {
     record("adding_marketplace");
-    await runCommand(codex, ["plugin", "marketplace", "add", repository, "--ref", `v${target}`, "--json"]);
+    const args = ["plugin", "marketplace", "add", repository, "--ref", `v${target}`, "--json"];
+    try {
+      await runCommand(codex, args);
+    } catch (error) {
+      throw new Error(`${error.message}. Check \`codex plugin marketplace list --json\` in the original Codex home. If the marketplace is absent and the previous Codex add command has exited, run \`codex ${args.join(" ")}\` directly to allow a slow fetch to finish, then repeat ajr update with the original options`, { cause: error });
+    }
     record("marketplace_added");
   }
   const current = await installedPlugin(codex, runCommand);

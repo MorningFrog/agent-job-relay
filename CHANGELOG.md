@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- Online maintenance reports command timeouts, signals and excessive output. Interrupted marketplace downloads show the exact release-tag command for completing a slow fetch before resuming the recorded update.
+
 ## [0.1.30] - 2026-12-02
 
 ### Added
