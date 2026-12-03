@@ -39,9 +39,52 @@ async fn lost_feedback_ack_waits_for_native_repause_and_preserves_final_delivery
     assert_eq!(feedback["failure_kind"], "feedback_handled");
     assert_eq!(attempts, reopened.attempts(delivery, 0, 10).await.unwrap());
 
-    f.activity.lock().unwrap()["send_mode"] = Value::Null;
+    {
+        let mut activity = f.activity.lock().unwrap();
+        activity["send_mode"] = Value::Null;
+        activity["disconnect_read"] = json!(true);
+    }
+    // Simulate a transient failure while checking whether the original host
+    // turn has ended. The worker must retain the final delivery and defer
+    // restoration until it can read the owning host again.
     goal_wait::progress(&reopened, &wait).await.unwrap();
-    let final_claim = reopened.claim().await.unwrap().unwrap();
+    let state = f.state(&wait).await;
+    assert_eq!(state["status"], "waiting", "{state}");
+    assert_eq!(
+        state["attempts"],
+        confirmed["attempts"].as_i64().unwrap() + 1
+    );
+    assert_eq!(state["diagnostics"]["delivery"]["status"], "pending");
+    assert!(reopened.claim().await.unwrap().is_none());
+    assert_eq!(f.mutations().len(), 1);
+    f.activity.lock().unwrap()["disconnect_read"] = Value::Null;
+
+    let ready = tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            goal_wait::tick(&reopened).await.unwrap();
+            let state = f.state(&wait).await;
+            match state["status"].as_str() {
+                Some("resumed") => break state,
+                Some("waiting") => tokio::time::sleep(Duration::from_millis(40)).await,
+                _ => panic!("final handoff stopped before notification: {state}"),
+            }
+        }
+    })
+    .await;
+    let resumed = match ready {
+        Ok(state) => state,
+        Err(_) => panic!("final handoff did not resume: {}", f.state(&wait).await),
+    };
+    let final_claim =
+        reopened.claim().await.unwrap().unwrap_or_else(|| {
+            panic!("final delivery was not claimable after restoration: {resumed}")
+        });
+    assert_eq!(
+        final_claim.delivery.id,
+        state["diagnostics"]["delivery"]["delivery_id"]
+            .as_str()
+            .unwrap()
+    );
     assert_eq!(final_claim.event["goal_wait_phase"], "completion");
     assert_eq!(
         final_claim.event["results"][0]["run_id"],
