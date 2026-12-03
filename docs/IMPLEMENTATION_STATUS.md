@@ -8,8 +8,8 @@ Current handoff as of **2026-12-03 (Asia/Shanghai)**. Read [PROJECT_SPEC.md](../
 
 | Baseline | Current state |
 |---|---|
-| Published baseline | [GitHub Release 0.1.30](https://github.com/MorningFrog/agent-job-relay/releases/tag/v0.1.30) is public. Both npm packages report `0.1.30` on `latest`. |
-| Source | **0.1.31** prepares the redesigned Web feedback tab, marketplace update recovery guidance and npm tarball propagation handling. [Release notes](../CHANGELOG.md#0131---2026-12-03) |
+| Published baseline | Both npm packages report `0.1.31` on `latest`. [GitHub Release 0.1.30](https://github.com/MorningFrog/agent-job-relay/releases/tag/v0.1.30) remains the latest public GitHub Release. [Current release handoff](release.md#current-release-handoff) |
+| Source | **0.1.31** includes the redesigned Web feedback tab, marketplace update recovery guidance and npm tarball propagation handling. The release tooling allows a six-minute wait for public npm version metadata and channel agreement. [Release notes](../CHANGELOG.md#0131---2026-12-03) |
 | Storage/interfaces | One Rust executable, SQLite **v16**, IPC **v1** and **35 MCP tools**. The authenticated Web API adds queue and cancel operations for new Codex chats. Finish older runs before migration. |
 | CI/CD | GitHub Actions runs native and installed-package gates on Linux/Windows, with Rust 1.89 and macOS ARM64 compilation. Manual release preparation adds host-loader and glibc checks. Release All defaults to dry-run and supports explicitly selected direct npm Trusted Publishing followed by GitHub finalization and independent verification |
 | Native platforms | Linux/Windows retain their version-specific evidence. Task continuation is user-verified on macOS ARM64 with AgentJobRelay 0.1.28. The Mac runtime is distributed through development builds only. Process-group containment limits remain; see [development guide](macos-arm64.md) |

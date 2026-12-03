@@ -6,9 +6,7 @@ Only maintainers initiate releases. Release All and its standalone Prepare Relea
 
 ## Current release handoff
 
-The 0.1.31 source and dated notes are ready for manual candidate preparation. [Release notes](../CHANGELOG.md#0131---2026-12-03)
-
-[GitHub Release 0.1.30](https://github.com/MorningFrog/agent-job-relay/releases/tag/v0.1.30) is public and both npm packages are on `latest`. Use [Prepare Release 46815987888](https://github.com/MorningFrog/agent-job-relay/actions/runs/46815987888) for any verification of this version. [Release All](https://github.com/MorningFrog/agent-job-relay/actions/runs/46820221373/attempts/2) completed and [Check Release](https://github.com/MorningFrog/agent-job-relay/actions/runs/46821572412) verified the public packages, clean installation, tag, notes and assets.
+Both npm packages for 0.1.31 are public on `latest` and their tarballs match [Prepare Release 47131905709](https://github.com/MorningFrog/agent-job-relay/actions/runs/47131905709). The [Release All run](https://github.com/MorningFrog/agent-job-relay/actions/runs/47136204355) timed out in GitHub finalization while waiting for public npm metadata and channel agreement. Resume its failed jobs once both packages are visible. It reuses the successful npm publication and the original candidate, then runs Check Release. The latest public GitHub Release is [0.1.30](https://github.com/MorningFrog/agent-job-relay/releases/tag/v0.1.30).
 
 ## Prepare and review
 
@@ -24,7 +22,7 @@ Configure npm Trusted Publisher for both `agent-job-relay-runtime` and `agent-jo
 
 1. To authorize publication, run **Release All** on `main` and uncheck **Dry run**. Enter the reviewed **Prepare Release** Run ID to publish the same bytes. Leaving the field empty builds and previews a new candidate before publishing.
 2. The npm publish job submits the exact runtime archive first, then the OpenCode archive. Its summary records each submitted SHA-256 and the sealed channel. No per-release npm confirmation is required.
-3. Finalize verifies both complete npm tarballs against the candidate, then checks their channels before publishing to GitHub. If the registry lists a package before its tarball is available, Finalize and **Check Release** retry the missing download for up to two minutes. A digest mismatch fails verification. **Check Release** also verifies clean npm installation, the tag, notes and assets.
+3. Finalize and **Check Release** allow up to six minutes for both versions and their sealed channel to become visible. A metadata timeout identifies the pending packages and channels. They retry missing tarball downloads for up to two minutes, verify the complete tarballs against the candidate and recheck both channels. A digest mismatch fails verification. **Check Release** also verifies clean npm installation, the tag, notes and assets.
 
 The standalone workflows can run each phase separately for inspection or recovery.
 
@@ -40,6 +38,6 @@ Use **Re-run failed jobs** for failures on the same revision. The coordinator re
 
 After an uncertain npm publish result, inspect the public version and retry with the original Prepare Release Run ID. The npm publish job skips matching public versions and preserves earlier upload receipts. A staged version left by the prior workflow can be reviewed and approved through that original workflow if it conflicts with direct publication. Finalize preserves matching draft assets and published bytes. If public registry propagation delays Check Release, rerun only that read-only check.
 
-After updating release tooling, dispatch a new **Release All** from the updated `main`, supply the original Prepare Release Run ID and enable `recover_candidate`. A rerun of the earlier workflow uses its original checkout.
+After updating release tooling, supply the original Prepare Release Run ID and enable `recover_candidate` on the updated `main`. If both npm packages are already public on the sealed channel, run **Publish Release** with `operation=finalize`, then run **Check Release** with the same candidate and recovery setting. Otherwise use a new **Release All**. A rerun of the earlier workflow uses its original checkout.
 
 Use `recover_candidate` only for a descendant of the original revision whose diff is limited to the release-tooling and documentation allowlist. Runtime, build/package inputs, version or CHANGELOG changes require a new unused version. Preserve published notes, dates, tags, candidate bytes and receipts. An incomplete or failed verification never authorizes a rebuild or replacement of public artifacts.

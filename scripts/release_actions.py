@@ -21,6 +21,9 @@ from release_metadata import (REPO, PACKAGES, check_candidate, require, seal_can
                               sha256, source_metadata, validate_promotion)
 
 REGISTRY = "https://registry.npmjs.org"
+# Public npm version metadata can be cached for five minutes. Allow another
+# minute for propagation after a cached response expires.
+REGISTRY_METADATA_TIMEOUT = 360
 REPOSITORY = "MorningFrog/agent-job-relay"
 RELEASE_ALL_REF = f"{REPOSITORY}/.github/workflows/release-all.yml@refs/heads/main"
 OIDC_REQUEST_ENV = ("ACTIONS_ID_TOKEN_REQUEST_TOKEN", "ACTIONS_ID_TOKEN_REQUEST_URL")
@@ -168,7 +171,7 @@ def public_package(entry):
     return published
 
 
-def wait_for_registry(read, ready, description, *, timeout=120, interval=5):
+def wait_for_registry(read, ready, description, *, timeout=120, interval=5, pending_details=None):
     deadline = time.monotonic() + timeout
     announced = False
     while True:
@@ -176,7 +179,9 @@ def wait_for_registry(read, ready, description, *, timeout=120, interval=5):
         if ready(value):
             return value
         remaining = deadline - time.monotonic()
-        require(remaining > 0, f"Timed out waiting for {description}; retry the same original candidate")
+        if remaining <= 0:
+            pending = f" ({pending_details(value)})" if pending_details else ""
+            raise ValueError(f"Timed out waiting for {description}{pending}; retry the same original candidate")
         if not announced:
             summary(f"Waiting up to {timeout // 60} minutes for {description}.")
             announced = True
@@ -470,8 +475,7 @@ def verify_public(directory, *, source_root=None, channel=None):
 def finalize(directory, run_id):
     candidate = validate(directory, run_id)
     meta = check_candidate(directory)
-    wait_for_registry(lambda: public_versions_visible(meta, candidate["channel"]), bool,
-                      "both published npm versions on their sealed channel")
+    wait_for_public_versions(meta, candidate["channel"])
     verify_public_bytes(directory, meta, channel=candidate["channel"])
     release = draft_release(directory, candidate)
     if release["draft"]:
@@ -480,18 +484,28 @@ def finalize(directory, run_id):
     summary(f"**Release complete:** https://github.com/{REPOSITORY}/releases/tag/v{candidate['version']} — npm channel `{candidate['channel']}`, candidate run `{run_id}`. Existing matching uploads were retained.")
 
 
-def public_versions_visible(meta, channel):
-    packages = {key: public_package(meta[key]) for key in PACKAGES}
-    channels = {key: check_channel(name, channel, meta["version"]) for key, name in PACKAGES.items()}
-    return all(packages[key] is not None and channels[key].get(channel) == meta["version"] for key in PACKAGES)
+def wait_for_public_versions(meta, channel, *, guidance=""):
+    def pending():
+        missing = []
+        for key in PACKAGES:
+            entry = meta[key]
+            name, version = entry["name"], entry["version"]
+            if public_package(entry) is None:
+                missing.append(f"{name}@{version} metadata unavailable")
+            if check_channel(name, channel, version).get(channel) != version:
+                missing.append(f"{name} channel {channel} has not selected {version}")
+        return missing
+
+    wait_for_registry(pending, lambda missing: not missing,
+                      f"both published npm versions on their sealed channel{guidance}",
+                      timeout=REGISTRY_METADATA_TIMEOUT, pending_details=", ".join)
 
 
 def check_publication(directory, run_id):
     candidate = validate(directory, run_id)
     meta = check_candidate(directory)
 
-    wait_for_registry(lambda: public_versions_visible(meta, candidate["channel"]), bool,
-                      "both public package versions and their sealed channel; rerun Check Release only")
+    wait_for_public_versions(meta, candidate["channel"], guidance="; rerun Check Release only")
     verify_public(directory, channel=candidate["channel"])
     release = find_release(directory, candidate)
     require(release is not None and not release["draft"], "GitHub Release is not public; select Finalize in Publish Release with the same candidate")

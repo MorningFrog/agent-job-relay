@@ -940,12 +940,12 @@ class ReleaseTests(unittest.TestCase):
             thread.join()
 
     def test_finalization_requires_both_public_tarballs_and_channels_before_any_write(self):
-        with patch.object(actions, "validate", return_value=self.candidate), patch.object(actions, "public_versions_visible", return_value=True), patch.object(actions, "verify_public_bytes", side_effect=ValueError("conflicting bytes")), patch.object(actions, "github") as mutation, patch.object(actions, "command") as commands:
+        with patch.object(actions, "validate", return_value=self.candidate), patch.object(actions, "wait_for_public_versions"), patch.object(actions, "verify_public_bytes", side_effect=ValueError("conflicting bytes")), patch.object(actions, "github") as mutation, patch.object(actions, "command") as commands:
             with self.assertRaisesRegex(ValueError, "conflicting bytes"):
                 actions.finalize(self.directory, "123")
             mutation.assert_not_called()
             commands.assert_not_called()
-        with patch.object(actions, "validate", return_value=self.candidate), patch.object(actions, "public_versions_visible", return_value=True), patch.object(actions, "verify_public_bytes") as verify, patch.object(actions, "draft_release", return_value={"id": 1, "draft": True}), patch.object(actions, "check_tag", return_value=True), patch.object(actions, "github") as mutation, patch.object(actions, "command") as commands, patch.object(actions, "summary"):
+        with patch.object(actions, "validate", return_value=self.candidate), patch.object(actions, "wait_for_public_versions"), patch.object(actions, "verify_public_bytes") as verify, patch.object(actions, "draft_release", return_value={"id": 1, "draft": True}), patch.object(actions, "check_tag", return_value=True), patch.object(actions, "github") as mutation, patch.object(actions, "command") as commands, patch.object(actions, "summary"):
             actions.finalize(self.directory, "123")
         verify.assert_called_once_with(self.directory, self.meta, channel="next")
         commands.assert_not_called()
@@ -977,7 +977,7 @@ class ReleaseTests(unittest.TestCase):
         with self.registry_clock() as sleep, patch.object(actions, "validate", return_value=self.candidate), patch.object(actions, "check_candidate", return_value=self.meta), patch.object(actions, "public_package", return_value=None), patch.object(actions, "check_channel", return_value={}), patch.object(actions, "verify_public") as install, patch.object(actions, "find_release") as release, patch.object(actions, "github") as mutation, patch.object(actions, "command") as command, patch.object(actions, "summary"):
             with self.assertRaisesRegex(ValueError, "rerun Check Release only"):
                 actions.check_publication(self.directory, "123")
-        self.assertEqual(sum(call.args[0] for call in sleep.call_args_list), 120)
+        self.assertEqual(sum(call.args[0] for call in sleep.call_args_list), actions.REGISTRY_METADATA_TIMEOUT)
         install.assert_not_called()
         release.assert_not_called()
         mutation.assert_not_called()
@@ -1110,7 +1110,7 @@ class ReleaseTests(unittest.TestCase):
                 return None
             return self.public_download(url)
 
-        with self.registry_clock() as sleep, patch.object(actions, "request", side_effect=download), patch.object(actions, "validate", return_value=self.candidate), patch.object(actions, "public_versions_visible", return_value=True), patch.object(actions, "draft_release") as draft, patch.object(actions, "summary"):
+        with self.registry_clock() as sleep, patch.object(actions, "request", side_effect=download), patch.object(actions, "validate", return_value=self.candidate), patch.object(actions, "wait_for_public_versions"), patch.object(actions, "draft_release") as draft, patch.object(actions, "summary"):
             with self.assertRaisesRegex(ValueError, "Timed out waiting for public npm tarball for agent-job-relay-runtime"):
                 actions.finalize(self.directory, "123")
         self.assertEqual(sum(call.args[0] for call in sleep.call_args_list), 120)
@@ -1139,7 +1139,7 @@ class ReleaseTests(unittest.TestCase):
                 actions.read_receipt(asset(data), self.candidate, match)
 
     def test_completed_publication_is_idempotent_without_any_remote_write(self):
-        with patch.object(actions, "validate", return_value=self.candidate), patch.object(actions, "public_versions_visible", return_value=True), patch.object(actions, "verify_public_bytes"), patch.object(actions, "draft_release", return_value={**self.draft(), "draft": False}), patch.object(actions, "check_tag", return_value=True), patch.object(actions, "command") as command, patch.object(actions, "github") as github, patch.object(actions, "summary"):
+        with patch.object(actions, "validate", return_value=self.candidate), patch.object(actions, "wait_for_public_versions"), patch.object(actions, "verify_public_bytes"), patch.object(actions, "draft_release", return_value={**self.draft(), "draft": False}), patch.object(actions, "check_tag", return_value=True), patch.object(actions, "command") as command, patch.object(actions, "github") as github, patch.object(actions, "summary"):
             actions.finalize(self.directory, "123")
         command.assert_not_called()
         github.assert_not_called()
@@ -1346,16 +1346,28 @@ class ReleaseTests(unittest.TestCase):
 
     def test_finalization_waits_for_registry_propagation_before_verifying_bytes(self):
         draft = {**self.draft(), "draft": False}
-        with self.registry_clock() as sleep, patch.object(actions, "validate", return_value=self.candidate), patch.object(actions, "public_package", side_effect=[True, False, True, True, True, True]), patch.object(actions, "check_channel", side_effect=[{"next": self.version}, {}, {"next": self.version}, {}, {"next": self.version}, {"next": self.version}]), patch.object(actions, "verify_public_bytes") as verify, patch.object(actions, "draft_release", return_value=draft), patch.object(actions, "check_tag", return_value=True), patch.object(actions, "summary"):
+
+        def package(entry):
+            if entry["name"] == self.meta["runtime"]["name"] and actions.time.monotonic() < 300:
+                return None
+            return True
+
+        def channel(name, *_args):
+            if name == self.meta["opencode"]["name"] and actions.time.monotonic() < 305:
+                return {}
+            return {"next": self.version}
+
+        with self.registry_clock() as sleep, patch.object(actions, "validate", return_value=self.candidate), patch.object(actions, "public_package", side_effect=package), patch.object(actions, "check_channel", side_effect=channel), patch.object(actions, "verify_public_bytes") as verify, patch.object(actions, "draft_release", return_value=draft), patch.object(actions, "check_tag", return_value=True), patch.object(actions, "summary"):
             actions.finalize(self.directory, "123")
-        self.assertEqual([call.args for call in sleep.call_args_list], [(5,), (5,)])
+        self.assertEqual(sum(call.args[0] for call in sleep.call_args_list), 305)
         verify.assert_called_once_with(self.directory, self.meta, channel="next")
 
     def test_finalization_times_out_without_publishing_github(self):
-        with self.registry_clock() as sleep, patch.object(actions, "validate", return_value=self.candidate), patch.object(actions, "public_package", return_value=None), patch.object(actions, "check_channel", return_value={}), patch.object(actions, "draft_release") as draft, patch.object(actions, "summary"):
-            with self.assertRaisesRegex(ValueError, "both published npm versions"):
+        runtime = self.meta["runtime"]["name"]
+        with self.registry_clock() as sleep, patch.object(actions, "validate", return_value=self.candidate), patch.object(actions, "public_package", side_effect=lambda entry: None if entry["name"] == runtime else True), patch.object(actions, "check_channel", side_effect=lambda name, *_: {"next": self.version} if name == runtime else {}), patch.object(actions, "draft_release") as draft, patch.object(actions, "summary"):
+            with self.assertRaisesRegex(ValueError, r"agent-job-relay-runtime@.*metadata unavailable, agent-job-relay-opencode-v1 channel next has not selected"):
                 actions.finalize(self.directory, "123")
-        self.assertEqual(sum(call.args[0] for call in sleep.call_args_list), 120)
+        self.assertEqual(sum(call.args[0] for call in sleep.call_args_list), actions.REGISTRY_METADATA_TIMEOUT)
         draft.assert_not_called()
 
     def test_published_github_release_fences_new_npm_writes(self):
