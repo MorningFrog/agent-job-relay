@@ -40,22 +40,17 @@
 .execution-info dt{color:#949bad}.execution-info dd{margin:0;color:#69758c;overflow-wrap:anywhere}
 .execution-command{max-height:180px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;background:#f3f5f9;border:1px solid #e7ebf2;border-radius:6px;padding:12px;font:10px/1.8 "SFMono-Regular",Consolas,monospace;color:#69758c}
 .execution-info>.execution-detail{margin-top:12px}
-.feedback-view,.progress-view{padding:16px}
-.feedback-view>.job-summary,.progress-view>.job-summary{margin:0 0 12px;padding:15px;border:1px solid #e8ebf3;border-radius:8px;background:#fcfcfe}
-.feedback-view>.job-summary:last-child,.progress-view>.job-summary:last-child{margin-bottom:0}
-.feedback-view .small{font-size:11px;line-height:1.8;margin-top:7px}
-.feedback-view strong,.progress-view strong{font-size:12px}
-.feedback-view .notice{margin:10px 0;display:block;padding:10px 12px;font-size:11px}
-.feedback-view details{margin-top:10px;font-size:11px;color:#818a9f}
-.feedback-view details p{font-size:11px;line-height:1.8;margin-top:8px}
-.feedback-view .rule-actions{margin-top:12px}
+.progress-view{padding:16px}
+.progress-view>.job-summary{margin:0 0 12px;padding:15px;border:1px solid #e8ebf3;border-radius:8px;background:#fcfcfe}
+.progress-view>.job-summary:last-child{margin-bottom:0}
+.progress-view strong{font-size:12px}
 .progress-source{padding:12px 0;border-bottom:1px solid #edf0f5}
 .progress-counters{margin-top:14px;font-size:11px;color:#8992a5}
 @media(max-width:600px){
   .detail .detail-heading{padding:15px 14px 10px}
   .detail-overview{padding:0 14px 10px}.detail-signals{padding:0 14px 10px}
   .detail .detail-tabs{padding:0 8px}.detail-tabs button{font-size:10px;padding:11px 3px}
-  .detail .output-view,.feedback-view,.progress-view{padding:12px}
+  .detail .output-view,.progress-view{padding:12px}
   .detail .terminal-log{height:280px;font-size:10px;padding:12px 10px}
   .detail .terminal-frame .output-toolbar{padding:7px 8px;gap:4px}
   .terminal-frame button{padding:4px 6px;font-size:10px}

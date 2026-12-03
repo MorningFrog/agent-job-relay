@@ -271,24 +271,57 @@ test("unnamed legacy jobs have bounded project hints without inline script bodie
   assert.equal(taskTitle({}), "后台任务");
 });
 
-test("notification diagnostics show recovery and goal attention without claiming Agent execution", () => {
-  const html = renderToStaticMarkup(React.createElement(TaskDetail, {
-    selected:"job", tab:"feedback", streamName:"stdout", detail:{
-      job:{job_id:"job", status:"completed"},
-      notifications:{status:"dead_letter", counts:{dead_letter:1},
-        latest_problem:{delivery_id:"delivery", failure_kind:"rebind_required", error:"<script>host changed</script>"},
-        goal:{status:"attention",revision:4,host_pause_required:true,detail:"native pause needed"}},
-      deliveries:{deliveries:[{id:"delivery",status:"dead_letter",attempts:2}]}
-    }
+test("notification recovery prioritizes the original Goal and defers binding commands to binding recovery", () => {
+  const notifications = {
+    status: "dead_letter", counts: { dead_letter: 1 },
+    latest_problem: { delivery_id: "delivery", failure_kind: "rebind_required", error: "<script>host changed</script>" },
+  };
+  const render = notifications => renderToStaticMarkup(React.createElement(TaskDetail, {
+    selected: "job", tab: "feedback", detail: {
+      job: { job_id: "job", status: "completed" }, notifications,
+      deliveries: { deliveries: [{ id: "delivery", status: "dead_letter", attempts: 2 }] },
+    },
   }));
-  assert.ok(html.includes("通知需要处理"));
-  assert.ok(html.includes("connect --recover"));
-  assert.ok(html.includes("OpenCode"));
-  assert.ok(html.includes("relay_recover"));
-  assert.ok(html.includes("native pause needed"));
-  assert.ok(html.includes("Agent 是否继续仍待核实"));
-  assert.ok(html.includes("&lt;script&gt;host changed&lt;/script&gt;"));
-  assert.ok(!html.includes("<script>"));
+  const goal = render({ ...notifications, goal: { status: "attention", revision: 4, detail: "native pause needed" },
+    recovery: { plan: { action: "host_control", expected_revision: 4 } } });
+  assert.ok(goal.includes("通知需要处理"));
+  assert.ok(goal.includes("请回到原聊天检查目标状态并处理恢复"));
+  assert.ok(goal.includes("native pause needed"));
+  assert.ok(!goal.includes("connect --recover"));
+  assert.ok(goal.indexOf("下一步") < goal.indexOf("native pause needed"));
+  assert.ok(goal.includes("&lt;script&gt;host changed&lt;/script&gt;"));
+  assert.ok(!goal.includes("<script>"));
+
+  const binding = render({ ...notifications, recovery: { plan: { action: "recover_binding" },
+    desktop_preview: { program: "ajr", args: ["--state-dir", "original profile", "connect", "--recover"] },
+    desktop_apply: { program: "ajr", args: ["--state-dir", "original profile", "connect", "--recover", "--apply"] },
+  } });
+  assert.ok(binding.includes("恢复通知绑定"));
+  assert.ok(binding.includes("original profile") && binding.includes("--apply"));
+  assert.ok(binding.includes("relay_recover"));
+});
+
+test("a waiting Goal shows one next step and keeps host acceptance distinct from Agent execution", () => {
+  const html = renderToStaticMarkup(React.createElement(TaskDetail, {
+    selected: "job", tab: "feedback", detail: {
+      job: { job_id: "job", status: "running" },
+      notifications: {
+        status: "accepted_by_host", counts: { accepted_by_host: 1 },
+        goal: { status: "waiting", revision: 6, continuation: { action: "wait" },
+          detail: "goal temporarily restored; feedback and native re-pause pending" },
+        recovery: { plan: { action: "wait", expected_revision: 6 } },
+      },
+      feedback: { status: "goal_feedback", configured_rules: 1, notifying_rules: 1 },
+    },
+  }));
+  const firstDisclosure = html.indexOf("<details");
+  assert.ok(firstDisclosure > 0);
+  const overview = html.slice(0, firstDisclosure);
+  assert.equal(overview.match(/等待后台任务结果/g)?.length, 1);
+  assert.ok(overview.includes("宿主已接收"));
+  assert.ok(overview.includes("Agent 是否继续仍待核实"));
+  assert.ok(!overview.includes("goal temporarily restored"));
+  assert.doesNotMatch(overview, /feedback-next warning/);
 });
 
 test("goal continuation diagnostics distinguish re-pause, notification and host recovery", () => {
@@ -307,7 +340,7 @@ test("goal continuation diagnostics distinguish re-pause, notification and host 
       },
     }));
     assert.ok(html.includes(expected));
-    assert.ok(html.includes("Agent 是否继续仍待核实"));
+    assert.ok(!html.includes("宿主已接收"));
   }
 });
 
@@ -322,7 +355,7 @@ test("goal diagnostics correlate the feedback delivery and escape recorded failu
       },
     } },
   } }));
-  for (const text of ["本次中途反馈", "剩余反馈次数 31", "original-wait", "original-request", "original-delivery", "original-job", "original-run", "&lt;script&gt;control failed", "&lt;script&gt;delivery failed", "&lt;script&gt;attempt failed"]) assert.ok(html.includes(text), text);
+  for (const text of ["本次中途反馈", "剩余反馈次数</dt><dd>31", "original-wait", "original-request", "original-delivery", "original-job", "original-run", "&lt;script&gt;control failed", "&lt;script&gt;delivery failed", "&lt;script&gt;attempt failed"]) assert.ok(html.includes(text), text);
   assert.ok(!html.includes("<script>"));
 });
 

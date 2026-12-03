@@ -117,7 +117,7 @@ ajr inspect <job-id>
 
 运行时 0.1.20+ 新增实际反馈状态卡片与可编辑的阶段／时长入口、具体的通知／Goal 恢复计划、全历史搜索（`ajr search --text "tests" --status failed`）及日志定位（`ajr search-logs <job-id> --stream stderr --text "error"`）。面板检索包含归档历史，日志保留原始字节上下文与缺口。磁盘策略默认低于 512 MiB 提醒、低于 64 MiB 拒绝新任务，保留活动任务及原键重试；使用 `ajr data policy --disk-warn-mib 1024 --disk-stop-new-jobs-mib 128` 预览调整。这些新增能力需要运行时 0.1.20 或更新版本；见[检查功能](docs/runtime-monitoring.md)和[容量策略](docs/data-maintenance.md#disk-pressure-and-backup-health-current-source)。
 
-任务／告警页头在标题旁显示当前运行数和排队数，不再累计历史提醒。任务详情默认显示终端输出，可选择跟随新内容。进度、反馈／通知、规则和事件放在独立标签中；展开执行信息可查看完整命令及原始 ID。
+任务／告警页头在标题旁显示当前运行数和排队数，不再累计历史提醒。任务详情默认显示终端输出，可选择跟随新内容。进度、反馈、规则和事件放在独立标签中。当前源码的反馈页优先显示通知状态与适用的下一步，规则证据和投递历史可按需展开。展开执行信息可查看完整命令及原始 ID。
 
 使用运行时 0.1.30 时，打开 **Codex 会话 → 延迟发送**，可在额度耗尽时选择工作目录和普通或 Goal 模式，预先提交 prompt 和图片。守护进程核实账户额度后发送到新聊天。已有会话可单独启用自动恢复，在原聊天中接续中断的任务。[Codex 会话管理](docs/codex-sessions.md)
 

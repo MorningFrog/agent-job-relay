@@ -6,6 +6,7 @@ import { RuleForm } from "./RuleForm.jsx";
 import { TaskProgress } from "./TaskProgress.jsx";
 import { TerminalOutput } from "./TerminalOutput.jsx";
 import "./TaskDetail.css";
+import "./FeedbackView.css";
 import { terminal, names, phaseNames, date, elapsed, command, taskTitle, ruleSummary, isWorkflow } from "../view.js";
 
 function feedbackHint(detail) {
@@ -60,10 +61,10 @@ export function TaskDetail({ selected, token, detail, busy, tab, streamName, for
         </div>}
       </div>
       {job.queue && job.status === "timeout" && !job.run?.started_at && <p className="sample-warning">排队期限已到，任务未启动。</p>}
-      {hint && <div className="detail-signals">
-        <button className={`detail-feedback-link ${hint.attention ? "needs-attention" : ""}`} onClick={() => setTab("feedback")}>
+      {((hint && tab !== "feedback") || stale || external?.evidence_stale) && <div className="detail-signals">
+        {hint && tab !== "feedback" && <button className={`detail-feedback-link ${hint.attention ? "needs-attention" : ""}`} onClick={() => setTab("feedback")}>
           <Icon name={hint.attention ? "bell" : "shield"} size={13} />{hint.text}<Icon name="arrow" size={12} />
-        </button>
+        </button>}
         {(stale || external?.evidence_stale) && <span className="sample-warning">{external ? "远端证据待核实" : "运行器采样待核实"}</span>}
       </div>}
       <div className="tabs detail-tabs" role="tablist" aria-label="任务详情分类">
@@ -84,11 +85,12 @@ export function TaskDetail({ selected, token, detail, busy, tab, streamName, for
         {tab === "output" && <TerminalOutput key={job.job_id} job={job} observation={detail.observation} active={active}
           streamName={streamName} setStreamName={setStreamName} token={token} />}
         {tab === "progress" && <TaskProgress detail={detail} />}
-        {tab === "feedback" && <div className="feedback-view">
+        {tab === "feedback" && <div className="feedback-view" key={job.job_id}>
+          <NotificationStatus detail={detail} token={token} />
           <FeedbackStatus feedback={detail.feedback} active={active}
             external={job.command?.kind === "remote" || isWorkflow(job.command?.kind) ? job.command.kind : null}
             configure={preset => { setTab("rules"); setForm(preset === "manage" ? null : { preset }); }} />
-          <NotificationStatus detail={detail} token={token} />
+          {!detail.notifications && !detail.feedback && <p className="feedback-muted">暂无反馈或通知信息</p>}
         </div>}
         {tab === "rules" && (
           <div className="rules-view">
