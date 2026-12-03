@@ -6,7 +6,7 @@ Only maintainers initiate releases. Release All and its standalone Prepare Relea
 
 ## Current release handoff
 
-Both npm packages for 0.1.31 are public on `latest` and their tarballs match [Prepare Release 47131905709](https://github.com/MorningFrog/agent-job-relay/actions/runs/47131905709). The [Release All run](https://github.com/MorningFrog/agent-job-relay/actions/runs/47136204355) timed out in GitHub finalization while waiting for public npm metadata and channel agreement. Resume its failed jobs once both packages are visible. It reuses the successful npm publication and the original candidate, then runs Check Release. The latest public GitHub Release is [0.1.30](https://github.com/MorningFrog/agent-job-relay/releases/tag/v0.1.30).
+[GitHub Release 0.1.31](https://github.com/MorningFrog/agent-job-relay/releases/tag/v0.1.31) is public and both npm packages are on `latest`. Use the [original Prepare Release run 47131905709](https://github.com/MorningFrog/agent-job-relay/actions/runs/47131905709) for any verification of this version. [Release verification](IMPLEMENTATION_STATUS.md#current-verification)
 
 ## Prepare and review
 
