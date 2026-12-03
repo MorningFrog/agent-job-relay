@@ -6,6 +6,8 @@ Only maintainers initiate releases. Release All and its standalone Prepare Relea
 
 ## Current release handoff
 
+The 0.1.31 source and dated notes are ready for manual candidate preparation. [Release notes](../CHANGELOG.md#0131---2026-12-03)
+
 [GitHub Release 0.1.30](https://github.com/MorningFrog/agent-job-relay/releases/tag/v0.1.30) is public and both npm packages are on `latest`. Use [Prepare Release 46815987888](https://github.com/MorningFrog/agent-job-relay/actions/runs/46815987888) for any verification of this version. [Release All](https://github.com/MorningFrog/agent-job-relay/actions/runs/46820221373/attempts/2) completed and [Check Release](https://github.com/MorningFrog/agent-job-relay/actions/runs/46821572412) verified the public packages, clean installation, tag, notes and assets.
 
 ## Prepare and review

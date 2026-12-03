@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.1.31] - 2026-12-03
+
 ### Changed
 
 - Lead with notification status and the next action in the Web feedback tab. Show feedback setup and current output evidence together, with expandable rule, Goal and delivery diagnostics.
@@ -9,6 +11,7 @@
 ### Fixed
 
 - Online maintenance reports command timeouts, signals and excessive output. Interrupted marketplace downloads show the exact release-tag command for completing a slow fetch before resuming the recorded update.
+- Release finalization and independent verification retry tarball downloads while npm propagates a newly published package. The candidate digest must still match.
 
 ## [0.1.30] - 2026-12-02
 
