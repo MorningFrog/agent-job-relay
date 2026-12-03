@@ -16,7 +16,7 @@ The frontend bundle builds before native checks. Compiler caches are scoped by p
 
 ## Native test scheduling
 
-`node scripts/ci_tests.mjs` discovers every Cargo all-target test suite, compiles the locked test targets once and runs the suites through Cargo with bounded concurrency. It records per-suite results and timings under ignored `.tmp/` and fails if any suite fails. Local delivery uses the standard `cargo test --all-targets` gate as well.
+`node scripts/ci_tests.mjs` discovers every Cargo all-target test suite, compiles the locked test targets once and runs the suites through Cargo with bounded concurrency. The Linux runner executes one suite at a time with two test threads per suite to reduce contention between installation fixtures and deadline-bound subprocess checks. The Windows runner uses the scheduler default of two suites. The scheduler records per-suite results and timings under ignored `.tmp/` and fails if any suite fails. Local delivery uses the standard `cargo test --all-targets` gate as well.
 
 ## Main branch protection
 

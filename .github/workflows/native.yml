@@ -41,6 +41,11 @@ jobs:
           # PRs and manual runs may restore compiler dependencies and always rerun checks.
           save-if: ${{ !inputs.preparation && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
       - uses: ./.github/actions/native-gates
+        env:
+          # Installation fixtures copy and hash the native image while
+          # subprocess and IPC checks still have their normal deadlines.
+          AJR_CI_TEST_JOBS: '1'
+          RUST_TEST_THREADS: '2'
       - name: Bind the executable bytes to this run
         run: node scripts/ci_artifacts.mjs pack linux-native
       - uses: actions/upload-artifact@v7.0.2
