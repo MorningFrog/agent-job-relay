@@ -2,16 +2,21 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import React from "react";
-import { renderToStaticMarkup } from "react-dom/server";
+import { renderToStaticMarkup as renderMarkup } from "react-dom/server";
 import { createServer } from "vite";
+import { translator } from "./i18n.js";
 import { command, taskTitle } from "./view.js";
 
 const server = await createServer({
   root: fileURLToPath(new URL("../", import.meta.url)),
-  server: { middlewareMode: true, hmr: false, watch: null },
+  server: { middlewareMode: true, ws: false, watch: null },
   appType: "custom",
 });
 test.after(() => server.close());
+const { LocaleProvider } = await server.ssrLoadModule("/src/LocaleProvider.jsx");
+const chinese = translator("zh-CN");
+const renderToStaticMarkup = (element, initialLocale = "zh-CN") =>
+  renderMarkup(React.createElement(LocaleProvider, { initialLocale }, element));
 const { TaskDetail } = await server.ssrLoadModule(
   "/src/components/TaskDetail.jsx",
 );
@@ -93,7 +98,7 @@ test("remote feedback subscriptions expose alert-only controls and escape origin
 });
 test("storage warnings retain sample time, admission scope and escaped maintenance errors", () => {
   const html=renderToStaticMarkup(React.createElement(StorageNotice,{capacity:{disk_pressure:{status:"critical",available_bytes:1,sampled_at:1000,warn_below_bytes:1024,stop_new_jobs_below_bytes:64},backup_health:"overdue",last_error:"<script>backup</script>"}}));
-  for(const text of ["新任务准入受限","已有任务","备份已超过配置间隔",new Date(1000).toLocaleString(),"&lt;script&gt;backup&lt;/script&gt;"])assert.ok(html.includes(text));
+  for(const text of ["新任务准入受限","已有任务","备份已超过配置间隔",new Date(1000).toLocaleString("zh-CN"),"&lt;script&gt;backup&lt;/script&gt;"])assert.ok(html.includes(text));
   assert.ok(!html.includes("<script>"));
 });
 
@@ -185,8 +190,8 @@ test("runtime component shows health sampling time separately from newer task sa
       },
     }),
   );
-  assert.ok(html.includes(new Date(healthAt).toLocaleString()));
-  assert.ok(!html.includes(new Date(taskAt).toLocaleString()));
+  assert.ok(html.includes(new Date(healthAt).toLocaleString("zh-CN")));
+  assert.ok(!html.includes(new Date(taskAt).toLocaleString("zh-CN")));
 });
 
 test("named task details retain the purpose, original ID and complete escaped command", () => {
@@ -260,15 +265,15 @@ test("unnamed legacy jobs have bounded project hints without inline script bodie
     "/usr/bin/python3 -c " + "large_payload".repeat(50),
     "python3 - <<'PY'\nprint('large payload')\nPY",
   ]) {
-    assert.equal(taskTitle({ command_preview: preview, cwd: "/work/project" }), "python3 脚本 · project");
+    assert.equal(taskTitle({ command_preview: preview, cwd: "/work/project" }, chinese), "python3 脚本 · project");
   }
   const exec = { command: { kind: "exec", program: "C:\\tools\\cargo.exe", args: ["test", "--all-targets"] }, cwd: "C:\\work\\项目\\" };
   assert.equal(taskTitle(exec), "cargo.exe test --all-targets · 项目");
-  assert.equal(taskTitle({ command_preview: "set -eu\necho payload", cwd: "/work/project" }), "Shell 脚本 · project");
+  assert.equal(taskTitle({ command_preview: "set -eu\necho payload", cwd: "/work/project" }, chinese), "Shell 脚本 · project");
   const long = taskTitle({ command_preview: "测".repeat(1000), cwd: "/" + "项".repeat(100) });
   assert.ok(Array.from(long).length <= 75);
   assert.ok(long.includes("…"));
-  assert.equal(taskTitle({}), "后台任务");
+  assert.equal(taskTitle({}, chinese), "后台任务");
 });
 
 test("notification recovery prioritizes the original Goal and defers binding commands to binding recovery", () => {
@@ -396,4 +401,25 @@ test("queued tasks show their position and deadline separately from execution", 
   const status=renderToStaticMarkup(React.createElement(RuntimeStatus,{connection:"connected",overview:{active_jobs:[job,{status:"running"},{status:"launching"}],health:{bounded_queue:{execution_limit:8}}}}));
   assert.match(status,/运行中任务<\/dt><dd>2 \/ 8<\/dd>/);
   assert.match(status,/等待启动的任务<\/dt><dd>1<\/dd>/);
+});
+
+test("the Web header and task detail render in either language with original task data", () => {
+  const job = { job_id: "queued-task", title: "工作任务", status: "queued", created_at: 1000,
+    queue: { position: 3, expires_at: 3000 }, command: { kind: "shell", script: "echo 原文" } };
+  const view = React.createElement(React.Fragment, null,
+    React.createElement(PageHeader, { page: "alerts", connection: "connected" }),
+    React.createElement(TaskDetail, { selected: job.job_id, detail: { job }, tab: "output" }),
+  );
+  const english = renderToStaticMarkup(view, "en");
+  const chinese = renderToStaticMarkup(view, "zh-CN");
+  assert.match(english, /<h1>Alerts and events<\/h1>/);
+  assert.match(english, /aria-label="Language"><option value="en" lang="en" selected=""/);
+  assert.match(english, /Queue position 3 · Deadline/);
+  assert.match(chinese, /<h1>告警与事件<\/h1>/);
+  assert.match(chinese, /aria-label="界面语言".*value="zh-CN" lang="zh-CN" selected=""/);
+  assert.match(chinese, /排队第 3 位 · 截止/);
+  for (const html of [english, chinese]) {
+    assert.match(html, /<h2>工作任务<\/h2>/);
+    assert.match(html, /<pre class="execution-command">echo 原文<\/pre>/);
+  }
 });

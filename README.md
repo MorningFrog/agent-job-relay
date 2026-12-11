@@ -111,6 +111,8 @@ ajr list
 ajr inspect <job-id>
 ```
 
+In the current source build, switch between English and Simplified Chinese from the Web UI header. The panel follows your browser’s preferred supported language on first use and falls back to English.
+
 Runtime 0.1.17+ also supports `start --title "Run project tests" -- cargo test` and MCP `spec.title`. The task manager displays this short purpose, keeps the full command in details and uses compact command/project hints for unnamed history. This requires an updated runtime; published-version support is tracked in [implementation status](docs/IMPLEMENTATION_STATUS.md).
 
 Published runtime 0.1.18 adds task-level notification diagnostics/recovery guidance, compact Agent inspection (`job_inspect`, or `ajr inspect <job-id> --json --compact`) and bounded recent-log rotation. Use `ajr logs <job-id> --export <new-file>` or the task panel to export retained text with explicit gap markers; see [inspection and logs](docs/runtime-monitoring.md).

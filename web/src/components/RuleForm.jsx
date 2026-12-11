@@ -1,6 +1,8 @@
 import React, { useState } from "react";
+import { useLocale } from "../LocaleProvider.jsx";
 import { Icon } from "./Icons.jsx";
 export function RuleForm({ existing, preset, close, save, busy, externalKind }) {
+  const { t } = useLocale();
   const c = existing?.spec.condition || (preset === "remote" ? { kind: "remote_alert", cooldown_seconds: 600 } : preset === "stage" ? { kind: "progress", source: "training", trigger: { kind: "stage" }, cooldown_seconds: 600 } : preset === "elapsed" ? { kind: "elapsed", seconds: 1800 } : null);
   const [kind, setKind] = useState(
       c?.kind || (externalKind ? "elapsed" : "no_output"),
@@ -54,11 +56,11 @@ export function RuleForm({ existing, preset, close, save, busy, externalKind }) 
       }}
     >
       <div className="section-heading">
-        <strong>{existing ? "编辑规则" : "添加监控规则"}</strong>
+        <strong>{existing ? t("Edit rule") : t("Add monitoring rule")}</strong>
         <button
           type="button"
           className="icon-button"
-          aria-label="关闭规则表单"
+          aria-label={t("Close rule form")}
           onClick={close}
         >
           <Icon name="close" />
@@ -66,25 +68,29 @@ export function RuleForm({ existing, preset, close, save, busy, externalKind }) 
       </div>
       <div className="form-grid">
         <label>
-          检测条件
+          {t("Trigger condition")}
           <select value={kind} onChange={(e) => { setKind(e.target.value); if (e.target.value === "remote_alert") setAction("alert"); }}>
-            {externalKind === "remote" && <option value="remote_alert">远端运行器告警</option>}
-            {!externalKind && <option value="no_output">连续无输出</option>}
+            {externalKind === "remote" && <option value="remote_alert">{t("Remote runner alert")}</option>}
+            {!externalKind && <option value="no_output">{t("No output for a duration")}</option>}
             {(!externalKind || externalKind === "remote") && (
-              <option value="contains">输出包含文本</option>
+              <option value="contains">{t("Output contains text")}</option>
             )}
-            <option value="elapsed">总运行时间超过</option>
-            {!externalKind && <option value="progress">结构化进度</option>}
+            <option value="elapsed">{t("Total runtime exceeds")}</option>
+            {!externalKind && <option value="progress">{t("Structured progress")}</option>}
           </select>
         </label>
         {kind === "remote_alert" ? <>
-          <label>远端规则 ID（留空表示全部）<input value={remoteRule} onChange={e => setRemoteRule(e.target.value)} maxLength={36} /></label>
-          <label>反馈最短间隔（秒）<input type="number" required min="1" max="604800" value={cooldown} onChange={e => setCooldown(e.target.value)} /></label>
-          <p className="muted">订阅固定远端运行器产生的告警。远端须配置阶段、指标或异常规则；此订阅不授予停止权限。</p>
+          <label>
+            {t("Remote rule ID (leave blank for all)")}
+            <input value={remoteRule} onChange={e => setRemoteRule(e.target.value)} maxLength={36} /></label>
+          <label>
+            {t("Minimum feedback interval (seconds)")}
+            <input type="number" required min="1" max="604800" value={cooldown} onChange={e => setCooldown(e.target.value)} /></label>
+          <p className="muted">{t("Subscribe to alerts from the pinned remote runner. Configure stage, metric or anomaly rules on the remote runner. The subscription grants alert access only.")}</p>
         </> : kind === "progress" ? (
           <>
             <label>
-              进度来源
+              {t("Progress source")}
               <input
                 required
                 maxLength={32}
@@ -94,19 +100,19 @@ export function RuleForm({ existing, preset, close, save, busy, externalKind }) 
               />
             </label>
             <label>
-              反馈条件
+              {t("Feedback condition")}
               <select
                 value={triggerKind}
                 onChange={(e) => setTriggerKind(e.target.value)}
               >
-                <option value="stage">阶段变化</option>
-                <option value="step">步数里程碑</option>
-                <option value="metric">指标阈值</option>
+                <option value="stage">{t("Stage change")}</option>
+                <option value="step">{t("Step milestone")}</option>
+                <option value="metric">{t("Metric threshold")}</option>
               </select>
             </label>
             {triggerKind === "stage" ? (
               <label>
-                指定阶段（留空表示所有阶段）
+                {t("Specific stage (leave blank for all)")}
                 <input
                   maxLength={64}
                   value={stage}
@@ -115,7 +121,7 @@ export function RuleForm({ existing, preset, close, save, busy, externalKind }) 
               </label>
             ) : triggerKind === "step" ? (
               <label>
-                每隔步数
+                {t("Step interval")}
                 <input
                   type="number"
                   required
@@ -128,7 +134,7 @@ export function RuleForm({ existing, preset, close, save, busy, externalKind }) 
             ) : (
               <>
                 <label>
-                  指标名称
+                  {t("Metric name")}
                   <input
                     required
                     maxLength={32}
@@ -138,7 +144,7 @@ export function RuleForm({ existing, preset, close, save, busy, externalKind }) 
                   />
                 </label>
                 <label>
-                  比较
+                  {t("Comparison")}
                   <select
                     value={comparison}
                     onChange={(e) => setComparison(e.target.value)}
@@ -150,7 +156,7 @@ export function RuleForm({ existing, preset, close, save, busy, externalKind }) 
                   </select>
                 </label>
                 <label>
-                  阈值
+                  {t("Threshold")}
                   <input
                     type="number"
                     required
@@ -162,7 +168,7 @@ export function RuleForm({ existing, preset, close, save, busy, externalKind }) 
               </>
             )}
             <label>
-              重复反馈最短间隔（秒）
+              {t("Minimum interval between updates (seconds)")}
               <input
                 type="number"
                 required
@@ -176,19 +182,19 @@ export function RuleForm({ existing, preset, close, save, busy, externalKind }) 
         ) : kind === "contains" ? (
           <>
             <label>
-              匹配文本
+              {t("Matching text")}
               <input
                 required
                 maxLength={1024}
                 value={text}
                 onChange={(e) => setText(e.target.value)}
-                placeholder="例如 CUDA out of memory"
+                placeholder={t("e.g. CUDA out of memory")}
               />
             </label>
             <label>
-              输出来源
+              {t("Output stream")}
               <select value={which} onChange={(e) => setWhich(e.target.value)}>
-                <option value="both">stdout 与 stderr</option>
+                <option value="both">{t("stdout and stderr")}</option>
                 <option value="stdout">stdout</option>
                 <option value="stderr">stderr</option>
               </select>
@@ -196,7 +202,7 @@ export function RuleForm({ existing, preset, close, save, busy, externalKind }) 
           </>
         ) : (
           <label>
-            时长（秒）
+            {t("Duration (seconds)")}
             <input
               type="number"
               required
@@ -208,15 +214,15 @@ export function RuleForm({ existing, preset, close, save, busy, externalKind }) 
           </label>
         )}
         <label>
-          命中后执行
+          {t("Action when triggered")}
           <select value={action} onChange={(e) => setAction(e.target.value)}>
-            <option value="alert">记录本地告警</option>
-            {kind !== "remote_alert" && <option value="stop">停止任务并记录告警</option>}
+            <option value="alert">{t("Record a local alert")}</option>
+            {kind !== "remote_alert" && <option value="stop">{t("Stop task and record an alert")}</option>}
           </select>
         </label>
         {action === "stop" && (
           <label>
-            停止宽限（秒）
+            {t("Stop grace period (seconds)")}
             <input
               type="number"
               required
@@ -233,20 +239,14 @@ export function RuleForm({ existing, preset, close, save, busy, externalKind }) 
           type="checkbox"
           checked={notify}
           onChange={(e) => setNotify(e.target.checked)}
-        />{" "}
-        同时通知任务绑定的 Agent 会话
+        />
+        {t("Also notify the Agent session bound to this task")}
       </label>
-      <p className="muted">
-        保存后等待运行器应用。文本和时长规则每版本触发一次。进度和远端告警按新序号重复触发，受间隔和配额限制。远端订阅会合并补读的历史告警，保留最新证据。
-      </p>
-      <p className="muted">阶段反馈需要程序输出对应来源的结构化进度。时长检查点只检查经过的时间，不表示完成百分比。未绑定会话时只能记录本地告警；勾选通知不会建立绑定。仅完成通知可编辑各条规则并关闭“同时通知”，保留本地告警和停止条件；完成通知独立保留。</p>
+      <p className="muted">{t("The runner applies rules after you save. Text and time rules trigger once per revision. Progress rules and remote alerts can trigger on new sequence numbers within their interval and budget. Remote subscriptions merge backlogged alerts and retain the latest evidence.")}</p>
+      <p className="muted">{t("Stage feedback requires structured progress from the selected source. Elapsed-time checkpoints report runtime only. Tasks without a bound session can still record local alerts. To get only completion notifications, turn off “Also notify” on each rule. Local alerts and stop conditions remain active.")}</p>
       <div className="form-actions">
-        <button type="button" className="button" onClick={close}>
-          取消
-        </button>
-        <button className="button primary" disabled={busy}>
-          保存规则
-        </button>
+        <button type="button" className="button" onClick={close}>{t("Cancel")}</button>
+        <button className="button primary" disabled={busy}>{t("Save rule")}</button>
       </div>
     </form>
   );

@@ -1,8 +1,10 @@
 import React from "react";
+import { useLocale } from "../LocaleProvider.jsx";
 import { ActionsProgress } from "./ActionsProgress.jsx";
-import { date, isWorkflow } from "../view.js";
+import { isWorkflow, names } from "../view.js";
 
 export function TaskProgress({ detail }) {
+  const { t, date } = useLocale();
   const job = detail.job, external = detail.observation?.external;
   const retired = job.command?.kind === "retired_observation";
   const progress = detail.observation?.progress || external?.observation?.progress;
@@ -10,37 +12,35 @@ export function TaskProgress({ detail }) {
     {job.command?.kind === "github_actions" && <ActionsProgress
       spec={job.command.workflow} workflow={external?.workflow} stale={external?.evidence_stale} />}
     {external && <section className="job-summary">
-      <strong>{isWorkflow(job.command?.kind) ? "工作流观察" : "远程任务"}</strong>
-      <p className="execution-detail">{retired ? "历史观察" : `连接：${external.connection}`} · 最近成功 {date(external.last_success_at)}</p>
-      {external.run && <p className="execution-detail mono">远端运行 {external.run.run_id} · attempt {external.run.attempt} · {external.status || "待核实"}</p>}
-      {!retired && !external.can_stop && <p className="execution-detail">仅观察：停止观察不会取消远端运行。</p>}
-      {external.last_error && <p className="execution-detail">{external.last_error}；远端结果待核实。</p>}
+      <strong>{isWorkflow(job.command?.kind) ? t("Workflow observation") : t("Remote task")}</strong>
+      <p className="execution-detail">{retired ? t("Historical observation") : t("Connection: {connection}", { connection: external.connection })}{t(" · Last successful update: {time}", { time: date(external.last_success_at) })}</p>
+      {external.run && <p className="execution-detail mono">{t("Remote run {runId} · Attempt {attempt} · {status}", { runId: external.run.run_id, attempt: external.run.attempt, status: t(names[external.status]) || external.status || t("Unverified") })}</p>}
+      {!retired && !external.can_stop && <p className="execution-detail">{t("Read-only observation. The remote run continues if observation stops.")}</p>}
+      {external.last_error && <p className="execution-detail">{t("{lastError} · Remote outcome unverified.", { lastError: external.last_error })}</p>}
     </section>}
-    {detail.observation?.remote_feedback && <section className="job-summary" aria-label="远端反馈证据">
-      <strong>远端告警反馈</strong>
-      <p className="small">已记录 {detail.observation.remote_feedback.alerts} 次 · 合并 {detail.observation.remote_feedback.coalesced} 次 · 受限 {detail.observation.remote_feedback.suppressed} 次</p>
+    {detail.observation?.remote_feedback && <section className="job-summary" aria-label={t("Remote feedback evidence")}>
+      <strong>{t("Remote alert feedback")}</strong>
+      <p className="small">{t("Recorded: {alerts} · Merged: {coalesced} · Suppressed: {suppressed}", { alerts: detail.observation.remote_feedback.alerts, coalesced: detail.observation.remote_feedback.coalesced, suppressed: detail.observation.remote_feedback.suppressed })}</p>
       {(detail.observation.remote_feedback.milestones || []).map(m => <div key={`${m.rule_id}:${m.at}`}>
-        <p className="small">{date(m.at)} · 远端事件 {m.evidence.remote.event_id}</p>
+        <p className="small">{t("{at} · Remote event {eventId}", { at: date(m.at), eventId: m.evidence.remote.event_id })}</p>
         <pre>{JSON.stringify(m.evidence.source_evidence, null, 2)}</pre>
       </div>)}
     </section>}
     {progress ? <section className="job-summary">
-      <strong>进度与里程碑</strong>
+      <strong>{t("Progress and milestones")}</strong>
       {Object.values(progress.sources || {}).map(source => <div className="progress-source" key={source.source}>
-        <p className="execution-detail">{source.source} · {source.stage || "进行中"}
-          {source.step != null && ` · ${source.step}${source.total ? ` / ${source.total}` : ""} 步`}</p>
-        {source.total && <progress aria-label={`${source.source} 进度`} max={source.total} value={source.step} />}
+        <p className="execution-detail">{source.source} · {source.stage || t("In progress now")}
+          {source.step != null && t(" · Step {step}{value}", { step: source.step, value: source.total ? ` / ${source.total}` : "" })}</p>
+        {source.total && <progress aria-label={t("{source} progress", { source: source.source })} max={source.total} value={source.step} />}
         <p className="execution-detail">{Object.entries(source.metrics || {}).map(([key, value]) => `${key}: ${value}`).join(" · ")}</p>
-        {source.observed_run && <p className="execution-detail mono">观察对象：{source.observed_run}</p>}
+        {source.observed_run && <p className="execution-detail mono">{t("Observed run: {observedRun}", { observedRun: source.observed_run })}</p>}
       </div>)}
       {progress.milestones?.map((milestone, i) => <p className="execution-detail" key={i}>
         {date(milestone.at)} · {milestone.sample.source} · {milestone.sample.stage || ""}
-        {milestone.sample.step != null && ` · ${milestone.sample.step} 步`}
-        {milestone.notification_superseded && " · 未单独通知，已保留至最终结果"}
+        {milestone.sample.step != null && t(" · Step {step}", { step: milestone.sample.step })}
+        {milestone.notification_superseded && t(" · Included with the final result only")}
       </p>)}
-      <details className="progress-counters"><summary>采样统计</summary><p className="muted small">
-        已接收 {progress.accepted} 次 · 告警 {progress.alerts} 次 · 受限反馈 {progress.suppressed} 次 · 丢弃 {progress.dropped} 次 · 无效 {progress.rejected} 次。输出作为数据展示。
-      </p></details>
-    </section> : !external && <div className="empty compact"><h3>暂无结构化进度</h3><p>终端输出仍可在“输出”中查看。</p></div>}
+      <details className="progress-counters"><summary>{t("Sample statistics")}</summary><p className="muted small">{t("Accepted: {accepted} · Alerts: {alerts} · Suppressed: {suppressed} · Dropped: {dropped} · Rejected: {rejected}. Output is displayed as data.", { accepted: progress.accepted, alerts: progress.alerts, suppressed: progress.suppressed, dropped: progress.dropped, rejected: progress.rejected })}</p></details>
+    </section> : !external && <div className="empty compact"><h3>{t("No structured progress yet")}</h3><p>{t("Terminal output is available in Output.")}</p></div>}
   </div>;
 }

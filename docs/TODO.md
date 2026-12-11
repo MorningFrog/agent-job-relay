@@ -63,6 +63,7 @@ Runtime 0.1.12+ implements the [remote contract and reference path](remote-execu
 
 ## Runtime inspection and monitoring
 
+- [x] English and Simplified Chinese are available in the source Web UI. The header switches languages in place and first use follows browser preferences with English fallback.
 - [x] Shared CLI/MCP/Web rules, bounded progress/feedback, recent logs, history/log search, disk-pressure admission, task titles and compact task/notification/Goal diagnostics are implemented. Current source regression coverage and version-specific host/browser evidence are maintained in the handoffs.
 - [ ] **P1:** qualify the new recent-log format, backup locking and CLI export on native Windows, and the changed panel/summary workflow in actual installed hosts. Current Linux fixtures/browser checks do not extend earlier Windows or real-Agent acceptance.
 - [ ] **P1:** qualify autonomous adoption and measure context savings in real Desktop chats using natural-language long/quiet-task, explicit completion-only, stage, exception and missing-source scenarios. Record original-chat report/re-pause and final continuation independently of host acceptance. Verify real output routing, initial rules, elapsed fallback and bounded event handling without specifying tool APIs. Verify the new guidance against the existing user-confirmed feedback loop. Goal completion-only consent must not expand implicitly.

@@ -1,3 +1,5 @@
+import { LocalizedError } from "./i18n.js";
+
 const MAX_FRAME = 4 * 1024 * 1024;
 
 export async function api(body, token, request = fetch, signal) {
@@ -16,7 +18,7 @@ export async function postJson(path, body, token, request = fetch, signal) {
   });
   const value = await response.json();
   if (!response.ok) {
-    const error = new Error(value.error || `请求失败 (${response.status})`);
+    const error = value.error ? new Error(value.error) : new LocalizedError("Request failed ({status})", { status: response.status });
     error.status = response.status;
     throw error;
   }
@@ -29,12 +31,12 @@ export async function searchHistory(query, before, token, { send = api, isCurren
   const jobs = [];
   let scanned = 0, cursor = before ?? null, more = true;
   while (more && jobs.length < 50) {
-    if (!isCurrent()) throw new Error("检索已取消。");
+    if (!isCurrent()) throw new LocalizedError("Search cancelled.");
     const value = await send({ op: "search", query, before: cursor, limit: 50 - jobs.length }, token);
-    if (!isCurrent()) throw new Error("检索已取消。");
+    if (!isCurrent()) throw new LocalizedError("Search cancelled.");
     more = value.has_more;
     const next = value.next_cursor;
-    if (more && (!Number.isSafeInteger(next) || next <= 0 || (cursor != null && next >= cursor))) throw new Error("历史检索游标未前进。");
+    if (more && (!Number.isSafeInteger(next) || next <= 0 || (cursor != null && next >= cursor))) throw new LocalizedError("The history search cursor did not advance.");
     jobs.push(...value.jobs);
     scanned += value.scanned;
     cursor = next;
@@ -60,11 +62,9 @@ async function openEvents(query, token, signal, receive, request) {
     signal,
   });
   if (!response.ok) {
-    const error = new Error(
-      response.status === 401
-        ? "访问凭据已失效，请在终端重新运行 ui 打开面板。"
-        : `连接失败 (${response.status})`,
-    );
+    const error = response.status === 401
+      ? new LocalizedError("Access credentials expired. Run ui in your terminal to reopen the panel.")
+      : new LocalizedError("Connection failed ({status})", { status: response.status });
     if (response.status === 401) error.name = "AuthError";
     throw error;
   }
@@ -74,13 +74,13 @@ async function openEvents(query, token, signal, receive, request) {
   try {
     while (!signal.aborted) {
       const { done, value } = await reader.read();
-      if (done) throw new Error("连接已结束，正在重连。");
+      if (done) throw new LocalizedError("Connection closed. Reconnecting…");
       buffer += decoder.decode(value, { stream: true });
       let boundary;
       while ((boundary = /\r?\n\r?\n/.exec(buffer))) {
         const frame = buffer.slice(0, boundary.index);
         buffer = buffer.slice(boundary.index + boundary[0].length);
-        if (frame.length > MAX_FRAME) throw new Error("任务更新超过大小限制。");
+        if (frame.length > MAX_FRAME) throw new LocalizedError("Task update exceeded the size limit.");
         const data = frame
           .split(/\r?\n/)
           .filter((line) => line.startsWith("data:"))
@@ -88,7 +88,7 @@ async function openEvents(query, token, signal, receive, request) {
           .join("\n");
         if (data && !signal.aborted) receive(JSON.parse(data));
       }
-      if (buffer.length > MAX_FRAME) throw new Error("任务更新超过大小限制。");
+      if (buffer.length > MAX_FRAME) throw new LocalizedError("Task update exceeded the size limit.");
     }
   } finally {
     await reader.cancel().catch(() => {});
@@ -144,7 +144,7 @@ export function observeTask({
     } catch (error) {
       if (!current() || error.name === "AbortError") return;
       onConnection("disconnected");
-      onError(error.message);
+      onError(error instanceof LocalizedError ? error : error.message);
       if (error.name !== "AuthError") {
         timer = schedule(connect, retry);
         retry = Math.min(30000, retry * 2);
@@ -170,21 +170,21 @@ export function observeTask({
 export async function exportLogText(job, stream, token, { send = api, isCurrent = () => true } = {}) {
   let page = await send({ op: "logs", job_id: job, stream, cursor: 0, limit: 65536 }, token);
   const end = page.retained_end;
-  if (!Number.isSafeInteger(end) || end < 0) throw new Error("运行时不支持保留日志导出，请先更新。");
+  if (!Number.isSafeInteger(end) || end < 0) throw new LocalizedError("This runtime does not support retained log export. Update it and try again.");
   let cursor = 0;
   const parts = [];
   for (let count = 0; count < 512; count++) {
-    if (!isCurrent()) throw new Error("任务已切换，导出已停止。");
+    if (!isCurrent()) throw new LocalizedError("Task changed. Export stopped.");
     const actual = page.cursor, next = page.next_cursor;
-    if (!Number.isSafeInteger(actual) || actual < cursor || !Number.isSafeInteger(next)) throw new Error("日志游标无效。");
+    if (!Number.isSafeInteger(actual) || actual < cursor || !Number.isSafeInteger(next)) throw new LocalizedError("Invalid log cursor.");
     if (actual > cursor) parts.push(`\n[AgentJobRelay missing bytes ${cursor}..${Math.min(actual, end)}]\n`);
     if (actual >= end) return parts;
     cursor = actual;
-    if (next <= actual) throw new Error("日志读取未前进，请重新查看保留区间。");
+    if (next <= actual) throw new LocalizedError("The log cursor did not advance. Reopen the retained range.");
     if (next <= end) { parts.push(page.text); cursor = next; }
     const from = next > end ? actual : cursor;
     if (cursor >= end) return parts;
     page = await send({ op: "logs", job_id: job, stream, cursor: from, limit: Math.min(65536, end - from) }, token);
   }
-  throw new Error("导出超出有界读取额度。");
+  throw new LocalizedError("Export exceeded the read limit.");
 }

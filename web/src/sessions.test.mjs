@@ -2,17 +2,22 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import React from "react";
-import { renderToStaticMarkup } from "react-dom/server";
+import { renderToStaticMarkup as renderMarkup } from "react-dom/server";
 import { createServer } from "vite";
+import { translator } from "./i18n.js";
 import { streamSessions } from "./transport.js";
 import { filterSessions, bulkTargets, windowLabel } from "./view.js";
 
 const server = await createServer({
   root: fileURLToPath(new URL("../", import.meta.url)),
-  server: { middlewareMode: true, hmr: false, watch: null },
+  server: { middlewareMode: true, ws: false, watch: null },
   appType: "custom",
 });
 test.after(() => server.close());
+const { LocaleProvider } = await server.ssrLoadModule("/src/LocaleProvider.jsx");
+const chinese = translator("zh-CN");
+const renderToStaticMarkup = (element, initialLocale = "zh-CN") =>
+  renderMarkup(React.createElement(LocaleProvider, { initialLocale }, element));
 const { SessionsPage } = await server.ssrLoadModule(
   "/src/components/SessionsPage.jsx",
 );
@@ -50,10 +55,10 @@ test("bulk targets only include usage-limited sessions and stay within the API b
 });
 
 test("quota window labels describe arbitrary scopes and durations instead of fixed 5h/weekly", () => {
-  assert.equal(windowLabel({ label: "5h limit", window_duration_mins: 300 }), "5h limit · 5 小时");
-  assert.equal(windowLabel({ label: "Weekly limit", window_duration_mins: 10080 }), "Weekly limit · 7 天");
-  assert.equal(windowLabel({ limit_id: "codex_bengalfox", label: "GPT-5.3-Codex-Spark", window_duration_mins: 45 }), "codex_bengalfox · GPT-5.3-Codex-Spark · 45 分钟");
-  assert.equal(windowLabel({ limit_id: "default", label: "月度", window_duration_mins: null }), "月度");
+  assert.equal(windowLabel({ label: "5h limit", window_duration_mins: 300 }, chinese), "5h limit · 5 小时");
+  assert.equal(windowLabel({ label: "Weekly limit", window_duration_mins: 10080 }, chinese), "Weekly limit · 7 天");
+  assert.equal(windowLabel({ limit_id: "codex_bengalfox", label: "GPT-5.3-Codex-Spark", window_duration_mins: 45 }, chinese), "codex_bengalfox · GPT-5.3-Codex-Spark · 45 分钟");
+  assert.equal(windowLabel({ limit_id: "default", label: "月度", window_duration_mins: null }, chinese), "月度");
 });
 
 test("session SSE stream pins the overview or one thread and keeps bearer authentication", async () => {
@@ -63,8 +68,8 @@ test("session SSE stream pins the overview or one thread and keeps bearer authen
     return { ok: true, body: { getReader: () => ({ read: async () => ({ done: true }), cancel: async () => {} }) } };
   };
   const signal = new AbortController().signal;
-  await assert.rejects(streamSessions(null, "tok", signal, () => {}, request), /连接已结束/);
-  await assert.rejects(streamSessions("t/1", "tok", signal, () => {}, request), /连接已结束/);
+  await assert.rejects(streamSessions(null, "tok", signal, () => {}, request), /Connection closed/);
+  await assert.rejects(streamSessions("t/1", "tok", signal, () => {}, request), /Connection closed/);
   assert.equal(calls[0].url, "/api/events?sessions=true");
   assert.equal(calls[1].url, "/api/events?sessions=true&thread_id=t%2F1");
   assert.equal(calls[0].options.headers.Authorization, "Bearer tok");

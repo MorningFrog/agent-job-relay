@@ -111,6 +111,8 @@ ajr list
 ajr inspect <job-id>
 ```
 
+当前源码构建的 Web UI 可在页头切换英文和简体中文。首次使用时按浏览器的语言偏好选择受支持的语言，默认回退到英文。
+
 运行时 0.1.17+ 还支持 `start --title "运行项目测试" -- cargo test` 和 MCP `spec.title`。任务面板显示简短用途，详情保留完整命令；未命名的历史任务显示精简命令／项目提示。此功能需要更新运行时，已发布版本的支持情况见[实施状态](docs/IMPLEMENTATION_STATUS.md)。
 
 已发布的 0.1.18 运行时新增任务级通知诊断与恢复指引、Agent 精简检查结果（`job_inspect`，或 `ajr inspect <job-id> --json --compact`）及有界近期日志轮转。使用 `ajr logs <job-id> --export <new-file>` 或任务面板可导出保留文本，缺失区间会明确标记；见[检查与日志](docs/runtime-monitoring.md)。

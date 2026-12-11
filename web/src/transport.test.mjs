@@ -9,9 +9,9 @@ test("history search continues empty scanned pages, stops on stale queries and r
     return calls.length===1 ? {jobs:[],has_more:true,next_cursor:3,scanned:128} : {jobs:[{job_id:"cold"}],has_more:false,next_cursor:null,scanned:2};
   }});
   assert.equal(calls[1].before,3);assert.equal(result.scanned,130);assert.equal(result.jobs[0].job_id,"cold");assert.equal(result.more,false);
-  await assert.rejects(searchHistory({},4,"token",{send:async()=>({jobs:[],has_more:true,next_cursor:4,scanned:1})}),/游标未前进/);
+  await assert.rejects(searchHistory({},4,"token",{send:async()=>({jobs:[],has_more:true,next_cursor:4,scanned:1})}),/cursor did not advance/);
   let current=true;
-  await assert.rejects(searchHistory({},null,"token",{isCurrent:()=>current,send:async()=>{current=false;return {jobs:[],has_more:false,scanned:0};}}),/检索已取消/);
+  await assert.rejects(searchHistory({},null,"token",{isCurrent:()=>current,send:async()=>{current=false;return {jobs:[],has_more:false,scanned:0};}}),/Search cancelled/);
 });
 
 const settle = async () => {
@@ -93,7 +93,7 @@ test("SSE handles split UTF-8, CRLF, comments and multiline data with bearer aut
         );
       },
     ),
-    /连接已结束/,
+    /Connection closed/,
   );
   assert.deepEqual(received, [{ title: "汉字" }, { detail: null }]);
 });
@@ -235,6 +235,6 @@ test("log export preserves byte gaps, bounds its snapshot and fences task switch
   assert.equal(parts.join(""),"abc\n[AgentJobRelay missing bytes 3..8]\nYZ");
   assert.equal(calls.length,2);
   assert.equal(calls[1].cursor,3);
-  await assert.rejects(exportLogText("job","stdout","token",{send,isCurrent:()=>false}),/任务已切换/);
-  await assert.rejects(exportLogText("job","stdout","token",{send:async()=>({cursor:0,next_cursor:0,retained_end:10,text:""})}),/未前进/);
+  await assert.rejects(exportLogText("job","stdout","token",{send,isCurrent:()=>false}),/Task changed/);
+  await assert.rejects(exportLogText("job","stdout","token",{send:async()=>({cursor:0,next_cursor:0,retained_end:10,text:""})}),/cursor did not advance/);
 });

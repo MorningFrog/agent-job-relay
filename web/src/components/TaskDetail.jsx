@@ -1,4 +1,5 @@
 import React from "react";
+import { useLocale } from "../LocaleProvider.jsx";
 import { Icon, Badge } from "./Icons.jsx";
 import { NotificationStatus } from "./NotificationStatus.jsx";
 import { FeedbackStatus } from "./FeedbackStatus.jsx";
@@ -7,26 +8,27 @@ import { TaskProgress } from "./TaskProgress.jsx";
 import { TerminalOutput } from "./TerminalOutput.jsx";
 import "./TaskDetail.css";
 import "./FeedbackView.css";
-import { terminal, names, phaseNames, date, elapsed, command, taskTitle, ruleSummary, isWorkflow } from "../view.js";
+import { terminal, names, phaseNames, elapsed, command, taskTitle, ruleSummary, isWorkflow } from "../view.js";
 
-function feedbackHint(detail) {
+function feedbackHint(detail, t) {
   const notification = detail.notifications, feedback = detail.feedback;
-  if (notification?.goal?.status === "attention" || notification?.goal?.continuation?.action === "host_control") return { text: "Goal 需要处理", attention: true };
-  if (notification?.goal?.host_pause_required || ["native_pause", "confirm_pause", "report_then_pause"].includes(notification?.goal?.continuation?.action)) return { text: "Goal 等待交接", attention: true };
-  if (notification?.status === "dead_letter" || notification?.latest_problem?.failure_kind === "rebind_required") return { text: "通知需要处理", attention: true };
-  if (feedback?.visibility?.advisories?.length) return { text: "输出与反馈需检查", attention: true };
-  const labels = { local_only: "仅本地告警", inbox_only: "反馈写入收件箱", configured: "已配置中途反馈",
-    not_configured: "未配置中途反馈", goal_completion_only: "仅合并完成反馈", goal_feedback: "已配置 Goal 反馈",
-    goal_feedback_exhausted: "Goal 反馈次数已用完", goal_wait_closed: "Goal 反馈已关闭", exhausted: "反馈次数已用完",
-    unbound: "反馈尚未绑定", binding_unavailable: "反馈绑定需检查" };
+  if (notification?.goal?.status === "attention" || notification?.goal?.continuation?.action === "host_control") return { text: t("Goal needs attention"), attention: true };
+  if (notification?.goal?.host_pause_required || ["native_pause", "confirm_pause", "report_then_pause"].includes(notification?.goal?.continuation?.action)) return { text: t("Goal handoff pending"), attention: true };
+  if (notification?.status === "dead_letter" || notification?.latest_problem?.failure_kind === "rebind_required") return { text: t("Notification needs attention"), attention: true };
+  if (feedback?.visibility?.advisories?.length) return { text: t("Check output and feedback"), attention: true };
+  const labels = { local_only: t("Local alerts only"), inbox_only: t("Feedback goes to the inbox"), configured: t("Intermediate feedback configured"),
+    not_configured: t("No intermediate feedback configured"), goal_completion_only: t("Merged completion feedback only"), goal_feedback: t("Goal feedback configured"),
+    goal_feedback_exhausted: t("Goal feedback limit reached"), goal_wait_closed: t("Goal feedback closed"), exhausted: t("Feedback limit reached"),
+    unbound: t("Feedback is unbound"), binding_unavailable: t("Check feedback binding") };
   if (labels[feedback?.status]) return { text: labels[feedback.status], attention: ["unbound", "binding_unavailable"].includes(feedback.status) };
-  if (notification?.status === "accepted_by_host") return { text: "宿主已接收通知", attention: false };
-  if (notification?.status === "retry_wait") return { text: "通知自动重试中", attention: false };
-  return { text: "反馈与通知", attention: false };
+  if (notification?.status === "accepted_by_host") return { text: t("Host accepted notification"), attention: false };
+  if (notification?.status === "retry_wait") return { text: t("Notification retry scheduled"), attention: false };
+  return { text: t("Feedback and notifications"), attention: false };
 }
 
 export function TaskDetail({ selected, token, detail, busy, tab, streamName, form, grace,
   mutate, setForm, setStreamName, setTab, setGrace, closeDetail }) {
+  const { t, date } = useLocale();
   const job = detail?.job;
   const active = job && !terminal.has(job.status);
   const rules = (detail?.rules || []).filter(rule => !rule.deleted);
@@ -35,40 +37,40 @@ export function TaskDetail({ selected, token, detail, busy, tab, streamName, for
   const remote = job?.command?.kind === "remote" ? job.command.remote : null;
   const remoteSpec = remote?.intent?.kind === "launch" ? remote.intent.spec : null;
   const remoteRun = external?.run || (remote?.intent?.kind === "attach" ? remote.intent.run : null);
-  const hint = detail ? feedbackHint(detail) : null;
+  const hint = detail ? feedbackHint(detail, t) : null;
   const stopObservation = isWorkflow(job?.command?.kind) ||
     (job?.command?.kind === "remote" && job.command.remote?.intent?.kind === "attach" && !job.command.remote.intent.allow_stop);
   const stale = active && detail.observation?.sampled_at && Date.now() - detail.observation.sampled_at > 5000;
-  return selected && <section className="panel detail" id="task-detail" aria-label="任务详情">
+  return selected && <section className="panel detail" id="task-detail" aria-label={t("Task details")}>
     <div className="section-heading detail-heading">
-      <div><span className="eyebrow">任务详情</span><h2>{job ? taskTitle(job) : "加载中…"}</h2></div>
-      <button className="icon-button" aria-label="关闭任务详情" onClick={closeDetail}><Icon name="close" /></button>
+      <div><span className="eyebrow">{t("Task details")}</span><h2>{job ? taskTitle(job, t) : t("Loading…")}</h2></div>
+      <button className="icon-button" aria-label={t("Close task details")} onClick={closeDetail}><Icon name="close" /></button>
     </div>
     {job && <>
       <div className="detail-overview">
-        <div className="detail-status"><Badge status={job.status} /><span>{elapsed(job)}</span>
-          {job.status === "queued" && job.queue && <span>排队第 {job.queue.position} 位 · {job.run?.started_at ? "等待恢复观察" : `截止 ${date(job.queue.expires_at)}`}</span>}
-          {job.exit_code != null && <span>退出码 {job.exit_code}</span>}
-          {detail.stop && <span>{active ? phaseNames[detail.observation?.stop_phase] || "已请求停止" : detail.observation?.stop_phase === "forced" ? "已强制结束" : "已结束"}</span>}
+        <div className="detail-status"><Badge status={job.status} /><span>{elapsed(job, t)}</span>
+          {job.status === "queued" && job.queue && <span>{t("Queue position {position}", { position: job.queue.position })} · {job.run?.started_at ? t("Waiting to reconnect the observer") : t("Deadline {expiresAt}", { expiresAt: date(job.queue.expires_at) })}</span>}
+          {job.exit_code != null && <span>{t("Exit code {exitCode}", { exitCode: job.exit_code })}</span>}
+          {detail.stop && <span>{active ? t(phaseNames[detail.observation?.stop_phase]) || t("Stop requested") : detail.observation?.stop_phase === "forced" ? t("Force stopped") : t("Ended")}</span>}
         </div>
         {active && <div className="detail-stop">
-          <select aria-label="停止宽限" title="停止前的宽限时间" value={grace} onChange={event => setGrace(Number(event.target.value))}>
-            <option value="5">5 秒宽限</option><option value="30">30 秒宽限</option><option value="60">60 秒宽限</option><option value="0">立即强制结束</option>
+          <select aria-label={t("Stop grace period")} title={t("Grace period before forced stop")} value={grace} onChange={event => setGrace(Number(event.target.value))}>
+            <option value="5">{t("5 s grace period")}</option><option value="30">{t("30 s grace period")}</option><option value="60">{t("60 s grace period")}</option><option value="0">{t("Force stop now")}</option>
           </select>
           <button className="button danger" disabled={busy} onClick={() => mutate({ op: "stop", job_id: job.job_id, grace_seconds: grace, wait_seconds: 0 })}>
-            <Icon name="stop" size={13} />{stopObservation ? "停止观察" : "停止任务"}
+            <Icon name="stop" size={13} />{stopObservation ? t("Stop observing") : t("Stop task")}
           </button>
         </div>}
       </div>
-      {job.queue && job.status === "timeout" && !job.run?.started_at && <p className="sample-warning">排队期限已到，任务未启动。</p>}
+      {job.queue && job.status === "timeout" && !job.run?.started_at && <p className="sample-warning">{t("The queue deadline expired before the task started.")}</p>}
       {((hint && tab !== "feedback") || stale || external?.evidence_stale) && <div className="detail-signals">
         {hint && tab !== "feedback" && <button className={`detail-feedback-link ${hint.attention ? "needs-attention" : ""}`} onClick={() => setTab("feedback")}>
           <Icon name={hint.attention ? "bell" : "shield"} size={13} />{hint.text}<Icon name="arrow" size={12} />
         </button>}
-        {(stale || external?.evidence_stale) && <span className="sample-warning">{external ? "远端证据待核实" : "运行器采样待核实"}</span>}
+        {(stale || external?.evidence_stale) && <span className="sample-warning">{external ? t("Remote evidence unverified") : t("Runner sample unverified")}</span>}
       </div>}
-      <div className="tabs detail-tabs" role="tablist" aria-label="任务详情分类">
-        {[["output", "输出"], ["progress", "进度"], ["feedback", "反馈"], ["rules", "规则"], ["events", "事件"]].map(([id, label]) =>
+      <div className="tabs detail-tabs" role="tablist" aria-label={t("Task detail tabs")}>
+        {[["output", t("Output")], ["progress", t("Progress")], ["feedback", t("Feedback")], ["rules", t("Rules")], ["events", t("Events")]].map(([id, label]) =>
           <button key={id} role="tab" id={`task-tab-${id}`} aria-selected={tab === id} aria-controls="task-tab-content"
             className={tab === id ? "active" : ""} tabIndex={tab === id ? 0 : -1}
             onKeyDown={event => {
@@ -78,7 +80,7 @@ export function TaskDetail({ selected, token, detail, busy, tab, streamName, for
               if (next != null) { event.preventDefault(); tabs[next].click(); tabs[next].focus(); }
             }} onClick={() => setTab(id)}>
             {label}{id === "rules" && rules.length > 0 && <span className="tab-count">{rules.filter(rule => rule.enabled).length}</span>}
-            {((id === "feedback" && hint?.attention) || (id === "events" && alerts.length > 0)) && <span className="tab-dot" aria-label="需要查看" />}
+            {((id === "feedback" && hint?.attention) || (id === "events" && alerts.length > 0)) && <span className="tab-dot" aria-label={t("Review needed")} />}
           </button>)}
       </div>
       <div id="task-tab-content" role="tabpanel" aria-labelledby={`task-tab-${tab}`}>
@@ -90,7 +92,7 @@ export function TaskDetail({ selected, token, detail, busy, tab, streamName, for
           <FeedbackStatus feedback={detail.feedback} active={active}
             external={job.command?.kind === "remote" || isWorkflow(job.command?.kind) ? job.command.kind : null}
             configure={preset => { setTab("rules"); setForm(preset === "manage" ? null : { preset }); }} />
-          {!detail.notifications && !detail.feedback && <p className="feedback-muted">暂无反馈或通知信息</p>}
+          {!detail.notifications && !detail.feedback && <p className="feedback-muted">{t("No feedback or notification information")}</p>}
         </div>}
         {tab === "rules" && (
           <div className="rules-view">
@@ -99,9 +101,7 @@ export function TaskDetail({ selected, token, detail, busy, tab, streamName, for
                 className="button primary"
                 onClick={() => setForm({})}
               >
-                <Icon name="plus" size={16} />
-                添加规则
-              </button>
+                <Icon name="plus" size={16} />{t("Add rule")}</button>
             )}
             {form && (
               <RuleForm
@@ -135,48 +135,42 @@ export function TaskDetail({ selected, token, detail, busy, tab, streamName, for
             {!rules.length && !form && (
               <div className="empty compact">
                 <Icon name="shield" size={28} />
-                <h3>让运行器替你持续检查</h3>
-                <p>
-                  按静默时长、输出文本或运行时长设置规则，无需 Agent
-                  保持在线。
-                </p>
+                <h3>{t("Monitor with runner rules")}</h3>
+                <p>{t("Set rules based on silence, output text or elapsed runtime. The runner can monitor while the Agent is offline.")}</p>
               </div>
             )}
             {rules.map((r) => (
               <article className="rule-card" key={r.id}>
                 <div className="rule-top">
-                  <strong>{ruleSummary(r.spec)}</strong>
+                  <strong>{ruleSummary(r.spec, t)}</strong>
                   <span
                     className={`rule-state ${r.triggered_revision === r.revision ? "triggered" : ""}`}
                   >
                     {!r.enabled
-                      ? "已禁用"
+                      ? t("Disabled")
                       : r.applied_revision !== r.revision
-                        ? "等待应用"
+                        ? t("Waiting to apply")
                         : r.triggered_revision === r.revision
                           ? r.spec.condition.kind === "progress"
-                            ? "持续检测 · 已有反馈"
-                            : "已触发"
-                          : "已生效"}
+                            ? t("Monitoring · Feedback sent or recorded")
+                            : t("Triggered")
+                          : t("Applied")}
                   </span>
                 </div>
                 <p>
                   {r.spec.action === "stop"
-                    ? `停止任务 · 宽限 ${r.spec.grace_seconds} 秒`
-                    : "记录本地告警"}
-                  {r.spec.notify_agent ? " · 通知 Agent" : ""}
+                    ? t("Stop task · {graceSeconds} s grace period", { graceSeconds: r.spec.grace_seconds })
+                    : t("Record a local alert")}
+                  {r.spec.notify_agent ? t(" · Notify Agent") : ""}
                 </p>
-                <small className="muted">
-                  版本 {r.revision} ·{" "}
+                <small className="muted">{t("Revision {revision}", { revision: r.revision })} ·{" "}
                   {r.triggered_at
-                    ? `上次命中 ${date(r.triggered_at)}`
-                    : `应用于 ${date(r.applied_at)}`}
+                    ? t("Last triggered at {triggeredAt}", { triggeredAt: date(r.triggered_at) })
+                    : t("Applied at {appliedAt}", { appliedAt: date(r.applied_at) })}
                 </small>
                 {active && (
                   <div className="rule-actions">
-                    <button disabled={busy} onClick={() => setForm(r)}>
-                      编辑
-                    </button>
+                    <button disabled={busy} onClick={() => setForm(r)}>{t("Edit")}</button>
                     <button
                       disabled={busy}
                       onClick={() =>
@@ -198,10 +192,10 @@ export function TaskDetail({ selected, token, detail, busy, tab, streamName, for
                     >
                       {r.triggered_revision === r.revision &&
                       r.spec.condition.kind !== "progress"
-                        ? "重新布防"
+                        ? t("Rearm")
                         : r.enabled
-                          ? "禁用"
-                          : "启用"}
+                          ? t("Disable")
+                          : t("Enable")}
                     </button>
                     <button
                       disabled={busy}
@@ -216,9 +210,7 @@ export function TaskDetail({ selected, token, detail, busy, tab, streamName, for
                           },
                         })
                       }
-                    >
-                      移除
-                    </button>
+                    >{t("Remove")}</button>
                   </div>
                 )}
               </article>
@@ -227,7 +219,7 @@ export function TaskDetail({ selected, token, detail, busy, tab, streamName, for
         )}
         {tab === "events" && (
           <div className="events-view">
-            {!detail.events?.length && <p className="muted">暂无事件。</p>}
+            {!detail.events?.length && <p className="muted">{t("No events yet.")}</p>}
             {detail.events?.map((e) => (
               <article
                 className={`event ${e.kind === "monitor_alert" ? "alert-event" : ""}`}
@@ -237,13 +229,13 @@ export function TaskDetail({ selected, token, detail, busy, tab, streamName, for
                 <div>
                   <strong>
                     {e.kind === "monitor_alert"
-                      ? "监控规则命中"
-                      : names[e.kind] || e.kind}
+                      ? t("Monitoring rule triggered")
+                      : t(names[e.kind]) || e.kind}
                   </strong>
                   <small>{date(e.at)}</small>
                   <pre>
                     {e.kind === "monitor_alert"
-                      ? `${ruleSummary(e.payload.rule)}\n${JSON.stringify(e.payload.evidence, null, 2)}`
+                      ? `${ruleSummary(e.payload.rule, t)}\n${JSON.stringify(e.payload.evidence, null, 2)}`
                       : JSON.stringify(e.payload, null, 2)}
                   </pre>
                 </div>
@@ -253,22 +245,22 @@ export function TaskDetail({ selected, token, detail, busy, tab, streamName, for
         )}
       </div>
       <details className="execution-info">
-        <summary><Icon name="terminal" size={13} />命令与执行信息</summary>
-        <dl><dt>任务 ID</dt><dd className="mono">{job.job_id}</dd>
-          <dt>运行 ID</dt><dd className="mono">{job.run_id || job.run?.run_id || "—"}</dd>
-          <dt>{remote ? "本地观察目录" : "工作目录"}</dt><dd className="mono">{job.cwd}</dd>
-          {remote && <><dt>远端目标 ID</dt><dd className="mono">{remote.target_id}</dd>
-            <dt>远端工作目录</dt><dd className="mono">{remoteSpec?.cwd || "未提供（附加观察）"}</dd>
-            <dt>远端任务 ID</dt><dd className="mono">{remoteRun?.job_id || "尚未确认"}</dd>
-            <dt>远端运行 ID</dt><dd className="mono">{remoteRun?.run_id || "尚未确认"}</dd>
-            <dt>远端 attempt</dt><dd>{remoteRun?.attempt ?? "尚未确认"}</dd>
-            {remoteSpec?.command?.kind === "shell" && <><dt>远端解释器</dt><dd className="mono">{remoteSpec.command.interpreter}</dd></>}
+        <summary><Icon name="terminal" size={13} />{t("Command and execution details")}</summary>
+        <dl><dt>{t("Task ID")}</dt><dd className="mono">{job.job_id}</dd>
+          <dt>{t("Run ID")}</dt><dd className="mono">{job.run_id || job.run?.run_id || "—"}</dd>
+          <dt>{remote ? t("Local observation directory") : t("Working directory")}</dt><dd className="mono">{job.cwd}</dd>
+          {remote && <><dt>{t("Remote target ID")}</dt><dd className="mono">{remote.target_id}</dd>
+            <dt>{t("Remote working directory")}</dt><dd className="mono">{remoteSpec?.cwd || t("Unavailable for attached observation")}</dd>
+            <dt>{t("Remote task ID")}</dt><dd className="mono">{remoteRun?.job_id || t("Unconfirmed")}</dd>
+            <dt>{t("Remote run ID")}</dt><dd className="mono">{remoteRun?.run_id || t("Unconfirmed")}</dd>
+            <dt>{t("Remote attempt")}</dt><dd>{remoteRun?.attempt ?? t("Unconfirmed")}</dd>
+            {remoteSpec?.command?.kind === "shell" && <><dt>{t("Remote interpreter")}</dt><dd className="mono">{remoteSpec.command.interpreter}</dd></>}
           </>}
-          <dt>启动时间</dt><dd>{date(job.run?.started_at)}</dd>
-          {job.run?.ended_at && <><dt>结束时间</dt><dd>{date(job.run.ended_at)}</dd></>}
+          <dt>{t("Started at")}</dt><dd>{date(job.run?.started_at)}</dd>
+          {job.run?.ended_at && <><dt>{t("Ended at")}</dt><dd>{date(job.run.ended_at)}</dd></>}
         </dl>
-        {remoteSpec && <p className="small">提交的远端命令</p>}
-        <pre className="execution-command">{command(job)}</pre>
+        {remoteSpec && <p className="small">{t("Submitted remote command")}</p>}
+        <pre className="execution-command">{command(job, t)}</pre>
         {job.detail && <p className="execution-detail">{job.detail}</p>}
       </details>
     </>}

@@ -4,6 +4,7 @@ import React, {
   useState,
   useSyncExternalStore,
 } from "react";
+import { useLocale } from "./LocaleProvider.jsx";
 import {
   consumePanelNavigation,
   subscribePanelNavigation,
@@ -13,7 +14,6 @@ import { useTaskStream } from "./useTaskStream.js";
 import {
   terminal,
   names,
-  date,
   elapsed,
   command,
   taskTitle,
@@ -31,6 +31,7 @@ const subscribeLayout = (listener) => {
   return () => compactLayout.removeEventListener("change", listener);
 };
 export default function App() {
+  const { t, date, formatError } = useLocale();
   const compact = useSyncExternalStore(
     subscribeLayout,
     () => compactLayout.matches,
@@ -83,7 +84,7 @@ export default function App() {
           onProgress: setSearchScanned,
         });
         if (generation === searchGeneration.current && !controller.signal.aborted) setSearchResult(result);
-      } catch (error) { if (generation === searchGeneration.current && !controller.signal.aborted) setSearchError(error.message); }
+      } catch (error) { if (generation === searchGeneration.current && !controller.signal.aborted) setSearchError(error); }
       finally { if (generation === searchGeneration.current && !controller.signal.aborted) setSearchBusy(false); }
     }, 250);
     return () => { searchGeneration.current++; clearTimeout(timer); controller.abort(); };
@@ -135,7 +136,7 @@ export default function App() {
         (status === "active"
           ? !terminal.has(j.status)
           : j.status === status)) &&
-      `${taskTitle(j)} ${command(j)} ${j.cwd} ${j.job_id}`
+      `${taskTitle(j, t)} ${command(j, t)} ${j.cwd} ${j.job_id}`
         .toLowerCase()
         .includes(filter.toLowerCase()),
   );
@@ -154,7 +155,7 @@ export default function App() {
       });
       return true;
     } catch (e) {
-      setError(e.message);
+      setError(e);
       return false;
     } finally {
       setBusy(false);
@@ -180,7 +181,7 @@ export default function App() {
       setCursor(result.next_cursor);
       setMore(result.jobs.length === 50);
     } catch (e) {
-      setError(e.message);
+      setError(e);
     } finally {
       setBusy(false);
     }
@@ -194,7 +195,7 @@ export default function App() {
         onProgress: count => setSearchScanned((searchResult.scanned || 0) + count),
       });
       if (generation === searchGeneration.current) setSearchResult(old => ({ ...result, jobs: [...old.jobs, ...result.jobs], scanned: old.scanned + result.scanned }));
-    } catch (error) { if (generation === searchGeneration.current) setSearchError(error.message); }
+    } catch (error) { if (generation === searchGeneration.current) setSearchError(error); }
     finally { if (generation === searchGeneration.current) setSearchBusy(false); }
   }
   const detailPanel = (
@@ -220,7 +221,7 @@ export default function App() {
     <div className="app">
       <aside
         className={`sidebar ${navOpen ? "expanded" : ""}`}
-        aria-label="工作空间导航"
+        aria-label={t("Workspace navigation")}
         onPointerEnter={(e) => {
           if (e.pointerType === "mouse") setNavHovered(true);
         }}
@@ -236,7 +237,7 @@ export default function App() {
         <a
           className="brand"
           href="/"
-          aria-label="AgentJobRelay · 任务概览"
+          aria-label={t("AgentJobRelay · Task overview")}
           onClick={(e) => {
             e.preventDefault();
             navigate("tasks");
@@ -244,12 +245,12 @@ export default function App() {
         >
           <img src="/icon.svg" alt="" />
           <span>
-            AgentJobRelay<small>LOCAL WORKSPACE</small>
+            AgentJobRelay<small>{t("Local workspace")}</small>
           </span>
         </a>
         <button
           className="icon-button nav-toggle"
-          aria-label={navOpen ? "收起导航" : "展开导航"}
+          aria-label={navOpen ? t("Collapse navigation") : t("Expand navigation")}
           aria-expanded={navOpen}
           aria-controls="workspace-nav"
           onClick={() => {
@@ -261,61 +262,61 @@ export default function App() {
         >
           <Icon name={navOpen ? "close" : "menu"} />
         </button>
-        <div className="nav-caption">工作空间</div>
-        <nav id="workspace-nav" aria-label="工作空间">
+        <div className="nav-caption">{t("Workspace")}</div>
+        <nav id="workspace-nav" aria-label={t("Workspace")}>
           <button
-            aria-label="任务概览"
+            aria-label={t("Task overview")}
             aria-current={page === "tasks" ? "page" : undefined}
             className={page === "tasks" ? "selected" : ""}
             onClick={() => navigate("tasks")}
           >
             <Icon name="grid" />
-            <span className="nav-label">任务概览</span>
+            <span className="nav-label">{t("Task overview")}</span>
             <span className="nav-count">
               {overview?.active_jobs?.length || 0}
             </span>
           </button>
           <button
-            aria-label="告警与事件"
+            aria-label={t("Alerts and events")}
             aria-current={page === "alerts" ? "page" : undefined}
             className={page === "alerts" ? "selected" : ""}
             onClick={() => navigate("alerts")}
           >
             <Icon name="bell" />
-            <span className="nav-label">告警与事件</span>
+            <span className="nav-label">{t("Alerts and events")}</span>
           </button>
           <button
-            aria-label="Codex 会话"
+            aria-label={t("Codex sessions")}
             aria-current={page === "sessions" ? "page" : undefined}
             className={page === "sessions" ? "selected" : ""}
             onClick={() => navigate("sessions")}
           >
             <Icon name="chat" />
-            <span className="nav-label">Codex 会话</span>
+            <span className="nav-label">{t("Codex sessions")}</span>
           </button>
           <button
-            aria-label="运行时状态"
+            aria-label={t("Runtime status")}
             aria-current={page === "runtime" ? "page" : undefined}
             className={page === "runtime" ? "selected" : ""}
             onClick={() => navigate("runtime")}
           >
             <Icon name="pulse" />
-            <span className="nav-label">运行时状态</span>
+            <span className="nav-label">{t("Runtime status")}</span>
           </button>
         </nav>
         <div className="sidebar-note">
           <Icon name="shield" />
-          <strong>本机独立运行</strong>
-          <p>监控由运行器执行。关闭浏览器或聊天，任务与规则继续运行。</p>
+          <strong>{t("Independent local execution")}</strong>
+          <p>{t("The runner monitors tasks. Tasks and rules continue when you close the browser or chat.")}</p>
         </div>
         <footer>
           <span className={`connection-dot ${connection}`} />
           <span className="connection-text">
             {connection === "connected"
-              ? "已连接本地运行时"
+              ? t("Connected to local runtime")
               : connection === "connecting"
-                ? "正在连接…"
-                : "连接已中断"}
+                ? t("Connecting…")
+                : t("Disconnected")}
           </span>
           <small>v{overview?.health?.version || "—"}</small>
         </footer>
@@ -323,7 +324,7 @@ export default function App() {
       {navExpanded && compact && (
         <button
           className="nav-backdrop"
-          aria-label="收起导航"
+          aria-label={t("Collapse navigation")}
           onClick={() => setNavExpanded(false)}
         />
       )}
@@ -337,10 +338,10 @@ export default function App() {
         <StorageNotice capacity={overview?.health?.capacity} />
         {(error || connectionError) && (
           <div className="error" role="alert">
-            <span>{error || connectionError}</span>
+            <span>{formatError(error || connectionError)}</span>
             <button
               className="icon-button"
-              aria-label="关闭提示"
+              aria-label={t("Dismiss message")}
               onClick={() => {
                 setError("");
                 clearConnectionError();
@@ -351,9 +352,7 @@ export default function App() {
           </div>
         )}
         {!token && (
-          <div className="error">
-            请通过终端中的 ui 命令打开带访问凭据的本地面板。
-          </div>
+          <div className="error">{t("Run the ui command in your terminal to open the local panel with access credentials.")}</div>
         )}
         {page === "sessions" ? (
           <SessionsPage token={token} onConnection={setSessionsConnection} />
@@ -364,53 +363,50 @@ export default function App() {
             <div className={`workspace ${selected ? "with-detail" : ""}`}>
               <section className="panel task-panel">
                 <div className="section-heading">
-                  <h2>
-                    任务<span className="count">{jobs.length}</span>
+                  <h2>{t("Tasks")}<span className="count">{jobs.length}</span>
                   </h2>
                   <span className="muted small">
                     {date(overview?.sampled_at)}
                   </span>
                 </div>
-                <details className="history-filters"><summary>目录与时间范围</summary>
+                <details className="history-filters"><summary>{t("Directory and date range")}</summary>
                   <div className="toolbar">
-                    <label>项目目录<input aria-label="项目目录筛选" value={project} onChange={e => setProject(e.target.value)} placeholder="目录包含…" /></label>
-                    <label>创建时间起<input aria-label="创建时间起" type="datetime-local" value={createdAfter} onChange={e => setCreatedAfter(e.target.value)} /></label>
-                    <label>创建时间止<input aria-label="创建时间止" type="datetime-local" value={createdBefore} onChange={e => setCreatedBefore(e.target.value)} /></label>
+                    <label>{t("Project directory")}<input aria-label={t("Filter by project directory")} value={project} onChange={e => setProject(e.target.value)} placeholder={t("Directory contains…")} /></label>
+                    <label>{t("Created after")}<input aria-label={t("Created after")} type="datetime-local" value={createdAfter} onChange={e => setCreatedAfter(e.target.value)} /></label>
+                    <label>{t("Created before")}<input aria-label={t("Created before")} type="datetime-local" value={createdBefore} onChange={e => setCreatedBefore(e.target.value)} /></label>
                   </div>
                 </details>
-                {searching && <p className="muted small history-search-status" role="status">{searchBusy ? "正在检索完整历史（含归档）…" : "完整历史检索（含归档）"} · 已检查 {searchScanned} 条记录</p>}
-                {searchError && <p className="notice" role="alert">{searchError}</p>}
+                {searching && <p className="muted small history-search-status" role="status">{searchBusy ? t("Searching full history, including archives…") : t("Full history search, including archives")}{t(" · Records scanned: {count}", { count: searchScanned })}</p>}
+                {searchError && <p className="notice" role="alert">{formatError(searchError)}</p>}
                 <div className="toolbar">
                   <div className="search">
                     <Icon name="search" />
                     <input
-                      aria-label="搜索任务"
-                      placeholder="搜索名称、命令、目录或任务 ID…"
+                      aria-label={t("Search tasks")}
+                      placeholder={t("Search by name, command, directory or task ID…")}
                       value={filter}
                       onChange={(e) => setFilter(e.target.value)}
                     />
                   </div>
                   <select
-                    aria-label="筛选任务状态"
+                    aria-label={t("Filter by task status")}
                     value={status}
                     onChange={(e) => setStatus(e.target.value)}
                   >
-                    <option value="all">所有状态</option>
-                    <option value="active">运行中的任务</option>
-                    <option value="completed">已完成</option>
-                    <option value="failed">失败</option>
-                    <option value="cancelled">已停止</option>
-                    <option value="timeout">超时</option>
-                    <option value="orphaned">结果未知</option>
+                    <option value="all">{t("All statuses")}</option>
+                    <option value="active">{t("Active tasks")}</option>
+                    <option value="completed">{t("Completed")}</option>
+                    <option value="failed">{t("Failed")}</option>
+                    <option value="cancelled">{t("Stopped")}</option>
+                    <option value="timeout">{t("Timed out")}</option>
+                    <option value="orphaned">{t("Outcome unknown")}</option>
                   </select>
                 </div>
                 {page === "alerts" && (
                   <div className="recent-alerts">
-                    <h3>最近告警</h3>
+                    <h3>{t("Recent alerts")}</h3>
                     {!overview?.recent_alerts?.length && (
-                      <p className="muted small">
-                        当前热记录中暂无告警；归档任务的完整事件可在任务详情中查看。
-                      </p>
+                      <p className="muted small">{t("No recent alerts in active storage. Open an archived task to see its full event history.")}</p>
                     )}
                     {overview?.recent_alerts?.map((e) => (
                       <button key={e.event_id} onClick={() => choose(e.job_id)}>
@@ -418,8 +414,8 @@ export default function App() {
                         <span>
                           <strong>
                             {e.payload?.rule
-                              ? ruleSummary(e.payload.rule)
-                              : "规则命中"}
+                              ? ruleSummary(e.payload.rule, t)
+                              : t("Rule triggered")}
                           </strong>
                           <small>
                             {e.job_id.slice(0, 8)} · {date(e.at)}
@@ -432,9 +428,9 @@ export default function App() {
                 )}
                 <div className="task-table">
                   <div className="table-heading">
-                    <span>任务 / 工作目录</span>
-                    <span>状态</span>
-                    <span>运行时长</span>
+                    <span>{t("Task / Working directory")}</span>
+                    <span>{t("Status")}</span>
+                    <span>{t("Elapsed time")}</span>
                   </div>
                   {displayed.map((j) => (
                     <React.Fragment key={j.job_id}>
@@ -446,7 +442,7 @@ export default function App() {
                         aria-controls={
                           selected === j.job_id ? "task-detail" : undefined
                         }
-                        aria-label={`${taskTitle(j)} · ${names[j.status] || j.status}`}
+                        aria-label={`${taskTitle(j, t)} · ${t(names[j.status]) || j.status}`}
                         onClick={() =>
                           compact && selected === j.job_id
                             ? closeDetail()
@@ -458,14 +454,14 @@ export default function App() {
                             <Icon name="terminal" />
                           </span>
                           <span>
-                            <strong title={taskTitle(j)}>{taskTitle(j)}</strong>
-                            {j.command_kind === "remote" && <small title={command(j)}>{command(j)}</small>}
+                            <strong title={taskTitle(j, t)}>{taskTitle(j, t)}</strong>
+                            {j.command_kind === "remote" && <small title={command(j, t)}>{command(j, t)}</small>}
                             <small title={j.cwd}>{j.cwd}</small>
                             <code>{j.job_id.slice(0, 8)}</code>
                           </span>
                         </span>
                         <Badge status={j.status} />
-                        <span className="duration">{elapsed(j)}</span>
+                        <span className="duration">{elapsed(j, t)}</span>
                         <span className="task-chevron">
                           <Icon name="arrow" size={15} />
                         </span>
@@ -478,25 +474,23 @@ export default function App() {
                   <div className="empty">
                     <Icon name="terminal" size={32} />
                     <h3>
-                      {searching || jobs.length ? "没有匹配的任务" : "这里会显示后台任务"}
+                      {searching || jobs.length ? t("No matching tasks") : t("Background tasks will appear here")}
                     </h3>
                     <p>
                       {jobs.length
-                        ? "试试其他搜索词或状态。"
-                        : "通过插件或终端提交任务后，即可在这里检查和管理。"}
+                        ? t("Try another search term or status.")
+                        : t("Submit a task through the plugin or terminal to inspect and manage it here.")}
                     </p>
                   </div>
                 )}
-                {searching && searchResult?.more && <div className="table-footer"><button className="button" disabled={searchBusy} onClick={loadSearchMore}>继续检索更早的任务</button></div>}
+                {searching && searchResult?.more && <div className="table-footer"><button className="button" disabled={searchBusy} onClick={loadSearchMore}>{t("Continue searching older tasks")}</button></div>}
                 {!searching && jobs.length > 0 && more && (
                   <div className="table-footer">
                     <button
                       className="button"
                       disabled={busy || !overview?.next_cursor}
                       onClick={loadMore}
-                    >
-                      加载更早的任务
-                    </button>
+                    >{t("Load older tasks")}</button>
                   </div>
                 )}
               </section>
@@ -506,7 +500,7 @@ export default function App() {
         )}
         <div className="bottom-note">
           <Icon name="shield" size={14} />
-          <span>仅本机访问 · 状态与规则持久保存 · 查看器关闭不影响任务</span>
+          <span>{t("Local access only · Status and rules are saved · Tasks continue when this panel closes")}</span>
         </div>
       </main>
     </div>

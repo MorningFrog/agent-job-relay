@@ -1,32 +1,36 @@
 import React from "react";
+import { useLocale } from "../LocaleProvider.jsx";
 import { Icon } from "./Icons.jsx";
 export function ActionsProgress({ spec, workflow, stale }) {
+  const { t } = useLocale();
   const states = {
-    queued: "排队中",
-    pending: "等待中",
-    waiting: "等待中",
-    requested: "已请求",
-    in_progress: "运行中",
-    completed: "已完成",
-    success: "成功",
-    failure: "失败",
-    cancelled: "已取消",
-    timed_out: "超时",
-    skipped: "已跳过",
-    neutral: "中立",
-    action_required: "需要操作",
-    stale: "已过期",
-    startup_failure: "启动失败",
+    queued: t("In queue"),
+    pending: t("Waiting"),
+    waiting: t("Waiting"),
+    requested: t("Requested"),
+    in_progress: t("Running"),
+    completed: t("Completed"),
+    success: t("Succeeded"),
+    failure: t("Failed"),
+    cancelled: t("Cancelled"),
+    timed_out: t("Timed out"),
+    skipped: t("Skipped"),
+    neutral: t("Neutral"),
+    action_required: t("Action required"),
+    stale: t("Expired"),
+    startup_failure: t("Startup failed"),
   };
   const url = `https://${spec.hostname || "github.com"}/${spec.repository.split("/").map(encodeURIComponent).join("/")}/actions/runs/${spec.run_id}/attempts/${spec.attempt}`;
   return (
     <div className="job-summary actions-progress">
-      <strong>GitHub Actions 进度</strong>
+      <strong>{t("GitHub Actions progress")}</strong>
       <p className="execution-detail">
-        {spec.repository} · run {spec.run_id} · attempt {spec.attempt}
+        {t("{repository} · Run {runId} · Attempt {attempt}", {
+          repository: spec.repository, runId: spec.run_id, attempt: spec.attempt,
+        })}
       </p>
       <p className="execution-detail">
-        {states[workflow?.status] || workflow?.status || "等待首次查询"}
+        {states[workflow?.status] || workflow?.status || t("Awaiting first query")}
         {workflow?.conclusion &&
           ` · ${states[workflow.conclusion] || workflow.conclusion}`}
       </p>
@@ -35,11 +39,10 @@ export function ActionsProgress({ spec, workflow, stale }) {
         href={url}
         target="_blank"
         rel="noopener noreferrer"
-      >
-        在 GitHub 查看此次运行 <Icon name="arrow" size={14} />
+      >{t("View this run on GitHub") + " "}<Icon name="arrow" size={14} />
       </a>
       {stale && (
-        <p className="execution-detail">连接中断，以下为最近一次查询结果。</p>
+        <p className="execution-detail">{t("Connection lost. Showing the last available results.")}</p>
       )}
       {workflow?.jobs?.items?.length > 0 && (
         <ul className="actions-jobs">
@@ -50,26 +53,19 @@ export function ActionsProgress({ spec, workflow, stale }) {
                 {states[j.status] || j.status}
                 {j.conclusion && ` · ${states[j.conclusion] || j.conclusion}`}
               </span>
-              <p>
-                已结束 {j.completed_steps} / {j.total_steps} 个步骤
-                {j.current_step && ` · 当前：${j.current_step}`}
+              <p>{t("Completed steps: {completedSteps} of {totalSteps}", { completedSteps: j.completed_steps, totalSteps: j.total_steps })}{j.current_step && t(" · Current step: {currentStep}", { currentStep: j.current_step })}
               </p>
             </li>
           ))}
         </ul>
       )}
       {workflow?.jobs?.truncated && (
-        <p className="execution-detail">
-          显示前 {workflow.jobs.items.length} 个作业，共{" "}
-          {workflow.jobs.total_count} 个；完整列表请在 GitHub 查看。
-        </p>
+        <p className="execution-detail">{t("Showing {length} of {totalCount} jobs. View the full list on GitHub.", { length: workflow.jobs.items.length, totalCount: workflow.jobs.total_count })}</p>
       )}
       {workflow?.jobs_error && (
-        <p className="execution-detail">
-          暂时无法查询步骤详情，请在 GitHub 查看。
-        </p>
+        <p className="execution-detail">{t("Step details are temporarily unavailable here. View them on GitHub.")}</p>
       )}
-      <p className="execution-detail">步骤数量随运行变化，不代表耗时百分比。</p>
+      <p className="execution-detail">{t("The step count may change during the run and does not measure elapsed time.")}</p>
     </div>
   );
 }

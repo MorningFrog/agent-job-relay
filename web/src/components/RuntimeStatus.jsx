@@ -1,61 +1,61 @@
 import React from "react";
+import { useLocale } from "../LocaleProvider.jsx";
 import { Badge } from "./Icons.jsx";
-import { date } from "../view.js";
-const space = bytes => bytes == null ? "待核实" : `${(bytes / 1024 / 1024).toFixed(1)} MiB`;
+const space = (bytes, t) => bytes == null ? t("Unverified") : `${(bytes / 1024 / 1024).toFixed(1)} MiB`;
 export function StorageNotice({ capacity }) {
+  const { t, date } = useLocale();
   if (!capacity) return null;
   const pressure = capacity.disk_pressure;
   return <>
     {pressure && pressure.status !== "ok" && <div className="notice storage-notice" role="status">
-      <strong>{pressure.status === "critical" ? "磁盘空间不足：新任务准入受限" : pressure.status === "warning" ? "磁盘空间偏低" : "磁盘容量采样不可用"}</strong>
-      <p>可用 {space(pressure.available_bytes)} · 提醒阈值 {space(pressure.warn_below_bytes)} · 新任务拒绝阈值 {space(pressure.stop_new_jobs_below_bytes)}</p>
-      <p className="small">采样于 {date(pressure.sampled_at)}。每次新任务准入重新核对容量；已有任务、停止操作及原键重试继续保留。</p>
+      <strong>{pressure.status === "critical" ? t("Low disk space: new task admission restricted") : pressure.status === "warning" ? t("Low disk space") : t("Disk space sample unavailable")}</strong>
+      <p>{t("Available {availableBytes} · Warning threshold {warnBelowBytes} · Admission cutoff {stopNewJobsBelowBytes}", { availableBytes: space(pressure.available_bytes, t), warnBelowBytes: space(pressure.warn_below_bytes, t), stopNewJobsBelowBytes: space(pressure.stop_new_jobs_below_bytes, t) })}</p>
+      <p className="small">{t("Sampled at {sampledAt}. Disk space is checked again on admission. Existing tasks, stop requests and retries with the original key remain available.", { sampledAt: date(pressure.sampled_at) })}</p>
       {pressure.error && <p className="small">{pressure.error}</p>}
     </div>}
-    {capacity.backup_health === "overdue" && <p className="notice">备份已超过配置间隔；最近记录 {date(capacity.last_backup_at)}。请检查数据维护状态。</p>}
-    {capacity.last_error && <p className="notice" role="status">数据维护需要处理：{capacity.last_error}</p>}
+    {capacity.backup_health === "overdue" && <p className="notice">{t("Backup is overdue. Last recorded backup: {lastBackupAt}. Check data maintenance status.", { lastBackupAt: date(capacity.last_backup_at) })}</p>}
+    {capacity.last_error && <p className="notice" role="status">{t("Data maintenance needs attention: {lastError}", { lastError: capacity.last_error })}</p>}
     {capacity.warning && <p className="notice">{capacity.warning}</p>}
   </>;
 }
 export function RuntimeStatus({ connection, overview }) {
+  const { t, date } = useLocale();
   const capacity = overview?.health?.capacity, pressure = capacity?.disk_pressure;
   return (
     <section className="panel runtime">
       <div className="section-heading">
-        <h2>本地运行时</h2>
+        <h2>{t("Local runtime")}</h2>
         <Badge status={connection === "connected" ? "running" : "orphaned"} />
       </div>
       <dl>
-        <dt>版本</dt>
+        <dt>{t("Version")}</dt>
         <dd>{overview?.health?.version || "—"}</dd>
-        <dt>状态配置</dt>
+        <dt>{t("State profile")}</dt>
         <dd className="mono">{overview?.profile || "—"}</dd>
-        <dt>存储健康</dt>
+        <dt>{t("Storage health")}</dt>
         <dd>{overview?.health?.store || "—"}</dd>
-        <dt>磁盘可用空间</dt>
-        <dd>{space(pressure?.available_bytes)}</dd>
-        <dt>容量采样</dt><dd>{date(pressure?.sampled_at)}</dd>
-        <dt>最近记录备份</dt><dd>{date(capacity?.last_backup_at)}</dd>
-        <dt>备份状态</dt><dd>{{ recorded: "已记录备份", overdue: "超过配置间隔", not_recorded: "尚无备份记录" }[capacity?.backup_health] || "待核实"}</dd>
-        <dt>暂缓归档任务</dt><dd>{capacity?.last_scan?.deferred ?? "—"}</dd>
-        <dt>运行中任务</dt>
+        <dt>{t("Available disk space")}</dt>
+        <dd>{space(pressure?.available_bytes, t)}</dd>
+        <dt>{t("Disk space sample")}</dt><dd>{date(pressure?.sampled_at)}</dd>
+        <dt>{t("Last recorded backup")}</dt><dd>{date(capacity?.last_backup_at)}</dd>
+        <dt>{t("Backup status")}</dt><dd>{{ recorded: t("Backup recorded"), overdue: t("Overdue"), not_recorded: t("No backup recorded") }[capacity?.backup_health] || t("Unverified")}</dd>
+        <dt>{t("Tasks deferred from archival")}</dt><dd>{capacity?.last_scan?.deferred ?? "—"}</dd>
+        <dt>{t("Tasks running")}</dt>
         <dd>{(overview?.active_jobs || []).filter(job => ["launching", "running"].includes(job.status)).length} / {overview?.health?.bounded_queue?.execution_limit || 8}</dd>
-        <dt>等待启动的任务</dt>
+        <dt>{t("Tasks awaiting launch")}</dt>
         <dd>{(overview?.active_jobs || []).filter(job => job.status === "queued").length}</dd>
-        <dt>等待重试的通知</dt>
+        <dt>{t("Notifications awaiting retry")}</dt>
         <dd>{overview?.health?.retrying_deliveries || 0}</dd>
-        <dt>停止重试的通知</dt>
+        <dt>{t("Notifications with retries stopped")}</dt>
         <dd>{overview?.health?.dead_letters || 0}</dd>
-        <dt>需要处理的 Goal 等待</dt>
+        <dt>{t("Goal waits needing attention")}</dt>
         <dd>{overview?.health?.goal_waits?.attention || 0}</dd>
-        <dt>需要恢复绑定</dt>
+        <dt>{t("Bindings needing recovery")}</dt>
         <dd>{overview?.health?.rebind_required || 0}</dd>
-        <dt>健康采样</dt>
+        <dt>{t("Health sample")}</dt>
         <dd>{date(overview?.health?.sampled_at || overview?.sampled_at)}</dd>
       </dl>
-      <p className="muted">
-        宿主接收通知与 Agent 实际继续执行分别记录。任务输出均作为数据展示。
-      </p>
+      <p className="muted">{t("Host acceptance and actual Agent continuation are recorded separately. Task output is displayed as data.")}</p>
     </section>
   );
 }

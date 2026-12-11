@@ -1,4 +1,5 @@
 import React from "react";
+import { useLocale } from "../LocaleProvider.jsx";
 import { names } from "../view.js";
 export function Icon({ name, size = 19 }) {
   const paths = {
@@ -74,10 +75,11 @@ export function Icon({ name, size = 19 }) {
   );
 }
 export function Badge({ status }) {
+  const { t } = useLocale();
   return (
     <span className={`badge ${status}`}>
       <i />
-      {names[status] || status}
+      {t(names[status]) || status}
     </span>
   );
 }

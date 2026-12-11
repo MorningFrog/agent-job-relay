@@ -1,3 +1,5 @@
+import { english } from "./i18n.js";
+
 export const terminal = new Set([
   "completed",
   "failed",
@@ -6,27 +8,26 @@ export const terminal = new Set([
   "orphaned",
 ]);
 export const names = {
-  queued: "等待启动",
-  launching: "启动中",
-  running: "运行中",
-  completed: "已完成",
-  failed: "失败",
-  cancelled: "已停止",
-  timeout: "超时",
-  orphaned: "结果未知",
+  queued: "Queued",
+  launching: "Launching",
+  running: "Running",
+  completed: "Completed",
+  failed: "Failed",
+  cancelled: "Stopped",
+  timeout: "Timed out",
+  orphaned: "Outcome unknown",
 };
 export const phaseNames = {
-  running: "运行中",
-  graceful: "等待温和退出",
-  forced: "已强制结束",
-  finished: "已结束",
+  running: "Running",
+  graceful: "Waiting for graceful exit",
+  forced: "Force stopped",
+  finished: "Ended",
 };
-export const date = (n) => (n ? new Date(n).toLocaleString() : "—");
-export const age = (n) =>
+export const age = (n, t = english) =>
   n == null
-    ? "尚无输出"
-    : `${Math.max(0, Math.floor((Date.now() - n) / 1000))} 秒前`;
-export const elapsed = (job) => {
+    ? t("No output yet")
+    : t("{count} s ago", { count: Math.max(0, Math.floor((Date.now() - n) / 1000)) });
+export const elapsed = (job, t = english) => {
   const seconds = Math.max(
     0,
     Math.floor(
@@ -36,24 +37,24 @@ export const elapsed = (job) => {
     ),
   );
   return seconds < 60
-    ? `${seconds} 秒`
-    : `${Math.floor(seconds / 60)} 分 ${seconds % 60} 秒`;
+    ? t("{seconds} s", { seconds })
+    : t("{value} min {value2} s", { value: Math.floor(seconds / 60), value2: seconds % 60 });
 };
 const commandText = (spec) => spec?.kind === "shell" ? spec.script :
   [spec?.program, ...(spec?.args || [])].filter(Boolean).join(" ");
 export const isWorkflow = (kind) => kind === "github_actions" || kind === "retired_observation";
-export const command = (job) => {
+export const command = (job, t = english) => {
   const spec = job?.command;
   if (spec?.kind === "remote") {
     return spec.remote?.intent?.kind === "launch"
       ? commandText(spec.remote.intent.spec.command)
-      : "未提供远端命令（附加观察）";
+      : t("Remote command unavailable for attached observation");
   }
   if (spec?.kind === "github_actions") {
     return `GitHub Actions ${spec.workflow.repository} · ${spec.workflow.run_id} / ${spec.workflow.attempt}`;
   }
   if (spec?.kind === "retired_observation") {
-    return ["已停用的工作流观察", spec.pipeline?.repository, spec.pipeline?.pipeline_number].filter(Boolean).join(" · ");
+    return [t("Retired workflow observation"), spec.pipeline?.repository, spec.pipeline?.pipeline_number].filter(Boolean).join(" · ");
   }
   return spec ? commandText(spec) : job?.command_preview || "";
 };
@@ -63,10 +64,10 @@ const shorten = (text, limit) => {
   const chars = Array.from(text);
   return chars.length > limit ? `${chars.slice(0, limit - 1).join("")}…` : text;
 };
-export const taskTitle = (job) => {
+export const taskTitle = (job, t = english) => {
   if (job?.title?.trim()) return job.title.trim();
   // Legacy jobs have no purpose label. This is only a command hint for display.
-  const preview = command(job)?.trim() || "";
+  const preview = command(job, t)?.trim() || "";
   const first = preview.split(/\r?\n/, 1)[0];
   const [program = "", ...args] = first.split(/\s+/);
   const name = basename(program);
@@ -76,60 +77,73 @@ export const taskTitle = (job) => {
     (args.some((a) => /^-(?:[a-z]*c|e|Command|EncodedCommand)$/i.test(a)) ||
       args[0] === "-" || first.includes("<<"))
   ) {
-    hint = `${name} 脚本`;
+    hint = t("{nameValue} script", { nameValue: name });
   } else if (
     /^(?:set|export|cd|printf|echo|for|while|if|trap)\b/.test(first) ||
     first.startsWith("#!")
   ) {
-    hint = "Shell 脚本";
+    hint = t("Shell script");
   } else {
     hint = hint.split(/\s*(?:&&|\|\||[;|]|<<)\s*/, 1)[0];
   }
   const project = basename(job?.cwd);
-  return `${shorten(hint || "后台任务", 48)}${project ? ` · ${shorten(project, 24)}` : ""}`;
+  return `${shorten(hint || t("Background task"), 48)}${project ? ` · ${shorten(project, 24)}` : ""}`;
 };
 
-export const ruleSummary = (r) =>
-  r.condition.kind === "remote_alert" ? `远端告警 ${r.condition.rule_id || "全部规则"} · 间隔 ${r.condition.cooldown_seconds} 秒` : r.condition.kind === "progress"
-    ? `${r.condition.source} · ${r.condition.trigger.kind === "stage" ? `阶段变化 ${r.condition.trigger.stage || ""}` : r.condition.trigger.kind === "step" ? `每 ${r.condition.trigger.every} 步` : `${r.condition.trigger.name} ${r.condition.trigger.comparison} ${r.condition.trigger.value}`} · 间隔 ${r.condition.cooldown_seconds} 秒`
-    : r.condition.kind === "contains"
-      ? `输出包含 “${r.condition.text}”`
-      : r.condition.kind === "no_output"
-        ? `连续 ${r.condition.seconds} 秒无输出`
-        : `总运行超过 ${r.condition.seconds} 秒`;
+export function ruleSummary(rule, t = english) {
+  const condition = rule.condition;
+  const cooldown = condition.cooldown_seconds;
+  if (condition.kind === "remote_alert") {
+    return t("Remote alerts for {rule} · {cooldown} s cooldown", {
+      rule: condition.rule_id || t("All rules"), cooldown,
+    });
+  }
+  if (condition.kind === "progress") {
+    const trigger = condition.trigger;
+    const label = trigger.kind === "stage"
+      ? (trigger.stage ? t("Stage change {stage}", { stage: trigger.stage }) : t("Stage change"))
+      : trigger.kind === "step"
+        ? t("Every {every} steps", { every: trigger.every })
+        : `${trigger.name} ${trigger.comparison} ${trigger.value}`;
+    return t("{source} · {trigger} · {cooldown} s cooldown", { source: condition.source, trigger: label, cooldown });
+  }
+  if (condition.kind === "contains") return t("Output contains “{text}”", { text: condition.text });
+  if (condition.kind === "no_output") return t("No output for {seconds} s", { seconds: condition.seconds });
+  return t("Total runtime exceeds {seconds} s", { seconds: condition.seconds });
+}
 
 export const sessionNames = {
-  running: "运行中",
-  manual_paused: "手动暂停",
-  usage_limited: "额度耗尽",
-  completed: "已完成",
-  awaiting_approval: "等待审批",
-  awaiting_input: "等待输入",
-  goal_budget_limited: "Goal 预算耗尽",
-  blocked: "任务阻塞",
-  failed: "执行失败",
-  idle: "空闲",
-  unknown: "状态未知",
+  running: "Running",
+  manual_paused: "Manually paused",
+  usage_limited: "Usage limit reached",
+  completed: "Completed",
+  awaiting_approval: "Awaiting approval",
+  awaiting_input: "Awaiting input",
+  goal_budget_limited: "Goal budget exhausted",
+  blocked: "Blocked",
+  failed: "Execution failed",
+  idle: "Idle",
+  unknown: "Status unknown",
 };
 export const resumeNames = {
-  waiting: "等待额度恢复",
-  submitting: "正在提交",
-  verifying: "正在验证",
-  succeeded: "已恢复",
-  failed: "恢复失败",
-  cancelled: "已取消",
-  superseded: "已有更新的中断",
-  attention: "需要人工检查",
+  waiting: "Waiting for quota reset",
+  submitting: "Submitting",
+  verifying: "Verifying",
+  succeeded: "Resumed",
+  failed: "Resume failed",
+  cancelled: "Cancelled",
+  superseded: "Superseded by a newer interruption",
+  attention: "Needs manual review",
 };
 export const quotaQueryNames = {
-  ok: "查询正常",
-  error: "查询失败",
-  account_changed: "账户已变化",
-  pending: "尚未查询",
+  ok: "Query successful",
+  error: "Query failed",
+  account_changed: "Account changed",
+  pending: "Not yet queried",
 };
-export const windowLabel = (w) => {
+export const windowLabel = (w, t = english) => {
   const mins = w.window_duration_mins;
-  const span = mins == null ? "" : mins < 60 ? `${mins} 分钟` : mins < 1440 ? `${Math.round(mins / 60)} 小时` : `${Math.round(mins / 1440)} 天`;
+  const span = mins == null ? "" : mins < 60 ? t("{mins} min", { mins }) : mins < 1440 ? t("{value} hr", { value: Math.round(mins / 60) }) : t("{value} d", { value: Math.round(mins / 1440) });
   const scope = w.limit_id && w.limit_id !== "default" ? w.limit_id : "";
   return [scope, w.label, span].filter(Boolean).join(" · ");
 };

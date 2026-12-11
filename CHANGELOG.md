@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- Add English and Simplified Chinese to the bundled Web UI, with a language selector, browser-language detection and English fallback.
+
 ## [0.1.31] - 2026-12-03
 
 ### Changed
