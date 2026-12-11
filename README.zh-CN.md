@@ -2,9 +2,9 @@
 <img src="./assets/icons/agent-job-relay.svg" alt="icon" width="200"/>
 <h1>AgentJobRelay</h1>
 
-Tasks run in the background. Agents pick up when needed.
+Stop wasting AI tokens waiting for long-running jobs.
 
-任务在后台运行，Agent 在需要时接棒。
+别再把 AI Token 浪费在等待耗时任务上。
 
 [English](README.md) | 简体中文
 </div>

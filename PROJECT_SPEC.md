@@ -385,9 +385,9 @@ P0 必须覆盖：
   ```markdown
   # AgentJobRelay
 
-  Run long-running jobs in the background and automatically resume AI agents when needed.
+  Stop wasting AI tokens waiting for long-running jobs.
 
-  在后台执行耗时任务，并在需要时自动唤醒 AI Agent 继续工作。
+  别再把 AI Token 浪费在等待耗时任务上。
 
   **Language / 语言：** [English](README.md) | [简体中文](README.zh-CN.md)
   ```
