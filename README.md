@@ -16,7 +16,7 @@ Run long commands independently of the Agent connection, keep their results, and
 | Capability | Use it for |
 |---|---|
 | Durable background jobs | Builds, tests, training and data processing that continue after a chat or viewer closes |
-| Goal waiting (experimental) | One scoped pause approval, original-goal restoration and deletion safeguards. Runtime 0.1.17+ provides requested intermediate restoration/report/native re-pause cycles; [usage and host limits](docs/goal-waiting.md) |
+| Goal waiting | One scoped pause approval, original-goal restoration and deletion safeguards. Runtime 0.1.17+ provides requested intermediate restoration/report/native re-pause cycles; [usage and host limits](docs/goal-waiting.md) |
 | Bounded queue | Default FIFO waiting beyond eight execution slots, with a per-job deadline and explicit opt-out; [usage](docs/usage.md#wait-for-an-execution-slot-0120) |
 | Batch submission | Submit 1–16 independent commands through CLI/MCP, with per-item results and safe retries; [usage](docs/usage.md#submit-independent-commands-together-0112) |
 | Remote tasks | Launch/attach on a pinned remote runtime or observe a fixed GitHub Actions attempt; runtime 0.1.20+ adds direct remote-rule feedback to the originating chat; [setup and boundaries](docs/remote-execution.md) |

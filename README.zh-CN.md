@@ -16,7 +16,7 @@ Stop wasting AI tokens waiting for long-running jobs.
 | 能力 | 用途 |
 |---|---|
 | 持久后台任务 | 运行构建、测试、训练和数据处理，关闭聊天或查看器后仍可继续 |
-| Goal 等待（实验性） | 一次限定范围的暂停批准，保留原 goal 恢复和删除保护。运行时 0.1.17+ 支持按需临时恢复、汇报并原生再次暂停的中间反馈；见[用法及宿主限制](docs/goal-waiting.md) |
+| Goal 等待 | 一次限定范围的暂停批准，保留原 goal 恢复和删除保护。运行时 0.1.17+ 支持按需临时恢复、汇报并原生再次暂停的中间反馈；见[用法及宿主限制](docs/goal-waiting.md) |
 | 有界排队 | 满额后默认 FIFO 排队，保留八个执行槽和逐任务排队期限，可显式禁用排队；见[使用指南](docs/usage.md#wait-for-an-execution-slot-0120) |
 | 批量提交 | 通过 CLI/MCP 一次提交 1–16 个独立命令，逐项返回结果并支持安全重试，见[使用指南](docs/usage.md#submit-independent-commands-together-0112) |
 | 远程任务 | 在固定身份的远端运行时启动或附加命令，或观察固定的 GitHub Actions attempt；运行时 0.1.20+ 新增远端规则直接反馈到原聊天，见[配置与边界](docs/remote-execution.md) |

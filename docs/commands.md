@@ -77,10 +77,10 @@ Rules use one condition: `--no-output <duration>`, `--elapsed <duration>`, `--co
 | Command after the prefix | Purpose |
 |---|---|
 | `connect [--cwd <absolute-project>]` | Obtain a fresh current-chat/workspace binding from its actual terminal |
-| `connect [--request-label <label>] [--job-count <1..16>] [--request-id <id>]` (experimental) | Prepare a scoped request or reconnect after approval; pending input creates no wait/job |
-| `connect --wait-goal` (experimental) | Assert actual user pause permission; scoped options record it for this request, otherwise use single-handoff compatibility |
+| `connect [--request-label <label>] [--job-count <1..16>] [--request-id <id>]` | Prepare a scoped request or reconnect after approval; pending input creates no wait/job |
+| `connect --wait-goal` | Assert actual user pause permission; scoped options record it for this request, otherwise use single-handoff compatibility |
 | `instructions [topic]` | Read the embedded index or one of `delegate`, `goal`, `feedback`, `remote` and `recovery` without starting a daemon or job |
-| `goal-wait <id> [--confirm-paused\|--cancel] [--expected-revision <n>] [--full]` (experimental) | Read the handoff action, confirm this chat's successful native pause or close future control. Use `--full` for [handoff audits and diagnostics](goal-waiting.md) |
+| `goal-wait <id> [--confirm-paused\|--cancel] [--expected-revision <n>] [--full]` | Read the handoff action, confirm this chat's successful native pause or close future control. Use `--full` for [handoff audits and diagnostics](goal-waiting.md) |
 | `connect --recover [--apply]` | Preview/apply same-chat recovery; `--after`, `--limit`, `--full` |
 | `session connect [--brief]` | Compatible current-terminal binding entry |
 | `session recover [--apply]` | Compatible same-chat recovery entry |
@@ -152,7 +152,7 @@ Policy flags are `--hot-jobs`, `--archive-after-days`, `--hot-log-mib`, `--backu
 | Purpose | Tools |
 |---|---|
 | Execution and results | `job_start`, `job_status`, `job_list`, `job_logs`, `job_events`, `job_wait`, `job_stop` |
-| Batch and experimental goal control | `job_start_batch`, `job_goal_consent`, `job_goal_wait`; scoped consent and native handoff use the actual terminal binding |
+| Batch and goal control | `job_start_batch`, `job_goal_consent`, `job_goal_wait`; scoped consent and native handoff use the actual terminal binding |
 | Inspection and rules | `job_inspect`, `job_monitor` |
 | History and log search (0.1.20+) | `job_search`, `job_search_logs`; bounded read-only cursors cover hot/archived records and retained byte ranges |
 | Health | `job_doctor` |
