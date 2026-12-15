@@ -119,7 +119,7 @@ impl Store {
                 let mut value = brief(&tx, &id)?;
                 let same_goal = match observed.as_ref() {
                     Some((controller, goal)) => record.expected.same_identity(goal)
-                        && serde_json::to_value(controller)? == serde_json::to_value(&record.controller)?,
+                        && controller.same_installation(&record.controller),
                     None => false,
                 };
                 let same_binding = serde_json::to_string(&json!({"registration":session.registration,"endpoint_identity":session.endpoint_identity}))? == record.session_snapshot

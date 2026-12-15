@@ -8,7 +8,7 @@
 
 ### Fixed
 
-- Keep an existing Desktop Goal wait resumable after a Codex executable update by verifying a private copy of the originally selected executable. The original profile, host and Goal must still match.
+- Desktop Goal waits now use the updated Codex executable at the original canonical path for feedback and final restoration. An in-place update preserves the original request and pause approval.
 
 ## [0.1.31] - 2026-12-03
 

@@ -123,7 +123,31 @@ impl Controller {
         tokio::task::spawn_blocking(move || controller.validate()).await?
     }
 
-    pub fn validate(&self) -> Result<()> {
+    /// The Desktop installation may update between operations. Keep the
+    /// captured digest immutable and pin the current bytes for one operation.
+    pub(crate) async fn current_installation(&self) -> Result<Self> {
+        let mut current = self.clone();
+        tokio::task::spawn_blocking(move || {
+            current.validate_paths()?;
+            let digest = executable_hash(&current.executable)?;
+            if digest != current.executable_sha256 {
+                #[cfg(unix)]
+                crate::platform::check_controller_update(&current.executable)?;
+                current.executable_sha256 = digest;
+            }
+            Ok(current)
+        })
+        .await?
+    }
+
+    pub(crate) fn same_installation(&self, other: &Self) -> bool {
+        self.executable == other.executable
+            && self.home == other.home
+            && self.thread_id == other.thread_id
+            && self.host_pause == other.host_pause
+    }
+
+    fn validate_paths(&self) -> Result<()> {
         crate::core::validate_id(&self.thread_id)?;
         ensure!(
             self.executable.is_absolute() && self.home.is_absolute(),
@@ -137,7 +161,19 @@ impl Controller {
         );
         ensure!(
             self.executable_sha256.len() == 64
-                && executable_hash(&self.executable)? == self.executable_sha256,
+                && self
+                    .executable_sha256
+                    .bytes()
+                    .all(|b| b.is_ascii_hexdigit()),
+            "invalid Codex executable digest"
+        );
+        Ok(())
+    }
+
+    pub fn validate(&self) -> Result<()> {
+        self.validate_paths()?;
+        ensure!(
+            executable_hash(&self.executable)? == self.executable_sha256,
             "Codex executable changed; automatic goal control refused"
         );
         Ok(())

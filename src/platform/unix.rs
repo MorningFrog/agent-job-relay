@@ -8,6 +8,18 @@ use std::{
     path::Path,
     process::Command,
 };
+/// Do not adopt a foreign-owned or world-writable replacement for a Goal wait.
+pub fn check_controller_update(path: &Path) -> Result<()> {
+    let m = path.symlink_metadata()?;
+    ensure!(
+        m.is_file()
+            && (m.uid() == 0 || m.uid() == unsafe { libc::geteuid() })
+            && m.mode() & 0o002 == 0,
+        "unsafe replacement Codex executable"
+    );
+    Ok(())
+}
+
 /// File-instance stamp for bounded executable-digest caching.
 pub fn file_identity(file: &std::fs::File) -> Result<super::FileIdentity> {
     let m = file.metadata()?;

@@ -232,7 +232,7 @@ impl Store {
             let id=if let Some(id)=old {
                 let c=read(&tx,&id)?;owner(&tx,&c,&session_key)?;
                 ensure!(c.cwd==cwd && options.label.as_ref().is_none_or(|v|v==&c.label) && options.job_limit.is_none_or(|v|v==c.job_limit),"request scope cannot be changed after preparation");
-                if !c.expected.same_identity(&current) || serde_json::to_value(&c.controller)?!=serde_json::to_value(&controller)? {close(&tx,&c,"invalidated","original goal/controller changed")?;}
+                if !c.expected.same_identity(&current) || !c.controller.same_installation(&controller) {close(&tx,&c,"invalidated","original goal/controller changed")?;}
                 id
             }else{
                 let count:i64=tx.query_row("SELECT count(*) FROM goal_consents",[],|r|r.get(0))?;ensure!(count<10000,"pause consent history quota reached");
@@ -265,7 +265,7 @@ impl Store {
         if matches!(c.status.as_str(), "pending" | "asking" | "approved") {
             // Transport/controller failure is not evidence of goal deletion.
             // Fail closed for this call without destroying consent or waits.
-            let actual = c.controller.read().await?;
+            let actual = c.controller.current_installation().await?.read().await?;
             if actual.as_ref().is_none_or(|g| {
                 !c.expected.same_identity(g)
                     || matches!(g.status.as_str(), "complete" | "completed")
@@ -324,6 +324,8 @@ impl Store {
         if matches!(decision, Decision::Allow) {
             ensure!(
                 c.controller
+                    .current_installation()
+                    .await?
                     .read()
                     .await?
                     .is_some_and(|g| c.expected.same_identity(&g) && g.status == "active"),
@@ -383,6 +385,8 @@ impl Store {
         if allow {
             ensure!(
                 c.controller
+                    .current_installation()
+                    .await?
                     .read()
                     .await?
                     .is_some_and(|g| c.expected.same_identity(&g) && g.status == "active"),
@@ -447,7 +451,7 @@ pub(crate) fn verify_admitted(
         c.status == "approved"
             && c.expires > now()
             && c.expected.same_identity(goal)
-            && serde_json::to_value(c.controller)? == serde_json::to_value(controller)?,
+            && c.controller.same_installation(controller),
         "original pause consent is no longer valid"
     );
     Ok(())
@@ -469,7 +473,7 @@ pub(crate) fn check_scope(
     );
     ensure!(
         c.expected.same_identity(goal)
-            && serde_json::to_value(&c.controller)? == serde_json::to_value(controller)?
+            && c.controller.same_installation(controller)
             && cwd.is_none_or(|p| p == c.cwd),
         "pause consent cannot move to another goal, controller or workspace"
     );

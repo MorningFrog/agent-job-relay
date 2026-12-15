@@ -158,7 +158,7 @@ pub(crate) async fn recover(
     if let Some(previous) = previous {
         return Ok(previous);
     }
-    let controller = super::images::resolve(store, &w.controller).await?;
+    let controller = w.controller.current_installation().await?;
     let evidence = controller
         .pause_confirmation(&turn, &wait, revision - 1, sealed_at)
         .await?;

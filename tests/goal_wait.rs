@@ -835,49 +835,51 @@ async fn unavailable_or_inconsistent_host_activity_retains_the_original_wait_and
     assert_eq!(f.state(&wait).await["notification_accepted"], true);
 }
 
-#[tokio::test]
-async fn codex_update_keeps_wait_across_daemon_restart_and_rejects_corrupt_snapshot() {
-    for corrupt in [false, true] {
-        let f = Fixture::new().await;
-        let wait = f.prepare().await;
-        let result = f.submit(&wait, "update").await;
-        std::fs::write(&f.controller.executable, "#!/bin/sh\nexit 1\n").unwrap();
-        if corrupt {
-            let saved = f
-                .store
-                .config
-                .root
-                .join("goal-images")
-                .join(&f.controller.executable_sha256);
-            std::fs::write(saved, "#!/bin/sh\nexit 1\n").unwrap();
-        }
-        f.finish(&result).await;
-        if corrupt {
-            goal_wait::progress(&f.store, &wait).await.unwrap();
-            assert_eq!(f.state(&wait).await["status"], "attention");
-            assert!(f.mutations().is_empty());
-            assert!(f.store.claim().await.unwrap().is_none());
-        } else {
-            let _daemon = f.daemon().await;
-            tokio::time::timeout(Duration::from_secs(8), async {
-                while f.state(&wait).await["notification_accepted"] != true {
-                    tokio::time::sleep(Duration::from_millis(20)).await;
-                }
-            })
-            .await
-            .unwrap();
-            assert_eq!(f.mutations().len(), 1);
-            assert_eq!(f.messages.lock().unwrap().len(), 1);
-        }
-    }
+fn replace_codex(f: &Fixture) {
+    let new = f.dir.path().join("updated");
+    let script = include_str!("fixtures/fake-codex-goal.py").replace(
+        "    method = request[\"method\"]",
+        "    method = request[\"method\"]\n    with (home / 'updated.calls').open('a') as log: print(method, file=log)",
+    );
+    std::fs::write(&new, script).unwrap();
+    std::fs::set_permissions(&new, std::fs::Permissions::from_mode(0o700)).unwrap();
+    std::fs::rename(new, &f.controller.executable).unwrap();
 }
 
 #[tokio::test]
-async fn removed_codex_still_allows_feedback_repause_and_independent_final_delivery() {
+async fn waiting_goal_survives_update_gap_and_uses_new_codex_after_daemon_restart() {
+    let f = Fixture::new().await;
+    let wait = f.prepare().await;
+    let result = f.submit(&wait, "update").await;
+    f.finish(&result).await;
+    let other = f.dir.path().join("elsewhere");
+    std::fs::rename(&f.controller.executable, &other).unwrap();
+    goal_wait::progress(&f.store, &wait).await.unwrap();
+    assert_eq!(f.state(&wait).await["status"], "waiting");
+    std::os::unix::fs::symlink(other, &f.controller.executable).unwrap();
+    goal_wait::progress(&f.store, &wait).await.unwrap();
+    assert_eq!(f.state(&wait).await["status"], "waiting");
+    assert!(f.mutations().is_empty());
+    replace_codex(&f);
+    let _daemon = f.daemon().await;
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while f.state(&wait).await["notification_accepted"] != true {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let calls = std::fs::read_to_string(f.controller.home.join("updated.calls")).unwrap();
+    assert_eq!(calls.matches("thread/goal/set").count(), 1);
+    assert_eq!(f.messages.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn updated_codex_handles_feedback_repause_and_independent_final_delivery() {
     let f = Fixture::new().await;
     let wait = f.prepare().await;
     let result = f.feedback_job(&wait, "update-feedback").await;
-    std::fs::remove_file(&f.controller.executable).unwrap();
+    replace_codex(&f);
     f.alert(&result).await;
     goal_wait::progress(&f.store, &wait).await.unwrap();
     let report = f.store.claim().await.unwrap().unwrap();
@@ -2385,7 +2387,7 @@ impl Fixture {
 
 #[tokio::test]
 async fn scoped_consent_survives_reconnect_and_admits_exactly_three_serial_runs() {
-    let f = Fixture::new().await;
+    let mut f = Fixture::new().await;
     let pending = f.consent(3).await;
     let request = pending["request_id"].as_str().unwrap().to_owned();
     let mut later = f.goal.clone();
@@ -2416,6 +2418,11 @@ async fn scoped_consent_survives_reconnect_and_admits_exactly_three_serial_runs(
     );
     let delivery = tokio::spawn(agent_job_relay::delivery::worker(f.store.clone()));
     for round in 0..3 {
+        if round == 1 {
+            replace_codex(&f);
+            f.controller.executable_sha256 =
+                agent_job_relay::goal_control::executable_hash(&f.controller.executable).unwrap();
+        }
         let wait = f
             .store
             .prepare_goal_wait_scoped(

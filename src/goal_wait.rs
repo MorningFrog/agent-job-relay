@@ -10,7 +10,6 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 mod diagnostics;
 mod feedback;
-mod images;
 pub(crate) mod late_pause;
 pub(crate) mod receipts;
 mod recovery;
@@ -255,8 +254,7 @@ impl Store {
         let session_snapshot = serde_json::to_string(
             &json!({"registration":s.registration,"endpoint_identity":s.endpoint_identity}),
         )?;
-        let original = controller.clone();
-        let result = self.call(move|db|{
+        self.call(move|db|{
             let tx=db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
             let t=now();
             if let Some(consent)=&consent_id {crate::goal_consent::check_scope(&tx,consent,&session_key,&current,&controller,None)?;}
@@ -266,7 +264,7 @@ impl Store {
             if let Some(id)=busy {
                 let old=read(&tx,&id)?;
                 let old_consent:Option<String>=tx.query_row("SELECT consent_id FROM goal_waits WHERE id=?",[&id],|r|r.get(0))?;
-                if old.session_key==session_key && old_consent==consent_id && old.session_snapshot==session_snapshot && old.expected.same_identity(&current) && serde_json::to_value(&old.controller)?==serde_json::to_value(&controller)? {
+                if old.session_key==session_key && old_consent==consent_id && old.session_snapshot==session_snapshot && old.expected.same_identity(&current) && old.controller.same_installation(&controller) {
                     let result=brief(&tx,&id)?;tx.commit()?;return Ok(result);
                 }
                 anyhow::bail!("this logical chat already has goal wait {id}; inspect or cancel that exact wait before creating another");
@@ -280,11 +278,7 @@ impl Store {
             tx.execute("UPDATE goal_waits SET consent_id=? WHERE id=?",params![consent_id,id])?;
             audit(&tx,&id,1,"prepared","current-terminal active goal requires handoff; goal unchanged")?;
             let result=brief(&tx,&id)?;tx.commit()?;Ok(result)
-        }).await?;
-        if let Err(error) = images::retain(self, original).await {
-            tracing::warn!(%error, "could not preserve the Goal controller across Codex updates");
-        }
-        Ok(result)
+        }).await
     }
     pub async fn goal_wait(
         &self,
@@ -373,7 +367,9 @@ impl Store {
         );
         let session = self.session(record.session_key.clone()).await?;
         binding_matches(&record, &session)?;
-        let paused = images::resolve(self, &record.controller)
+        let paused = record
+            .controller
+            .current_installation()
             .await?
             .read()
             .await?
@@ -726,17 +722,9 @@ pub async fn progress(store: &Store, id: &str) -> Result<()> {
             {
                 return retry_read(store, &record, error).await;
             }
-            let controller = match images::resolve(store, &record.controller).await {
-                Ok(c) => c,
-                Err(error) => {
-                    return close(
-                        store,
-                        &record,
-                        "attention",
-                        &format!("selected goal controller changed: {error:#}"),
-                    )
-                    .await;
-                }
+            let controller = match record.controller.current_installation().await {
+                Ok(controller) => controller,
+                Err(error) => return retry_read(store, &record, error).await,
             };
             let paused = record
                 .paused
@@ -926,19 +914,7 @@ pub(crate) async fn before_delivery(store: &Store, claim: &crate::delivery::Clai
         return Ok(false);
     }
     binding_matches(&record, &claim.session)?;
-    let controller = match images::resolve(store, &record.controller).await {
-        Ok(c) => c,
-        Err(error) => {
-            close(
-                store,
-                &record,
-                "attention",
-                &format!("selected goal controller changed: {error:#}"),
-            )
-            .await?;
-            return Ok(false);
-        }
-    };
+    let controller = record.controller.current_installation().await?;
     let paused = record.paused.as_ref().context("missing pause identity")?;
     match controller.read().await? {
         Some(current) if paused.same_identity(&current) && current.status == "active" => {
