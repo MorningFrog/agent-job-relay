@@ -6,6 +6,8 @@ Only maintainers initiate releases. Release All and its standalone Prepare Relea
 
 ## Current release handoff
 
+**0.1.32** is the local release version. After the reviewed commit reaches `main`, run **Release All** with **Dry run** checked and no candidate ID. Record the successful **Prepare Release** run before promotion.
+
 [GitHub Release 0.1.31](https://github.com/MorningFrog/agent-job-relay/releases/tag/v0.1.31) is public and both npm packages are on `latest`. Use the [original Prepare Release run 47131905709](https://github.com/MorningFrog/agent-job-relay/actions/runs/47131905709) for any verification of this version. [Release verification](IMPLEMENTATION_STATUS.md#current-verification)
 
 ## Prepare and review

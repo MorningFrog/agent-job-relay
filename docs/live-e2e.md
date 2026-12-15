@@ -49,7 +49,7 @@ The published-source layout baseline has isolated Linux in-app-browser checks at
 
 On 2026-12-03, Linux Chromium exercised the reorganized feedback tab from a production frontend build with isolated API fixtures at 1368 and 360 CSS pixels. It verified the waiting and binding-recovery states, expandable Goal and rule evidence, paged delivery attempts, and stage and remote rule shortcuts without horizontal overflow. Installed-Agent adoption, actual Goal recovery and Windows browser behavior remain separate.
 
-The current-source bilingual Web UI was exercised in Linux Chromium at 360, 1280 and 1600 CSS pixels. The embedded native panel used an isolated profile and an actual task. A Simplified Chinese browser opened in Chinese, and an unsupported browser language fell back to English. Switching preserved task selection, and the choice survived a reload on the same origin. A separate production build with API fixtures confirmed the rule draft survived switching.
+The bilingual Web UI introduced in 0.1.32 was exercised in Linux Chromium at 360, 1280 and 1600 CSS pixels. The embedded native panel used an isolated profile and an actual task. A Simplified Chinese browser opened in Chinese, and an unsupported browser language fell back to English. Switching preserved task selection, and the choice survived a reload on the same origin. A separate production build with API fixtures confirmed the rule draft survived switching.
 
 ## Compact Agent responses
 

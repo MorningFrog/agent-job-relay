@@ -122,7 +122,7 @@ Source 0.1.23 `feedback.context` adds the coalesced count and up to four origina
 | Daemon lost after acknowledged pause | Continue durable observation of the original runs |
 | Restore acknowledgement lost or mutation interrupted | Close with `attention`; never replay the mutation |
 | Original endpoint temporarily unavailable | Bounded retry with original delivery IDs and expiry |
-| Codex updated at its original path during a wait (unreleased) | Use the installed version for feedback and final restoration. If the executable is temporarily missing before restoration, retry within the existing deadline. |
+| Codex updated at its original path during a wait (0.1.32+) | Use the installed version for feedback and final restoration. If the executable is temporarily missing before restoration, retry within the existing deadline. |
 | Binding, executable path or profile changed | Use manual Goal controls if the original target is unavailable. Relay never searches for another installation or chat. |
 | Backup restored | Invalidate consent and fence all restored controls/grouped notifications |
 
@@ -149,7 +149,7 @@ From the original chat terminal run `agent-job-relay --state-dir "$RELAY_STATE" 
 
 Cached skills and MCP initialization provide stable entries to the selected launcher's `instructions`. It reads the current index and policy without starting a daemon or job. Use `instructions goal` for the handoff protocol and `instructions feedback` when planning or interpreting feedback. Managed native MCP connections verify their recorded installation and forward later calls to updated bytes, including same-version source updates, while preserving the profile and negotiated input protocol. One initial migration/reconnection is required for historical full-skill/pre-forwarder entries; subsequent verified native updates need no cache-content rewrite. No cache scanning occurs. See [updates](updating.md#cache-inspection-and-refresh).
 
-In unreleased builds, an in-place Codex update requires no new pause approval for the same request and Goal. Relay uses the executable at the original canonical path directly. Keep that installation protected and the original Desktop session open. A Desktop restart can invalidate the endpoint. For a wait already closed with `attention`, check the job result and resume the original Goal manually if needed.
+From 0.1.32, an in-place Codex update requires no new pause approval for the same request and Goal. Relay uses the executable at the original canonical path directly. Keep that installation protected and the original Desktop session open. A Desktop restart can invalidate the endpoint. For a wait already closed with `attention`, check the job result and resume the original Goal manually if needed.
 
 The controller uses documented [Codex goal RPCs](https://learn.chatgpt.com/docs/app-server#manage-a-thread-goal) through the actual Desktop-selected executable/profile for bounded reads and restoration. It does not load threads, invoke a model, change objectives/budgets or recreate deleted goals. Agent/terminal consent assertions and native-pause confirmation remain cooperative; they are not independent host attestation.
 

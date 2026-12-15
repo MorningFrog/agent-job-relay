@@ -92,7 +92,7 @@ Runtime 0.1.19 guidance plans useful captured output and a few mid-run reports f
 
 Runtime 0.1.23+ retains bounded stage/remote feedback during cooldown and exposes pending-stage and Goal control/delivery diagnostics. Goal reports include bounded context from combined earlier alerts; uncertain host controls are never replayed. See [feedback limits](docs/progress.md#configure-repeated-feedback) and [Goal recovery](docs/goal-waiting.md#completion-and-recovery); new Windows and installed-host behavior remain unverified.
 
-Goal recovery returns the original handoff and next action after an interrupted reconnection. Published runtime 0.1.27 accepts the Desktop `inputText` activity response while checking that the owning turn has ended before restoring the Goal. Runtime 0.1.28 lets one default pause approval cover later background rounds of the same request and Goal without a cumulative job limit or approval deadline. Previously bounded approvals retain their scope. Installed Desktop and real-model acceptance for these changes remains open. See [Goal waiting and recovery](docs/goal-waiting.md) and [live verification](docs/live-e2e.md#user-reported-sustained-real-work-use).
+If a handoff is interrupted, reconnect to see the original wait and next action. From 0.1.28, one default pause approval covers later rounds of the same request and Goal. Existing bounded approvals retain their limits. With 0.1.32, an in-place Codex update preserves that approval and uses the new executable for feedback and final restoration. Keep the original Desktop session open. [Goal waiting and recovery](docs/goal-waiting.md) · [Verification limits](docs/live-e2e.md#goal-waiting-protocol-proof)
 
 You can also ask:
 
@@ -111,7 +111,7 @@ ajr list
 ajr inspect <job-id>
 ```
 
-In the current source build, switch between English and Simplified Chinese from the Web UI header. The panel follows your browser’s preferred supported language on first use and falls back to English.
+With runtime 0.1.32 or later, switch between English and Simplified Chinese from the Web UI header. The panel follows your browser’s preferred supported language on first use and falls back to English.
 
 Runtime 0.1.17+ also supports `start --title "Run project tests" -- cargo test` and MCP `spec.title`. The task manager displays this short purpose, keeps the full command in details and uses compact command/project hints for unnamed history. This requires an updated runtime; published-version support is tracked in [implementation status](docs/IMPLEMENTATION_STATUS.md).
 
@@ -119,9 +119,9 @@ Published runtime 0.1.18 adds task-level notification diagnostics/recovery guida
 
 Runtime 0.1.20+ adds an effective-feedback card and editable stage/time shortcuts, specific notification/goal recovery plans, full-history search (`ajr search --text "tests" --status failed`) and log locations (`ajr search-logs <job-id> --stream stderr --text "error"`). The panel includes archived history and original byte context/gaps. Disk policy warns below 512 MiB and refuses new jobs below 64 MiB while preserving active work and original-key retries; preview changes with `ajr data policy --disk-warn-mib 1024 --disk-stop-new-jobs-mib 128`. These additions require runtime 0.1.20 or newer; see [inspection](docs/runtime-monitoring.md) and [capacity policy](docs/data-maintenance.md#disk-pressure-and-backup-health-current-source).
 
-Task/alert page headers show current running and queued counts beside the title, without cumulative historical reminders. Task details open on terminal output, with optional following of new text. Separate tabs hold progress, feedback, rules and events. The current source feedback tab leads with notification status and the next action when applicable, with rule evidence and delivery history one click away. Expand execution information for the full command and original IDs.
+Task/alert page headers show current running and queued counts beside the title, without cumulative historical reminders. Task details open on terminal output, with optional following of new text. Separate tabs hold progress, feedback, rules and events. The feedback tab leads with notification status and the next action when applicable, with rule evidence and delivery history one click away. Expand execution information for the full command and original IDs.
 
-With runtime 0.1.30, open **Codex 会话 → 延迟发送** to queue a prompt and images while quota is exhausted. Choose the workspace and ordinary or Goal mode. The daemon sends the first turn after verifying account quota. Per-chat auto resume continues an interrupted chat in its original thread. [Codex sessions](docs/codex-sessions.md)
+With runtime 0.1.30 or later, open **Codex sessions → Deferred messages** to queue a prompt and images while quota is exhausted. Choose the workspace and ordinary or Goal mode. The daemon sends the first turn after verifying account quota. Per-chat auto resume continues an interrupted chat in its original thread. [Codex sessions](docs/codex-sessions.md)
 
 Runtime 0.1.21+ shows submitted remote launch commands in the list/details and full-command search, distinguishes local observer and remote execution directories, and labels missing attach command metadata. This requires runtime 0.1.21 or newer; see [remote command inspection](docs/remote-execution.md#inspect-submitted-commands-0121).
 

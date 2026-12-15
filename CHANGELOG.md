@@ -2,13 +2,19 @@
 
 ## [Unreleased]
 
+## [0.1.32] - 2026-12-15
+
 ### Added
 
-- Add English and Simplified Chinese to the bundled Web UI, with a language selector, browser-language detection and English fallback.
+- Switch the Web UI between English and Simplified Chinese without losing the selected task or an open rule draft. The panel follows browser preferences on first use, defaults to English and remembers the selection for the same origin.
+
+### Changed
+
+- Release finalization and independent verification wait up to six minutes for npm version and channel metadata to propagate before reporting which entries are missing.
 
 ### Fixed
 
-- Desktop Goal waits now use the updated Codex executable at the original canonical path for feedback and final restoration. An in-place update preserves the original request and pause approval.
+- Desktop Goal waits continue after an in-place Codex update. Relay uses the new executable at the original canonical path for feedback and final restoration, retries temporary gaps before restoration and retains the original request and pause approval.
 
 ## [0.1.31] - 2026-12-03
 

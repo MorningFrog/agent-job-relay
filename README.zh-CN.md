@@ -92,7 +92,7 @@ ajr ui
 
 运行时 0.1.23+ 会在冷却期间保留有界阶段／远端反馈，并显示待报阶段及 Goal 控制／投递诊断。Goal 汇报包含被合并的较早告警的有界上下文；结果不确定的宿主控制绝不重放。见[反馈限制](docs/progress.md#configure-repeated-feedback)和 [Goal 恢复](docs/goal-waiting.md#completion-and-recovery)；新增行为在 Windows 和已安装宿主中仍待验证。
 
-Goal 恢复在交接中断后重连时返回原交接和下一步操作。已发布的 0.1.27 兼容 Desktop 返回的 `inputText` 活动信息，并在恢复 Goal 前检查发起轮次已结束。从 0.1.28 起，一次默认暂停批准可覆盖同一请求与 Goal 的后续后台轮次，无累计作业上限或审批期限。历史限额授权保留原范围。这些变更的已安装 Desktop 和真实模型验收仍待完成。见 [Goal 等待与恢复](docs/goal-waiting.md)及[实测记录](docs/live-e2e.md#user-reported-sustained-real-work-use)。
+交接中断后，重新连接即可查看原等待记录和下一步操作。从 0.1.28 起，一次默认暂停授权覆盖同一请求和 Goal 的后续轮次，已有的限额授权仍保留原限制。0.1.32 支持 Codex 原路径更新，保留原授权，并直接使用新版完成中途汇报和最终恢复。请保持原 Desktop 会话开启。[Goal 等待与恢复](docs/goal-waiting.md) · [验证范围](docs/live-e2e.md#goal-waiting-protocol-proof)
 
 也可以提出：
 
@@ -111,7 +111,7 @@ ajr list
 ajr inspect <job-id>
 ```
 
-当前源码构建的 Web UI 可在页头切换英文和简体中文。首次使用时按浏览器的语言偏好选择受支持的语言，默认回退到英文。
+运行时 0.1.32 及以上版本的 Web UI 可在页头切换英文和简体中文。首次使用时按浏览器的语言偏好选择受支持的语言，默认回退到英文。
 
 运行时 0.1.17+ 还支持 `start --title "运行项目测试" -- cargo test` 和 MCP `spec.title`。任务面板显示简短用途，详情保留完整命令；未命名的历史任务显示精简命令／项目提示。此功能需要更新运行时，已发布版本的支持情况见[实施状态](docs/IMPLEMENTATION_STATUS.md)。
 
@@ -119,9 +119,9 @@ ajr inspect <job-id>
 
 运行时 0.1.20+ 新增实际反馈状态卡片与可编辑的阶段／时长入口、具体的通知／Goal 恢复计划、全历史搜索（`ajr search --text "tests" --status failed`）及日志定位（`ajr search-logs <job-id> --stream stderr --text "error"`）。面板检索包含归档历史，日志保留原始字节上下文与缺口。磁盘策略默认低于 512 MiB 提醒、低于 64 MiB 拒绝新任务，保留活动任务及原键重试；使用 `ajr data policy --disk-warn-mib 1024 --disk-stop-new-jobs-mib 128` 预览调整。这些新增能力需要运行时 0.1.20 或更新版本；见[检查功能](docs/runtime-monitoring.md)和[容量策略](docs/data-maintenance.md#disk-pressure-and-backup-health-current-source)。
 
-任务／告警页头在标题旁显示当前运行数和排队数，不再累计历史提醒。任务详情默认显示终端输出，可选择跟随新内容。进度、反馈、规则和事件放在独立标签中。当前源码的反馈页优先显示通知状态与适用的下一步，规则证据和投递历史可按需展开。展开执行信息可查看完整命令及原始 ID。
+任务／告警页头在标题旁显示当前运行数和排队数，不再累计历史提醒。任务详情默认显示终端输出，可选择跟随新内容。进度、反馈、规则和事件放在独立标签中。反馈页优先显示通知状态与适用的下一步，规则证据和投递历史可按需展开。展开执行信息可查看完整命令及原始 ID。
 
-使用运行时 0.1.30 时，打开 **Codex 会话 → 延迟发送**，可在额度耗尽时选择工作目录和普通或 Goal 模式，预先提交 prompt 和图片。守护进程核实账户额度后发送到新聊天。已有会话可单独启用自动恢复，在原聊天中接续中断的任务。[Codex 会话管理](docs/codex-sessions.md)
+使用运行时 0.1.30 及以上版本时，打开 **Codex 会话 → 延迟发送**，可在额度耗尽时选择工作目录和普通或 Goal 模式，预先提交 prompt 和图片。守护进程核实账户额度后发送到新聊天。已有会话可单独启用自动恢复，在原聊天中接续中断的任务。[Codex 会话管理](docs/codex-sessions.md)
 
 运行时 0.1.21+ 会在列表、详情和全文搜索中展示提交的远程 launch 命令，区分本地观察目录与远端执行目录，并明确提示 attach 缺少命令元数据。此改动需要运行时 0.1.21 或更新版本，见[远程命令查看](docs/remote-execution.md#inspect-submitted-commands-0121)。
 
