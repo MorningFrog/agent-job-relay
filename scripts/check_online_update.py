@@ -114,7 +114,11 @@ else process.exit(2);
                 raise RuntimeError("schema refusal did not explain active-task recovery")
             if journal.exists() or "Completed steps remain recorded" in error:
                 raise RuntimeError("preflight refusal invented an unfinished update")
-            if any(call[1:3] != ["marketplace", "list"] and call[1:] != ["list", "--json"] for call in json.loads(fixture.read_text())["calls"][len(calls_before):]):
+            read_only = (
+                ["plugin", "marketplace", "list", "--json"],
+                ["plugin", "list", "--marketplace", "agent-job-relay", "--json"],
+            )
+            if any(call not in read_only for call in json.loads(fixture.read_text())["calls"][len(calls_before):]):
                 raise RuntimeError("schema refusal mutated the host")
             if json.loads(command(["ajr", "doctor"], "update-schema-health"))["version"] != older or command(["ajr", "--version"], "update-schema-cli").strip() != f"agent-job-relay {older}":
                 raise RuntimeError("schema refusal replaced the daemon or package")
