@@ -836,6 +836,65 @@ async fn unavailable_or_inconsistent_host_activity_retains_the_original_wait_and
 }
 
 #[tokio::test]
+async fn codex_update_keeps_wait_across_daemon_restart_and_rejects_corrupt_snapshot() {
+    for corrupt in [false, true] {
+        let f = Fixture::new().await;
+        let wait = f.prepare().await;
+        let result = f.submit(&wait, "update").await;
+        std::fs::write(&f.controller.executable, "#!/bin/sh\nexit 1\n").unwrap();
+        if corrupt {
+            let saved = f
+                .store
+                .config
+                .root
+                .join("goal-images")
+                .join(&f.controller.executable_sha256);
+            std::fs::write(saved, "#!/bin/sh\nexit 1\n").unwrap();
+        }
+        f.finish(&result).await;
+        if corrupt {
+            goal_wait::progress(&f.store, &wait).await.unwrap();
+            assert_eq!(f.state(&wait).await["status"], "attention");
+            assert!(f.mutations().is_empty());
+            assert!(f.store.claim().await.unwrap().is_none());
+        } else {
+            let _daemon = f.daemon().await;
+            tokio::time::timeout(Duration::from_secs(8), async {
+                while f.state(&wait).await["notification_accepted"] != true {
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                }
+            })
+            .await
+            .unwrap();
+            assert_eq!(f.mutations().len(), 1);
+            assert_eq!(f.messages.lock().unwrap().len(), 1);
+        }
+    }
+}
+
+#[tokio::test]
+async fn removed_codex_still_allows_feedback_repause_and_independent_final_delivery() {
+    let f = Fixture::new().await;
+    let wait = f.prepare().await;
+    let result = f.feedback_job(&wait, "update-feedback").await;
+    std::fs::remove_file(&f.controller.executable).unwrap();
+    f.alert(&result).await;
+    goal_wait::progress(&f.store, &wait).await.unwrap();
+    let report = f.store.claim().await.unwrap().unwrap();
+    assert_eq!(report.event["goal_wait_phase"], "feedback");
+    f.deliver(report).await;
+    let paused = f.pause_and_confirm(&wait).await;
+    assert_eq!(paused["status"], "waiting");
+    assert_eq!(paused["notification_accepted"], false);
+    f.finish(&result).await;
+    goal_wait::progress(&f.store, &wait).await.unwrap();
+    let completion = f.store.claim().await.unwrap().unwrap();
+    f.deliver(completion).await;
+    assert_eq!(f.state(&wait).await["notification_accepted"], true);
+    assert_eq!(f.mutations().len(), 2);
+}
+
+#[tokio::test]
 async fn normalized_text_activity_restores_the_original_goal_and_delivery() {
     let f = Fixture::new().await;
     f.activity.lock().unwrap()["content_type"] = json!("text");

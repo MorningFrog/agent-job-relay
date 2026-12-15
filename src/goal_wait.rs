@@ -10,6 +10,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 mod diagnostics;
 mod feedback;
+mod images;
 pub(crate) mod late_pause;
 pub(crate) mod receipts;
 mod recovery;
@@ -254,7 +255,8 @@ impl Store {
         let session_snapshot = serde_json::to_string(
             &json!({"registration":s.registration,"endpoint_identity":s.endpoint_identity}),
         )?;
-        self.call(move|db|{
+        let original = controller.clone();
+        let result = self.call(move|db|{
             let tx=db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
             let t=now();
             if let Some(consent)=&consent_id {crate::goal_consent::check_scope(&tx,consent,&session_key,&current,&controller,None)?;}
@@ -278,7 +280,11 @@ impl Store {
             tx.execute("UPDATE goal_waits SET consent_id=? WHERE id=?",params![consent_id,id])?;
             audit(&tx,&id,1,"prepared","current-terminal active goal requires handoff; goal unchanged")?;
             let result=brief(&tx,&id)?;tx.commit()?;Ok(result)
-        }).await
+        }).await?;
+        if let Err(error) = images::retain(self, original).await {
+            tracing::warn!(%error, "could not preserve the Goal controller across Codex updates");
+        }
+        Ok(result)
     }
     pub async fn goal_wait(
         &self,
@@ -367,8 +373,8 @@ impl Store {
         );
         let session = self.session(record.session_key.clone()).await?;
         binding_matches(&record, &session)?;
-        let paused = record
-            .controller
+        let paused = images::resolve(self, &record.controller)
+            .await?
             .read()
             .await?
             .context("goal removed before pause acknowledgement")?;
@@ -720,20 +726,23 @@ pub async fn progress(store: &Store, id: &str) -> Result<()> {
             {
                 return retry_read(store, &record, error).await;
             }
-            if let Err(error) = record.controller.validate_async().await {
-                return close(
-                    store,
-                    &record,
-                    "attention",
-                    &format!("selected goal controller changed: {error:#}"),
-                )
-                .await;
-            }
+            let controller = match images::resolve(store, &record.controller).await {
+                Ok(c) => c,
+                Err(error) => {
+                    return close(
+                        store,
+                        &record,
+                        "attention",
+                        &format!("selected goal controller changed: {error:#}"),
+                    )
+                    .await;
+                }
+            };
             let paused = record
                 .paused
                 .as_ref()
                 .context("missing acknowledged pause")?;
-            let current = match record.controller.read().await {
+            let current = match controller.read().await {
                 Ok(Some(goal)) if paused.unchanged_pause(&goal) => goal,
                 Ok(_) => {
                     return close(
@@ -771,8 +780,7 @@ pub async fn progress(store: &Store, id: &str) -> Result<()> {
             let Some(record) = resumed else {
                 return Ok(());
             };
-            match record
-                .controller
+            match controller
                 .set_status("active", &current, mutation_allowed(store, &record))
                 .await
             {
@@ -918,25 +926,24 @@ pub(crate) async fn before_delivery(store: &Store, claim: &crate::delivery::Clai
         return Ok(false);
     }
     binding_matches(&record, &claim.session)?;
-    if let Err(error) = record.controller.validate_async().await {
-        close(
-            store,
-            &record,
-            "attention",
-            &format!("selected goal controller changed: {error:#}"),
-        )
-        .await?;
-        return Ok(false);
-    }
+    let controller = match images::resolve(store, &record.controller).await {
+        Ok(c) => c,
+        Err(error) => {
+            close(
+                store,
+                &record,
+                "attention",
+                &format!("selected goal controller changed: {error:#}"),
+            )
+            .await?;
+            return Ok(false);
+        }
+    };
     let paused = record.paused.as_ref().context("missing pause identity")?;
-    match record.controller.read().await? {
+    match controller.read().await? {
         Some(current) if paused.same_identity(&current) && current.status == "active" => {
-            if record.feedback_delivery.is_some()
-                && feedback::promote_terminal(store, &record, claim).await?
-            {
-                return Ok(false);
-            }
-            Ok(true)
+            Ok(!(record.feedback_delivery.is_some()
+                && feedback::promote_terminal(store, &record, claim).await?))
         }
         _ => {
             close(

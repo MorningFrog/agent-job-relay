@@ -181,8 +181,8 @@ pub(crate) async fn reconcile(
     let Some(lookup) = lookup else {
         return store.goal_wait(wait, false, None).await;
     };
-    let evidence = lookup
-        .controller
+    let evidence = super::images::resolve(store, &lookup.controller)
+        .await?
         .find_delegation(turn, &lookup.prompts, lookup.since)
         .await?;
     let Some(evidence) = evidence else {

@@ -6,6 +6,10 @@
 
 - Add English and Simplified Chinese to the bundled Web UI, with a language selector, browser-language detection and English fallback.
 
+### Fixed
+
+- Keep an existing Desktop Goal wait resumable after a Codex executable update by verifying a private copy of the originally selected executable. The original profile, host and Goal must still match.
+
 ## [0.1.31] - 2026-12-03
 
 ### Changed

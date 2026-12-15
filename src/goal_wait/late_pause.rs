@@ -158,12 +158,11 @@ pub(crate) async fn recover(
     if let Some(previous) = previous {
         return Ok(previous);
     }
-    let evidence = w
-        .controller
+    let controller = super::images::resolve(store, &w.controller).await?;
+    let evidence = controller
         .pause_confirmation(&turn, &wait, revision - 1, sealed_at)
         .await?;
-    let paused = w
-        .controller
+    let paused = controller
         .read()
         .await?
         .context("original Goal no longer exists")?;
