@@ -4,6 +4,8 @@ All notable changes to AgentJobRelay are documented in this file. The format fol
 
 ## [Unreleased]
 
+## [0.1.33] - 2026-12-15
+
 ### Fixed
 
 - `ajr update` and `ajr uninstall` now query installed Codex plugins only in the AgentJobRelay marketplace so an unrelated marketplace cannot stall that check.
