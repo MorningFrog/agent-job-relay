@@ -6,7 +6,7 @@ Only maintainers initiate releases. Release All and its standalone Prepare Relea
 
 ## Current release handoff
 
-[GitHub Release 0.1.32](https://github.com/MorningFrog/agent-job-relay/releases/tag/v0.1.32) is public and both npm packages are on `latest`. Use the [original Prepare Release run 49549549089](https://github.com/MorningFrog/agent-job-relay/actions/runs/49549549089) for verification. New changes require an unused version. [Release verification](IMPLEMENTATION_STATUS.md#current-verification)
+[GitHub Release 0.1.33](https://github.com/MorningFrog/agent-job-relay/releases/tag/v0.1.33) is public and both npm packages are on `latest`. Use the [original Prepare Release run 49583522631](https://github.com/MorningFrog/agent-job-relay/actions/runs/49583522631) for verification. New changes require an unused version. [Release verification](IMPLEMENTATION_STATUS.md#current-verification)
 
 ## Prepare and review
 

@@ -8,7 +8,7 @@ Read [PROJECT_SPEC.md](../PROJECT_SPEC.md), [architecture](architecture.md), and
 
 | Baseline | Current state |
 |---|---|
-| Published baseline | [GitHub Release 0.1.32](https://github.com/MorningFrog/agent-job-relay/releases/tag/v0.1.32) is public; both npm packages report `0.1.32` on `latest`. [Current release handoff](release.md#current-release-handoff) |
+| Published baseline | [GitHub Release 0.1.33](https://github.com/MorningFrog/agent-job-relay/releases/tag/v0.1.33) is public; both npm packages report `0.1.33` on `latest`. [Current release handoff](release.md#current-release-handoff) |
 | Local source | **0.1.33** `ajr update` and `ajr uninstall` scope Codex plugin lookups to the AgentJobRelay marketplace. [Changelog](../CHANGELOG.md) |
 | Storage & interfaces | One Rust executable, SQLite **v16**, IPC **v1**, and **35 MCP tools** (plus authenticated Web endpoints for queuing/cancelling new Codex chats). Finish older runs before schema migration. |
 | CI/CD | GitHub Actions runs native and installed-package gates on Linux/Windows, plus Rust 1.89 and macOS ARM64 compilation. Manual **Release All** defaults to dry-run and supports direct npm Trusted Publishing (OIDC), GitHub finalization, and independent Check Release. |
@@ -39,12 +39,12 @@ Submissions and registrations start the selected daemon on demand; `doctor`, `st
 
 | Check | Evidence and boundary |
 |---|---|
-| Linux delivery gates | **0.1.32** local checks pass Rust tests, frontend tests, release-tooling tests, online-maintenance tests, frontend build, `cargo fmt`, all-target Clippy, release build, and locked Rust 1.89 all-target check. [CI platform checks](ci.md) |
+| Linux delivery gates | **0.1.33** local checks pass Rust tests, frontend tests, release-tooling tests, online-maintenance tests, frontend build, `cargo fmt`, all-target Clippy, and release build. [CI](https://github.com/MorningFrog/agent-job-relay/actions/runs/49583164158) passed the separate Rust 1.89 check. [CI platform checks](ci.md) |
 | Web UI localization | Linux Chromium verified the embedded panel with an isolated native task (360/1280/1600 px), English and Simplified Chinese, browser-preference detection, English fallback, instant switching, same-origin persistence, and open rule-draft preservation. [Browser evidence](live-e2e.md#runtime-monitoring-boundary) |
 | Goal-lifetime consent | **2026-11-24**: Linux CLI/IPC fixtures verify one approval across 16+1 jobs with idle time and lease refresh; all 5 isolated Codex CLI cases (simulated host/model) pass. Installed Desktop and real-model adoption remain open. |
 | Compact Agent context | **2026-11-24**: actual OpenCode 1.19.4 loader/session API with scripted model reduced cumulative model input across submission + continuation from 150,066 → 59,885 tokens. [Measurement](testing.md#measure-agent-context) |
-| Online marketplace update | Linux, Codex 0.177.3, isolated npm prefix and profiles. The 0.1.33 updater applied the 0.1.30 → 0.1.32 CLI and official plugin upgrade. A repeat preview with the same updater reported no changes, and online uninstall succeeded. Desktop reload remains unverified. |
-| Release verification | [Release All 0.1.32](https://github.com/MorningFrog/agent-job-relay/actions/runs/49554011103) published the [original candidate](https://github.com/MorningFrog/agent-job-relay/actions/runs/49549549089). The independent [Check Release](https://github.com/MorningFrog/agent-job-relay/actions/runs/49555322230) passed. |
+| Online marketplace update | Linux, Codex 0.177.3, isolated npm prefix and profiles. From npm CLI 0.1.30, `ajr update --cli-only --to 0.1.33` followed by `ajr update` installed CLI 0.1.33 and the enabled official plugin 0.1.33. Desktop reload remains unverified. |
+| Release verification | [Release All 0.1.33](https://github.com/MorningFrog/agent-job-relay/actions/runs/49587451840) published the [original candidate](https://github.com/MorningFrog/agent-job-relay/actions/runs/49583522631). The independent [Check Release](https://github.com/MorningFrog/agent-job-relay/actions/runs/49588779051) passed. |
 | Desktop final receipt | Correlated 0.1.29 host log and typed chat record after a response timeout; Linux simulated-host regressions cover slow ACK, rejection, ACK loss, duplicate refusal, and restart. [Live evidence](live-e2e.md#goal-waiting-protocol-proof) |
 | macOS development | Cross-build on Linux compiles/links with SDK 26.5 and LLVM/LLD 21.1.8 (`validation=untested`); task continuation in 0.1.28 has separate [user verification](live-e2e.md#macos-arm64-task-continuation). Installation, durability, signature validity, and notarization remain unverified. |
 | Protocol & runtime suites | Automated coverage spans admission/idempotency, SQLite transactions, observer recovery, process cleanup, log/backup preservation, independent feedback/final delivery, and revision-fenced Goal/host controls. [Testing](testing.md) · [Live verification](live-e2e.md) |
