@@ -9,29 +9,22 @@ Stop wasting AI tokens waiting for long-running jobs.
 English | [简体中文](README.zh-CN.md)
 </div>
 
-Run long commands independently of the Agent connection, keep their results, and notify the initiating chat when the host supports it.
+AgentJobRelay runs long-running commands and persistent background services independently of your AI chat session, keeps durable logs and results, and notifies your originating chat when the host supports it—no polling loops required.
 
-## What it does
+## Key features
 
-| Capability | Use it for |
-|---|---|
-| Durable background jobs | Builds, tests, training and data processing that continue after a chat or viewer closes |
-| Goal waiting | One scoped pause approval, original-goal restoration and deletion safeguards. Runtime 0.1.17+ provides requested intermediate restoration/report/native re-pause cycles; [usage and host limits](docs/goal-waiting.md) |
-| Bounded queue | Default FIFO waiting beyond eight execution slots, with a per-job deadline and explicit opt-out; [usage](docs/usage.md#wait-for-an-execution-slot-0120) |
-| Batch submission | Submit 1–16 independent commands through CLI/MCP, with per-item results and safe retries; [usage](docs/usage.md#submit-independent-commands-together-0112) |
-| Remote tasks | Launch/attach on a pinned remote runtime or observe a fixed GitHub Actions attempt; runtime 0.1.20+ adds direct remote-rule feedback to the originating chat; [setup and boundaries](docs/remote-execution.md) |
-| Mid-run feedback | Structured stages/steps/metrics, repeated milestone or threshold alerts and a bounded checker recipe; [usage and limits](docs/progress.md) |
-| Results and history | Exact-run completion summaries, bounded output and on-demand event and log details |
-| Session-bound notifications | Deliver results to the initiating session; resume the chat when supported by its host |
-| Local task manager | Inspect tasks, configure persistent output/silence/elapsed rules and stop work through CLI or the bundled Web UI |
-| Codex sessions (experimental) | Continue an opted-in chat after quota recovery. Runtime 0.1.30 adds writer-held Goal recovery and queues prompts and images for new ordinary or Goal chats. [Session guide](docs/codex-sessions.md) |
-| Data maintenance | Automatic archival, rolling backups and explicit restore into a new profile |
+- **Durable background jobs & local services:** Run builds, tests, training, data processing, or persistent local services (such as a preview web server started to demonstrate a web page) so they keep running after a chat or viewer closes and remain easy to inspect and cleanly stop later.
+- **Same-chat notifications:** Route completion and alert notifications back to the exact initiating session, automatically resuming the chat on supported hosts.
+- **Goal waiting & mid-run feedback:** Pause an active ChatGPT Desktop Goal with one scoped approval while tasks run, receive bounded stage/step/metric or threshold updates mid-run, and restore the original Goal when work finishes. See [Goal waiting](docs/goal-waiting.md) and [mid-run feedback](docs/progress.md).
+- **Batch submission & bounded queue:** Submit 1–16 independent commands together with per-item retries; beyond eight concurrent execution slots, new jobs wait in a bounded FIFO queue by default. See [usage](docs/usage.md).
+- **Built-in Web UI & CLI task manager:** Inspect live terminal output, search task history and retained logs, configure persistent output/silence/elapsed rules, and stop jobs from CLI or the bundled Web UI (English and Simplified Chinese). See [monitoring and Web UI](docs/runtime-monitoring.md).
+- **Remote tasks & CI observation:** Launch or attach to commands on a pinned remote runtime over SSH/stdio, forward remote alerts to your chat, or observe an existing GitHub Actions attempt read-only. See [remote execution](docs/remote-execution.md).
+- **Codex session recovery (experimental):** Automatically continue opted-in chats after account quota resets, or queue prompts and images for new ordinary or Goal chats while quota is exhausted. See [Codex sessions](docs/codex-sessions.md).
+- **Automatic data maintenance:** Archives completed history, rotates verified local backups, and guards against low disk space while preserving history and active work. See [data maintenance](docs/data-maintenance.md).
 
-**Published runtime: Linux x86_64/glibc and Windows x86_64.** ChatGPT Desktop same-chat continuation is verified on both through an experimental private interface; Windows verification uses Full access. Codex CLI and the Claude Code scaffold provide an inbox without automatic continuation. OpenCode V1 is experimental and has actual-loader checks with a simulated model. A user verified task continuation with AgentJobRelay 0.1.28 on macOS ARM64 (Apple Silicon). The Mac runtime remains experimental and is available through a [development build](docs/macos-arm64.md). Other ARM platforms remain unsupported. See [features and support](docs/features.md) for capabilities and [live evidence](docs/live-e2e.md) for verified versions.
+## Quick start
 
-## Install
-
-Online installation needs **Node.js 20+/npm**, network access and npm's global command directory on PATH. ChatGPT Desktop/Codex also needs **Codex CLI and Git**; Desktop needs a local executor. No Rust compiler is needed. Use a user-writable npm installation. [PowerShell commands and other installation routes](docs/installation.md).
+Online installation requires **Node.js 20+/npm** and network access, with npm's global bin directory on `PATH`. ChatGPT Desktop / Codex also needs **Codex CLI** and **Git** (Desktop requires a local executor). No Rust compiler is needed. See [Installation](docs/installation.md) for PowerShell commands, GitHub Release ZIPs, offline bundles, and [source builds](docs/source-install.md).
 
 ### ChatGPT Desktop / Codex
 
@@ -40,20 +33,22 @@ npm install --global --ignore-scripts --registry=https://registry.npmjs.org agen
 ajr update
 ```
 
-This installs the global CLI and matching marketplace/plugin. Restart or reconnect Desktop/Codex, enable **AgentJobRelay** in Plugins and select `agent-job-relay@agent-job-relay` in a local chat. Ask it to call `job_doctor` to check MCP connectivity. See [installation](docs/installation.md#chatgpt-desktop--codex) for expected results and host requirements.
+1. Restart or reconnect ChatGPT Desktop / Codex.
+2. Open **Plugins**, enable **AgentJobRelay**, and select `agent-job-relay@agent-job-relay` in a local chat.
+3. Ask the Agent to call `job_doctor` to verify MCP connectivity.
 
-### Terminal and Web UI only
+### Terminal & Web UI only
 
 ```bash
 npm install --global --ignore-scripts --registry=https://registry.npmjs.org agent-job-relay-runtime@latest
 ajr ui
 ```
 
-`ajr` uses the online ChatGPT/Codex profile; `ajr opencode` selects OpenCode. Native offline installations use their recorded launcher and profile.
+`ajr` targets the online ChatGPT/Codex profile by default; use `ajr opencode` for OpenCode.
 
-### OpenCode V1
+### OpenCode V1 (experimental)
 
-Add this entry to `opencode.json`, preserving existing plugins, then restart OpenCode:
+Add the plugin to `opencode.json` (keeping existing plugins) and restart OpenCode:
 
 ```json
 {
@@ -61,87 +56,77 @@ Add this entry to `opencode.json`, preserving existing plugins, then restart Ope
 }
 ```
 
-The matching native runtime is included. Do not enable a second `agent_job_relay` MCP entry. [OpenCode setup and support limits](docs/installation.md#opencode-v1).
-
-For a native local plugin, follow the [source walkthrough](docs/source-install.md) ([简体中文](docs/source-install.zh-CN.md)) or [offline bundle steps](docs/installation.md#quick-install-from-an-offline-bundle).
-
-## Update or uninstall
-
-For the online ChatGPT Desktop/Codex installation:
-
-| Task | Preview | Apply |
-|---|---|---|
-| Update CLI and plugin | `ajr update --dry-run` | `ajr update` |
-| Remove CLI and plugin | `ajr uninstall --dry-run` | `ajr uninstall` |
-
-Restart or reconnect the host afterward. Uninstall retains history, logs and backups; active tasks block removal unless you explicitly use `--force` to stop them first. These maintenance commands require CLI 0.1.14 or newer; [older CLIs](docs/updating.md#update-the-terminal-command) first need the npm installation command above.
-
-Use the route matching your installation: [online and native updates](docs/updating.md), [OpenCode updates](docs/updating.md#update-opencode-v1), [uninstallation and configuration removal](docs/uninstalling.md). Updates keep the original profile; finish jobs before native offline/Windows package replacement or incompatible schema migration. Compatible Linux runners can continue during online updates. If an update reports an unsupported schema, [finish the older runtime’s tasks before retrying](docs/updating.md#update-reports-an-unsupported-database-schema); updating the Codex application is not required.
+The matching native runtime is bundled automatically. Do not configure a duplicate `agent_job_relay` MCP entry. See [OpenCode setup](docs/installation.md#opencode-v1).
 
 ## Everyday use
 
 ### In your Agent
 
-Select the installed AgentJobRelay plugin in your host. On first use, ask it to call `job_doctor` to confirm MCP connectivity, then describe your task:
+Select **AgentJobRelay** in a local chat and describe what you want in plain language—no binary paths or session IDs needed:
 
-> Run this project's tests in the background and tell me when they finish.
+> Run this project's test suite in the background and tell me when it finishes.
 
-Everyday prompts need no executable path or session ID. The plugin binds the actual initiating session, submits the task and keeps its results. ChatGPT Desktop can continue the same chat on verified versions; OpenCode V1 continuation remains experimental. With Codex CLI's inbox, ask the Agent to inspect the result when needed.
+> Start a local preview web server for this demo page using AgentJobRelay so we can easily stop it when done.
 
-Runtime 0.1.19 guidance plans useful captured output and a few mid-run reports for long work; explicit “only notify at the end” keeps completion-only behavior. Goal feedback still requires actual user authorization. See [feedback planning and limits](docs/progress.md#choose-and-verify-feedback-before-yielding); adoption in installed hosts remains to be verified.
+> Open AgentJobRelay's task manager so I can watch the running tasks.
 
-Runtime 0.1.23+ retains bounded stage/remote feedback during cooldown and exposes pending-stage and Goal control/delivery diagnostics. Goal reports include bounded context from combined earlier alerts; uncertain host controls are never replayed. See [feedback limits](docs/progress.md#configure-repeated-feedback) and [Goal recovery](docs/goal-waiting.md#completion-and-recovery); new Windows and installed-host behavior remain unverified.
+The plugin binds the initiating chat, submits the task, opens the task manager beside the chat when supported, and yields without polling. For long tasks, you can ask for milestone updates or specify "only notify at the end." See [example prompts](docs/test-prompts.md) ([简体中文](docs/test-prompts.zh-CN.md)) and the [usage walkthrough](docs/usage.md).
 
-If a handoff is interrupted, reconnect to see the original wait and next action. From 0.1.28, one default pause approval covers later rounds of the same request and Goal. Existing bounded approvals retain their limits. With 0.1.32, an in-place Codex update preserves that approval and uses the new executable for feedback and final restoration. Keep the original Desktop session open. [Goal waiting and recovery](docs/goal-waiting.md) · [Verification limits](docs/live-e2e.md#goal-waiting-protocol-proof)
-
-You can also ask:
-
-> Open AgentJobRelay's task manager so I can inspect the running tasks.
-
-The plugin opens the bundled task manager beside the chat when the host supports it. Follow [daily usage](docs/usage.md) for MCP submission and same-chat recovery, or [monitoring and Web UI](docs/runtime-monitoring.md) for persistent rules and stopping.
-
-### Command line and Web UI
-
-With the CLI installed, open the task manager or submit work using the online ChatGPT/Codex profile:
+### Command line & Web UI
 
 ```bash
-ajr ui
-ajr start --timeout 60 -- cargo check
-ajr list
-ajr inspect <job-id>
+ajr ui                                             # Open the bundled Web UI (EN / 简体中文)
+ajr start --title "Project checks" -- cargo check  # Submit a background job
+ajr list                                           # List recent jobs
+ajr inspect <job-id>                               # Inspect status, rules, and output tail
+ajr logs <job-id> --follow                         # Follow stdout/stderr (Ctrl-C stops viewer only)
+ajr search --text "tests" --status failed          # Search hot and archived history
+ajr stop <job-id>                                  # Gracefully stop a job or local service
 ```
 
-With runtime 0.1.32 or later, switch between English and Simplified Chinese from the Web UI header. The panel follows your browser’s preferred supported language on first use and falls back to English.
+The first submission starts the background daemon automatically. In the Web UI, switch between English and Simplified Chinese from the header, view terminal output live, manage persistent monitor rules, and access **Codex sessions → Deferred messages** to queue prompts and images while quota is exhausted. See the [command reference](docs/commands.md) and [monitoring guide](docs/runtime-monitoring.md).
 
-Runtime 0.1.17+ also supports `start --title "Run project tests" -- cargo test` and MCP `spec.title`. The task manager displays this short purpose, keeps the full command in details and uses compact command/project hints for unnamed history. This requires an updated runtime; published-version support is tracked in [implementation status](docs/IMPLEMENTATION_STATUS.md).
+> **Good to know:** Commands run with your normal OS user permissions (this is not a sandbox). Job completion, host acknowledgement (`accepted_by_host`), and observed Agent continuation are distinct states—see [limitations](docs/limitations.md) and [security](docs/security.md).
 
-Published runtime 0.1.18 adds task-level notification diagnostics/recovery guidance, compact Agent inspection (`job_inspect`, or `ajr inspect <job-id> --json --compact`) and bounded recent-log rotation. Use `ajr logs <job-id> --export <new-file>` or the task panel to export retained text with explicit gap markers; see [inspection and logs](docs/runtime-monitoring.md).
+## Update & uninstall
 
-Runtime 0.1.20+ adds an effective-feedback card and editable stage/time shortcuts, specific notification/goal recovery plans, full-history search (`ajr search --text "tests" --status failed`) and log locations (`ajr search-logs <job-id> --stream stderr --text "error"`). The panel includes archived history and original byte context/gaps. Disk policy warns below 512 MiB and refuses new jobs below 64 MiB while preserving active work and original-key retries; preview changes with `ajr data policy --disk-warn-mib 1024 --disk-stop-new-jobs-mib 128`. These additions require runtime 0.1.20 or newer; see [inspection](docs/runtime-monitoring.md) and [capacity policy](docs/data-maintenance.md#disk-pressure-and-backup-health-current-source).
+For the online ChatGPT Desktop / Codex installation:
 
-Task/alert page headers show current running and queued counts beside the title, without cumulative historical reminders. Task details open on terminal output, with optional following of new text. Separate tabs hold progress, feedback, rules and events. The feedback tab leads with notification status and the next action when applicable, with rule evidence and delivery history one click away. Expand execution information for the full command and original IDs.
+| Action | Preview | Apply |
+|---|---|---|
+| Update CLI & plugin | `ajr update --dry-run` | `ajr update` |
+| Remove CLI & plugin | `ajr uninstall --dry-run` | `ajr uninstall` |
 
-With runtime 0.1.30 or later, open **Codex sessions → Deferred messages** to queue a prompt and images while quota is exhausted. Choose the workspace and ordinary or Goal mode. The daemon sends the first turn after verifying account quota. Per-chat auto resume continues an interrupted chat in its original thread. [Codex sessions](docs/codex-sessions.md)
+Restart or reconnect your host afterward. `ajr uninstall` always retains task history, logs, and backups, and refuses to remove the runtime while jobs are active unless you pass `--force` to stop them first. See [updating](docs/updating.md) (including OpenCode, offline bundles, and CLI versions older than 0.1.14) and [uninstalling](docs/uninstalling.md).
 
-Runtime 0.1.21+ shows submitted remote launch commands in the list/details and full-command search, distinguishes local observer and remote execution directories, and labels missing attach command metadata. This requires runtime 0.1.21 or newer; see [remote command inspection](docs/remote-execution.md#inspect-submitted-commands-0121).
+## Platform & host support
 
-Use the returned job ID in the last command; the first submission starts the daemon automatically. OpenCode uses `ajr opencode`; native offline installations use their recorded launcher/profile. See the [command reference](docs/commands.md).
+| Platform / Host | Status | Notes |
+|---|---|---|
+| Linux x86_64 (glibc) | Published | Native runtime, CLI, MCP, bundled Web UI, and npm/offline packages |
+| Windows x86_64 | Published | Native runtime with automatic local daemon startup; Desktop continuation verified with Full access |
+| macOS ARM64 (Apple Silicon) | Experimental | Task continuation user-verified on 0.1.28; available via [development build](docs/macos-arm64.md) only |
+| ChatGPT Desktop (Linux / Windows) | Verified (experimental API) | Same-chat continuation via a private host interface; see [live evidence](docs/live-e2e.md) |
+| Codex CLI | Supported (inbox-only) | Full MCP tools and durable inbox; no automatic model continuation |
+| OpenCode V1 | Experimental | Verified with actual loader and simulated model; real-provider checks open |
+| Claude Code | Scaffold (inbox-only) | Community testing and PRs welcome; no automatic continuation yet |
 
-Commands run with your OS permissions. Job completion, host acknowledgement (`accepted_by_host`) and observed Agent continuation are separate results. Removal retains task history and logs; see [uninstallation](docs/uninstalling.md) and [troubleshooting](docs/troubleshooting.md).
+Intel macOS and other ARM platforms are not supported. See [features & support](docs/features.md) and [live verification](docs/live-e2e.md) for version-specific evidence.
 
-## Find documentation
+## Documentation
 
-The **[documentation index / 文档导航](docs/README.md)** groups all guides by task.
+Browse the full **[Documentation Index / 文档导航](docs/README.md)**, or jump straight to a guide:
 
-| I want to… | Read |
+| I want to… | Guide |
 |---|---|
-| Understand capabilities and host support | [Features](docs/features.md), [limitations](docs/limitations.md) |
-| Install or connect a host | [Installation](docs/installation.md), [Windows](docs/windows.md), [host plugins](docs/host-plugins.md) |
-| Try feature test prompts | [English](docs/test-prompts.md) · [简体中文](docs/test-prompts.zh-CN.md) |
-| Run tasks or look up a command | [Usage](docs/usage.md), [command reference](docs/commands.md), [monitoring](docs/runtime-monitoring.md) |
-| Update, remove, back up or fix an installation | [Updates](docs/updating.md), [uninstallation](docs/uninstalling.md), [data maintenance](docs/data-maintenance.md), [troubleshooting](docs/troubleshooting.md) |
-| Check progress or verification | [Implementation status](docs/IMPLEMENTATION_STATUS.md), [live evidence](docs/live-e2e.md), [roadmap](docs/TODO.md), [changelog](CHANGELOG.md) |
-| Contribute or understand the design | [Contributing](CONTRIBUTING.md), [testing](docs/testing.md), [architecture](docs/architecture.md), [protocol](docs/protocol.md), [security](docs/security.md) |
-| Prepare a maintainer release or find a developer script | [Manual release guide](docs/release.md), [script index](scripts/README.md) |
+| Install, configure Windows, or build from source | [Installation](docs/installation.md), [Windows](docs/windows.md), [Source install](docs/source-install.md) ([简体中文](docs/source-install.zh-CN.md)) |
+| Run jobs, batch work, remote tasks, or Goal waits | [Usage](docs/usage.md), [Commands](docs/commands.md), [Goal waiting](docs/goal-waiting.md), [Remote tasks](docs/remote-execution.md) |
+| Monitor output, set rules, or manage Codex sessions | [Monitoring & Web UI](docs/runtime-monitoring.md), [Mid-run feedback](docs/progress.md), [Codex sessions](docs/codex-sessions.md) |
+| Try ready-to-copy prompts | [English prompts](docs/test-prompts.md) · [简体中文提示词](docs/test-prompts.zh-CN.md) |
+| Update, uninstall, back up, or troubleshoot | [Updating](docs/updating.md), [Uninstalling](docs/uninstalling.md), [Data maintenance](docs/data-maintenance.md), [Troubleshooting](docs/troubleshooting.md) |
+| Check support boundaries, status, or history | [Features](docs/features.md), [Limitations](docs/limitations.md), [Status](docs/IMPLEMENTATION_STATUS.md), [Live evidence](docs/live-e2e.md), [Roadmap](docs/TODO.md), [Changelog](CHANGELOG.md) |
+| Contribute, test, or inspect design | [Contributing](CONTRIBUTING.md), [Testing](docs/testing.md), [Architecture](docs/architecture.md), [Protocol](docs/protocol.md), [Security](docs/security.md), [Release guide](docs/release.md) |
 
-Community testing and PRs are welcome, especially for Claude Code and additional host versions. Releases use npm and a self-hosted marketplace; official-directory approval is separate. Licensed under [MIT](LICENSE).
+## Contributing & license
+
+Community testing and pull requests are welcome—especially for Claude Code, OpenCode with real providers, and additional host versions. Packages are distributed via npm and a self-hosted marketplace (independent of official plugin directories). Licensed under [MIT](LICENSE).

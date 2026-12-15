@@ -23,7 +23,7 @@ export const AgentJobRelay = async ({ client, directory }, options = {}) => {
       output.args.wake_me = false;
     },
     "experimental.chat.system.transform": async (_input, output) => {
-      output.system.push("AgentJobRelay binds this OpenCode caller on submission. Omit session, binding and wake_me. Use instructions delegate for submission guidance or feedback for rule syntax. Follow the receipt and yield; use job_inspect for needed evidence. For recovery use relay_recover.");
+      output.system.push("AgentJobRelay runs durable background jobs and persistent local services (e.g., a local preview web server for clean shutdown) and binds this OpenCode caller on submission. Omit session, binding and wake_me. Use instructions delegate for submission guidance or feedback for rule syntax. Follow the receipt and yield; use job_inspect for needed evidence. For recovery use relay_recover.");
     },
     tool: {
       relay_recover: tool({

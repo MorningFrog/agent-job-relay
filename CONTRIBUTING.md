@@ -1,25 +1,24 @@
 # Contributing
 
-PRs and reproducible test reports are welcome. **Claude Code needs community help:** the maintainer has no account, so its plugin is an unverified host framework with an inbox-only capability. OpenCode V1 has an actual-loader/MCP/continuation check using a local simulated model; real-provider sessions, V2, restart recovery and more versions still need contributors. Docker-based account-free checks and version matrices are welcome.
+Pull requests and reproducible host test reports are welcome. **Claude Code especially needs community help:** the maintainer has no Claude account, so its plugin remains an inbox-only scaffold. OpenCode V1 is verified against a local simulated model, and still needs real-provider sessions, restart recovery, V2, and additional version coverage.
 
-## Start with a bounded change
+## Before you start
 
-Use the [documentation index](docs/README.md) to find task guides. Read [AGENTS.md](AGENTS.md), [PROJECT_SPEC.md](PROJECT_SPEC.md), [architecture](docs/architecture.md) and [implementation status](docs/IMPLEMENTATION_STATUS.md). Use [TODO.md](docs/TODO.md) as the backlog. Keep one Rust/MCP core, exact caller/session ownership and independent command/delivery lifetimes. Do not turn host acceptance into a confirmed-resume claim.
+Read [AGENTS.md](AGENTS.md), [PROJECT_SPEC.md](PROJECT_SPEC.md), [Architecture](docs/architecture.md), and [Implementation status](docs/IMPLEMENTATION_STATUS.md). Use [docs/TODO.md](docs/TODO.md) as the sole project backlog.
 
-## Code and documentation conventions
+- Keep one Rust package and executable: CLI parsing/dispatch in `src/cli/`, shared runtime logic in library modules, and OS-specific code in `src/platform/`. Unsupported operations must fail explicitly.
+- Preserve exact caller/session/profile ownership and independent job/delivery lifetimes. Never treat host acceptance (`accepted_by_host`) as confirmed Agent resumption.
+- Add focused behavioral tests for state machines, recovery, SQLite transactions, process trees, and IPC permissions. Avoid trivial tests or README-wording assertions.
+- Keep generated test state, reports, and logs in ignored `.tmp/` or `target/`. Never modify real user settings or services during testing.
+- Update affected docs when behavior changes: keep `README.md` and `README.zh-CN.md` aligned, keep each Markdown paragraph on one source line, and record only current applicable evidence.
 
-- Keep one Rust package/executable. Put CLI syntax/dispatch in `src/cli/`, shared behavior in library modules and OS behavior in `src/platform/`. Unsupported operations must fail explicitly.
-- Follow `cargo fmt` and warning-free Clippy. Validate inputs and preserve caller/session/profile ownership; avoid implicit command replay, profile changes or unrelated process cleanup.
-- Add behavioral tests for meaningful correctness/regression risk, especially state transitions, recovery, SQLite transactions, process trees and IPC permissions. Reuse existing fixtures; avoid tests that merely copy implementation details or check README wording.
-- Use isolated `.tmp/` or `target/` test state. Keep credentials, databases, raw host transcripts and generated reports out of commits. Never modify real user configuration/services as test setup or cleanup.
-- Update relevant guides and implementation status when behavior changes. Keep English/Chinese READMEs aligned, Markdown paragraphs on one source line, and paths portable. Maintain only the latest applicable evidence; use Git history for old runs.
+## Local verification
 
-## Required checks
-
-Before submitting a code change, run:
+Run these gates from the repository root before submitting code changes:
 
 ```bash
 npm ci --prefix web --ignore-scripts --no-audit --no-fund
+npm test --prefix web
 npm run build --prefix web
 cargo fmt --check
 cargo clippy --all-targets -- -D warnings
@@ -27,34 +26,30 @@ cargo test --all-targets
 cargo build --release --locked
 ```
 
-For host work, also run the applicable account-free checks in [host plugins](docs/host-plugins.md), then the actual host acceptance when you have authorized access. Add meaningful behavioral regression coverage for routing, recovery, transactions or IPC changes. README wording tests and generated run logs do not belong in the suite or repository.
+For host-plugin changes, also run the applicable account-free checks in [host plugins](docs/host-plugins.md). [GitHub Actions CI](docs/ci.md) runs minimum Rust 1.89 compilation, Linux/Windows native and installed-package checks, and macOS ARM64 compilation on PRs and pushes to `main`.
 
-[GitHub Actions CI](docs/ci.md) runs on main pushes and PRs. It checks Rust 1.89 separately, runs Linux and Windows native and installed-package gates, and compiles on macOS ARM64. Release operations use separate manual workflows.
+## Reporting community host verification
 
-## Community host acceptance
+When reporting host testing, keep these observations distinct:
 
-Please report these separately:
-
-| Evidence | What to include |
+| Area | What to report |
 |---|---|
-| Environment | OS/architecture, exact host/SDK/core version, V1 versus V2, local or container |
-| Loader | Actual manifest/plugin discovery, namespace and MCP tool discovery; distinguish a local protocol self-check |
-| Caller routing | How the real caller ID was obtained; two sessions must keep independent targets |
-| Execution | Explicit argv/cwd, harmless command outcome, logs/events and same retained job/run; no secrets |
-| Notification | Inbox recording versus host admission, delivery retries/deduplication and target correlation |
-| Continuation | Whether a real provider or a simulated model ran in the same session without another user prompt |
-| Lifecycle | Host exit/restart/rebind if tested; command replay and implicit profile switches are failures |
+| Environment | OS/architecture, exact host/SDK/core version, V1 vs. V2, local vs. container |
+| Loader | Actual manifest/plugin discovery, namespace, and MCP tool discovery (separate from local stdio checks) |
+| Caller routing | How the real caller ID was obtained; confirm two sessions keep independent targets |
+| Execution | Harmless command outcome, logs/events, and retained Job/Run ID (no secrets) |
+| Notification | Inbox recording vs. host admission, retry/deduplication behavior, and target correlation |
+| Continuation | Whether a real provider or simulated model continued in the same session without another user prompt |
+| Lifecycle | Host restart/rebind results; command replay or implicit profile switching is a failure |
 
-For Claude Code, verify `--plugin-dir`, manifest validation, real `${CLAUDE_SESSION_ID}` skill substitution, actual MCP submission and inbox inspection before proposing wake support. A future hook/channel PR needs a documented public interface and account-backed session/idle/failure evidence. The existing framework must continue to report `can_resume=false` until that implementation is verified.
+For Claude Code, verify `--plugin-dir`, manifest validation, real `${CLAUDE_SESSION_ID}` substitution, MCP submission, and inbox inspection before proposing wake support. Keep `can_resume=false` until a documented public wake mechanism is verified with a real account.
 
-Use disposable repository-local `.tmp/` state and cleanly stop only your test instances. Keep real user and unrelated application state untouched. Do not publish raw logs, transcripts, socket paths, session keys, credentials or databases; share a concise sanitized result and the reproducing script. A Docker pass is useful interface evidence but does not prove ChatGPT Desktop UI or an account-backed host run.
+Use disposable `.tmp/` state, clean up only your test processes, and share sanitized summaries plus the reproducing script—never raw transcripts, socket paths, session keys, credentials, or databases.
 
-## PR scope and history
+## Commits & pull requests
 
-Use concise English Conventional Commits and describe the concrete behavior change, validation and material limits. Keep generated artifacts under ignored `.tmp/` or `target/`. Preserve modified/foreign installation content and default data retention. Release preparation and the separate manual preparation/publication workflows are in scope; see [release guidance](docs/release.md). Actual pushes/publication still need maintainer confirmation. Do not add automatic push/tag publication, release credentials, independent OS installers or official directory submissions.
+Use concise English [Conventional Commits](https://www.conventionalcommits.org/) (`feat`, `fix`, `docs`, `refactor`, `test`, `chore`) describing the concrete change, verification run, and known limits. Keep temporary branches local unless authorized. Do not add automatic push/tag publishing, release credentials, independent OS installers, or official directory submissions.
 
-## Maintainer-only manual releases
+## Maintainer releases
 
-Only maintainers authorize publication. **Release All** defaults to dry-run and prepares or reuses a candidate for preview. Unchecking **Dry run** authorizes direct npm Trusted Publishing, GitHub finalization and independent public verification of the same candidate. Use the standalone workflows to retry individual phases. Pushes, PRs, tags and Release events never publish.
-
-Before preparing a new formal release candidate, run `python3 scripts/finalize_release.py --version <unused-x.y.z>` to synchronize Cargo/npm/plugin versions. This required preparation step checks version availability before editing, runs the local delivery gates and only then archives Unreleased notes with the selected Cargo version and preparation date. Failed gates leave version edits for review and notes pending; repeat the same command after fixing the failure. Review and commit before manual GitHub Actions preparation. Follow the [maintainer release guide](docs/release.md) for requirements, candidate review, authentication policy and recovery, and the [script index](scripts/README.md) for each entry point. Candidate reuse, publication retries and read-only verification retain the original notes and successful preparation Run ID; do not re-finalize or republish to repair a failed check.
+Only maintainers authorize publication through the manual **Release All** workflow on `main` (which defaults to dry-run). Before preparing a new release, run `python3 scripts/finalize_release.py --version <unused-x.y.z>` to synchronize versions/pins, pass all local gates, and finalize `CHANGELOG.md`, then review and commit the result. See the [maintainer release guide](docs/release.md) and [script index](scripts/README.md).

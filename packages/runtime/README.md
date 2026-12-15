@@ -1,10 +1,19 @@
-# AgentJobRelay runtime
+# AgentJobRelay Runtime
 
-Shared native Rust/MCP executable for AgentJobRelay's ChatGPT Desktop/Codex and OpenCode V1 plugins. Supports Linux x86_64/glibc and Windows x86_64 with Node.js 20+/npm. The package includes its native executable, bundled React/Vite task manager and a platform/SHA-256/minimum-glibc manifest. No Rust compiler, install script, secondary binary download or system service is required. Windows uses a static MSVC runtime; incompatible platforms fail explicitly. Development builds can optionally include a macOS ARM64 payload. The cross-build marks that artifact `validation=untested`. See [Mac development](https://github.com/MorningFrog/agent-job-relay/blob/main/docs/macos-arm64.md) for the SDK requirement, local installation and process-group limits. Hashes check integrity, not publisher authenticity; use the official registry and reviewed publisher/provenance.
+Shared native Rust/MCP executable and bundled React + Vite task manager for AgentJobRelay's ChatGPT Desktop / Codex and OpenCode V1 plugins. Supports **Linux x86_64 (glibc)** and **Windows x86_64** with **Node.js 20+/npm**—no Rust compiler, install script, secondary download, or system service required. Experimental macOS ARM64 binaries are available via [development builds](https://github.com/MorningFrog/agent-job-relay/blob/main/docs/macos-arm64.md).
 
 ## Install
 
-For terminal and Web UI use:
+**ChatGPT Desktop / Codex (CLI + plugin):**
+
+```bash
+npm install --global --ignore-scripts --registry=https://registry.npmjs.org agent-job-relay-runtime@latest
+ajr update
+```
+
+Requires Codex CLI and Git on `PATH`. Restart or reconnect Desktop/Codex and select **AgentJobRelay** in a local chat. (In PowerShell, use `npm.cmd` and `ajr.cmd`.)
+
+**Terminal & Web UI only:**
 
 ```bash
 npm install --global --ignore-scripts --registry=https://registry.npmjs.org agent-job-relay-runtime@latest
@@ -12,44 +21,9 @@ ajr --version
 ajr ui
 ```
 
-For the matching ChatGPT Desktop/Codex plugin, also run:
+For OpenCode, install `agent-job-relay-opencode-v1@latest` in `opencode.json` instead.
 
-```bash
-ajr update
-```
-
-Requires Codex CLI and Git on PATH for plugin installation. Restart/reconnect the host and select AgentJobRelay afterward. Use a user-writable npm installation with its global command directory on PATH; PowerShell can use `npm.cmd` and `ajr.cmd` when script policy blocks `.ps1` wrappers. Online plugin entries require this global CLI; the host does not install it automatically. For OpenCode, install `agent-job-relay-opencode-v1@latest` through that host instead; it resolves its own matching runtime dependency.
-
-For a version/integrity check without global registration:
-
-```bash
-npx --yes --ignore-scripts --registry=https://registry.npmjs.org --package=agent-job-relay-runtime@latest agent-job-relay --version
-```
-
-## Update and uninstall
-
-These commands require a global CLI 0.1.14 or newer. For older CLIs, run the npm installation command above first.
-
-| Task | Preview | Apply |
-|---|---|---|
-| Update CLI and matching online plugin | `ajr update --dry-run` | `ajr update` |
-| Update only the CLI | `ajr update --cli-only --dry-run` | `ajr update --cli-only` |
-| Remove CLI and online plugin | `ajr uninstall --dry-run` | `ajr uninstall` |
-| Remove only the CLI | `ajr uninstall --cli-only --dry-run` | `ajr uninstall --cli-only` |
-
-`update --to <x.y.z>` selects an exact published version. Update verifies target bytes/schema compatibility and restarts previously online daemons. Compatible Linux runners retain original Job/Run IDs without replay; Windows package replacement and incompatible migration require completed jobs. Uninstall stops idle selected/default daemons and refuses active work; explicitly adding `--force` stops exact runs and confirms local runner exit before removal. All routes retain history/logs/backups. CLI-only maintenance leaves online plugin entries requiring a CLI on their next use.
-
-Only the official unmodified Git marketplace is managed automatically. Local/ZIP/foreign/modified sources, OpenCode and native offline installations keep their own routes. Outdated disabled plugins need host management or `--cli-only`. Recorded `online-update.json` / `online-uninstall.json` stages support forward retry with the same profile/options; no rollback, cache scan or automatic PATH editing occurs. Native Windows self-update/self-removal and actual Desktop refresh remain separate qualifications. Follow the [update guide](https://github.com/MorningFrog/agent-job-relay/blob/main/docs/updating.md) or [uninstall guide](https://github.com/MorningFrog/agent-job-relay/blob/main/docs/uninstalling.md) for recovery and ownership limits.
-
-Raw npm removal is also available:
-
-```bash
-npm uninstall --global --ignore-scripts agent-job-relay-runtime
-```
-
-It removes only the package/commands and does not stop daemons/jobs or remove host registrations. Use coordinated removal above when retiring the online installation. No route purges task data.
-
-## Profiles and everyday use
+## Everyday use
 
 ```bash
 ajr start --shell 'echo hello'
@@ -57,16 +31,19 @@ ajr list
 ajr ui
 ```
 
-`ajr` defaults to the online `codex` profile; `ajr opencode <command>` selects OpenCode. The full entry retains its original native default: use `agent-job-relay codex <command>` for the online plugin profile. Explicit `--state-dir` takes priority over AJR_STATE_DIR and host defaults. Native offline installations use their separate recorded profile/launcher.
+`ajr` targets the online `codex` profile by default (`ajr opencode` selects OpenCode; full command `agent-job-relay codex`). Persistent profiles live under `$XDG_STATE_HOME/agent-job-relay/<host>` (Linux) or `%LOCALAPPDATA%\AgentJobRelay\profiles\<host>` (Windows), outside npm and host caches. Commands run with your OS permissions, and the bundled Web UI uses authenticated loopback access (`127.0.0.1`).
 
-Online profiles live under `$XDG_STATE_HOME/agent-job-relay/<host>`, falling back to `$HOME/.local/state/agent-job-relay/<host>`; Windows uses `%LOCALAPPDATA%\AgentJobRelay\profiles\<host>`. They stay outside npm/host caches across updates. No prior offline history is migrated or caller identity guessed. Other custom profiles are not discovered automatically; select them deliberately before shared-runtime maintenance.
+## Update & uninstall
 
-Invoking the CLI/plugin validates the executable, then runs it with your OS permissions. First submission/session binding starts its daemon on demand. Runtime 0.1.12+ replaces an older same-profile daemon during runtime-starting use, preserving compatible runners. Read-only diagnosis does not start it; no command is replayed after uncertainty. Windows can use verified same-user local CIM for daemon startup when host cleanup blocks native creation; it installs no task/service. `AJR_WINDOWS_STARTUP=direct` disables that fallback.
+| Task | Preview | Apply |
+|---|---|---|
+| Update CLI and online plugin | `ajr update --dry-run` | `ajr update` |
+| Update CLI only | `ajr update --cli-only --dry-run` | `ajr update --cli-only` |
+| Remove CLI and online plugin | `ajr uninstall --dry-run` | `ajr uninstall` |
+| Remove CLI only | `ajr uninstall --cli-only --dry-run` | `ajr uninstall --cli-only` |
 
-The bundled UI uses authenticated loopback access without a separate frontend install. `ui --no-open` prints its credentialed access URL; keep that URL private. `inspect`, runner-owned `monitor` rules and bounded `stop` work without a live Agent. Job completion, host acceptance and observed Agent continuation remain separate results.
-
-For workflows and support limits, use the [documentation index](https://github.com/MorningFrog/agent-job-relay/blob/main/docs/README.md), [command reference](https://github.com/MorningFrog/agent-job-relay/blob/main/docs/commands.md) and [current evidence](https://github.com/MorningFrog/agent-job-relay/blob/main/docs/IMPLEMENTATION_STATUS.md). Self-hosted marketplace publication is separate from official-directory approval.
+All routes preserve task history, logs, and backups. Active jobs block removal unless `--force` is passed to stop them first, and Windows package replacement or incompatible schema upgrades require finished jobs first. For details, recovery, and support limits, see the [documentation index](https://github.com/MorningFrog/agent-job-relay/blob/main/docs/README.md), [updating](https://github.com/MorningFrog/agent-job-relay/blob/main/docs/updating.md), and [uninstalling](https://github.com/MorningFrog/agent-job-relay/blob/main/docs/uninstalling.md).
 
 ## Development
 
-This source directory has no native payload. Build frontend assets before Cargo, then prepare a repository-local candidate with `python3 scripts/prepare_release.py --binary target/release/agent-job-relay --output .tmp/release-candidate`. See the repository's [source walkthrough](https://github.com/MorningFrog/agent-job-relay/blob/main/docs/source-install.md) and [release guide](https://github.com/MorningFrog/agent-job-relay/blob/main/docs/release.md).
+This source directory contains no prebuilt binary. Build the frontend and Rust release binary, then pack a candidate with `python3 scripts/prepare_release.py --binary target/release/agent-job-relay --output .tmp/release-candidate`. See [source install](https://github.com/MorningFrog/agent-job-relay/blob/main/docs/source-install.md) and the [release guide](https://github.com/MorningFrog/agent-job-relay/blob/main/docs/release.md).

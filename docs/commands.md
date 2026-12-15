@@ -2,165 +2,129 @@
 
 [Documentation index](README.md) · [Usage walkthrough](usage.md) · [Troubleshooting](troubleshooting.md)
 
-This reference groups public commands by purpose: [tasks](#start-and-read-tasks), [monitoring](#inspect-monitor-and-open-the-task-manager), [sessions/delivery](#bind-sessions-and-recover-notifications), [daemon/diagnostics](#manage-the-daemon-and-diagnose), [installation](#install-update-and-remove-integrations), [data](#maintain-data) and [MCP tools](#mcp-tools-by-purpose). Use `<command> --help` for exact flags supported by your installed version. Step-by-step procedures live in the linked guides; hidden runner and Windows bootstrap modes are internal implementation details.
+Commands are grouped below by task: [tasks](#start-and-read-tasks), [search](#search-history-and-retained-logs), [monitoring & Web UI](#inspect-monitor-and-open-the-task-manager), [sessions & delivery](#bind-sessions-and-recover-notifications), [daemon & diagnostics](#manage-the-daemon-and-diagnose), [installation & updates](#install-update-and-remove-integrations), [data maintenance](#maintain-data), and [MCP tools](#mcp-tools-by-purpose). Run `<command> --help` for exact flags supported by your installed binary.
 
 ## Choose the entry point and profile
 
-| Installation | Command prefix | Selected state |
+| Installation | Command prefix | Default profile |
 |---|---|---|
-| Published npm runtime, ChatGPT/Codex | `agent-job-relay codex` | Persistent online `codex` profile |
-| Published npm runtime, OpenCode | `agent-job-relay opencode` | Persistent online `opencode` profile |
-| npm 0.1.11 and newer | `ajr` or `ajr opencode` | `codex` by default, or `opencode` explicitly |
-| Native offline installation | `"$AJR_INSTALL_ROOT/relay"` | That installation's recorded profile |
-| Windows native installation | `& "$ajrInstall\relay.cmd"` in PowerShell | That installation's recorded profile |
-| Source/developer binary | `./target/release/agent-job-relay` | Explicit state, environment or XDG/HOME default |
+| Global npm CLI — ChatGPT / Codex | `ajr` (or `agent-job-relay codex`) | Online `codex` profile |
+| Global npm CLI — OpenCode | `ajr opencode` (or `agent-job-relay opencode`) | Online `opencode` profile |
+| Native offline installation (Linux) | `"$AJR_INSTALL_ROOT/relay"` | Recorded installation profile |
+| Native offline installation (Windows PowerShell) | `& "$ajrInstall\relay.cmd"` | Recorded installation profile |
+| Source build | `./target/release/agent-job-relay` | `--state-dir` → `AJR_STATE_DIR` → XDG/HOME default |
 
-The full npm command without a host selector retains its original native default, which may differ from the online plugin's profile. Use `codex` or `opencode` explicitly. Ordinary selection prioritizes global `--state-dir`, then `AJR_STATE_DIR`, then the installed/host default. `daemon start/stop --install-root` and `ui --install-root` deliberately select the recorded installation profile. Native plugin updates retain the recorded profile even when unrelated shell overrides exist.
-
-See [installation profiles](installation.md#profiles-and-existing-installations) and [custom directories](installation.md#custom-directories-and-stored-data). Windows npm wrappers can be invoked as `agent-job-relay.cmd` / `ajr.cmd` when PowerShell policy blocks `.ps1` wrappers.
-
-Examples below use the published ChatGPT/Codex prefix. Substitute the appropriate prefix from the table for your installation.
-
-```bash
-agent-job-relay codex --help
-agent-job-relay codex start --help
-agent-job-relay codex monitor add --help
-```
-
-Runtime 0.1.20+: new jobs default to bounded FIFO waiting for up to 24 hours. `start --queue-timeout 30m` overrides the limit; `start --no-queue` rejects when full. MCP/JSON omits `queue_timeout_seconds` for the default, sets 1–604800 for a custom limit, or sets 0 to disable waiting. Waiting and execution timeouts are independent; unchanged-key retries retain the original deadline. See [queue behavior](usage.md#wait-for-an-execution-slot-0120).
+`--state-dir` always takes priority over `AJR_STATE_DIR` and host defaults. In PowerShell, use `ajr.cmd` / `agent-job-relay.cmd` if execution policy blocks `.ps1` scripts. Note that bare `agent-job-relay` without `codex` or `opencode` uses the native default profile rather than the online plugin profile.
 
 ## Start and read tasks
 
-| Command after the prefix | Purpose and useful options |
+| Command | Purpose and common options |
 |---|---|
-| `start -- <program> <args...>` | Submit explicit argv; `--title <purpose>` (0.1.17+); `--cwd`, `--timeout <seconds>`, `--queue-timeout <duration>` / `--no-queue`, `--idempotency-key`, `--session` or current-terminal `--wake` |
-| `start --shell '<script>'` | Explicit shell execution; `--interpreter` selects the shell |
-| `start-batch --file <json-file>` (0.1.12+) | Submit a JSON array of 1–16 specs with distinct stable keys; `--file -` reads stdin, `--wake` binds every item to the actual caller; [partial-admission/retry semantics](usage.md#submit-independent-commands-together-0112) |
-| `start-spec --file <json-file>` (0.1.12+) | Submit one bounded JSON StartSpec, including remote launch/attach or GitHub Actions observation; `--file -` for stdin and `--wake` for the current caller |
-| `remote init` / `remote serve` (0.1.12+) | Explicit remote-profile provisioning / one authenticated stdio request; [setup and protocol](remote-execution.md) |
-| `list` | Bounded history; `--after`, `--limit` |
-| `status <job-id>` | Durable job/run state and exit outcome |
-| `logs <job-id>` | Bounded stdout/stderr; `--stream`, byte `--cursor`, `--limit`, optional human-viewer `--follow`; 0.1.18+ `--export <new-file>` exports retained text with gap markers |
-| `events <job-id>` | Durable events; `--after`, `--limit` |
-| `wait <job-id>` | Bounded event wait; `--after`, `--seconds` (at most 30) |
-| `stop <job-id>` | Idempotent cancellation; `--grace` before force stop, `--wait` for bounded observation. Read-only remote/workflow jobs stop observation only |
+| `start -- <program> <args...>` | Run explicit `argv`; `--title <purpose>`, `--cwd`, `--timeout <sec>`, `--queue-timeout <dur>` / `--no-queue`, `--idempotency-key`, `--session`, or current-terminal `--wake` |
+| `start --shell '<script>'` | Run an explicit shell command; `--interpreter` selects the shell |
+| `start-batch --file <json\|->` | Submit 1–16 independent specs with distinct `idempotency_key`s; `--wake` binds all items |
+| `start-spec --file <json\|->` | Submit one JSON `StartSpec` (including remote launch/attach or GitHub Actions observation) |
+| `remote init` / `remote serve` | Provision a remote profile UUID / handle one authenticated stdio remote request |
+| `list` | List job history (`--after`, `--limit`) |
+| `status <job-id>` | Show durable job/run state and exit outcome |
+| `logs <job-id>` | Read stdout/stderr (`--stream`, byte `--cursor`, `--limit`, `--follow`, or `--export <new-file>`) |
+| `events <job-id>` | Read durable event log (`--after`, `--limit`) |
+| `wait <job-id>` | Wait up to 30 seconds for new events (`--after`, `--seconds`) |
+| `stop <job-id>` | Request idempotent stop (`--grace <0..300s>`, `--wait <0..30s>`); read-only remote/CI jobs stop observation only |
 
-```bash
-agent-job-relay codex start --timeout 60 --idempotency-key build-001 -- cargo check
-agent-job-relay codex logs <job-id> --stream stderr --cursor 0 --limit 8192
-agent-job-relay codex stop <job-id> --grace 30s --wait 10s
-```
+Jobs default to FIFO queuing when all 8 execution slots are full (up to 64 waiting jobs, 24-hour queue deadline). Use `--queue-timeout` to adjust or `--no-queue` to reject immediately.
 
-Use returned IDs and `next_cursor`; do not use PIDs as job IDs. Reusing a key with an identical specification returns the original job; a deliberate rerun needs a new key. Long Agent jobs should end the turn after a capable-host submission rather than poll. See [execution and result workflow](usage.md#run-and-inspect-commands-through-cli).
+## Search history and retained logs
 
-## Search history and retained logs (0.1.20+)
-
-Current source adds `ajr search [--text <text>] [--status <state|active>] [--cwd <substring>] [--created-after <unix-ms>] [--created-before <unix-ms>] [--before <cursor>] [--limit <1..100>]` across hot/archived history, and `ajr search-logs <job-id> --text <literal> [--stream stdout|stderr] [--cursor <byte>] [--end <fixed-end>] [--limit <1..100>]` for retained-log locations/context. Both are read-only, support stopped existing profiles and return JSON continuation evidence; see [search semantics](runtime-monitoring.md#read-and-export-retained-logs).
-
-## Inspect, monitor and open the task manager
-
-| Command after the prefix | Purpose |
+| Command | Purpose and common options |
 |---|---|
-| `inspect [job-id]` | Overview or bounded task snapshot; `--watch`, `--json`, `--before`, `--limit` |
-| `ui [job-id]` | Open the embedded task manager; `--no-open` prints access information; `--install-root` selects an installation |
-| `monitor list <job-id>` | Inspect rule revisions, application and trigger evidence |
-| `monitor add <job-id>` | Add one rule |
-| `monitor update <job-id> <rule-id> --revision <n>` | Replace the observed rule revision |
-| `monitor enable/disable/remove <job-id> <rule-id> --revision <n>` | Rearm, disable or remove a rule while retaining its audit |
+| `search` | Search hot and archived history (`--text`, `--status <state\|active>`, `--cwd`, `--created-after`, `--created-before`, `--before`, `--limit <1..100>`) |
+| `search-logs <job-id> --text <literal>` | Case-sensitive literal byte search over retained logs (`--stream stdout\|stderr`, `--cursor`, `--end`, `--limit <1..100>`) |
 
-`--progress '{"source":"training","trigger":{"kind":"stage"},"cooldown_seconds":30}'` adds repeated structured feedback; see [progress/checker usage and limits](progress.md). The same option is accepted by start and monitor add/update, and the Web editor supports stage/step/metric rules. Runtime 0.1.20+ native remote observers also accept `monitor add <job-id> --remote-alert '{"rule_id":null,"cooldown_seconds":600}' --notify-agent`; this alert-only subscription forwards remote runner rules to the already bound origin. [Remote setup and limits](remote-execution.md#send-intermediate-feedback-to-the-origin-0120).
+Both commands are read-only, work on stopped profiles without starting a daemon, and return pagination cursors. See [retained logs & search](runtime-monitoring.md#read-and-export-retained-logs).
 
-Rules use one condition: `--no-output <duration>`, `--elapsed <duration>`, `--contains <literal>`, `--progress <json>` or native-remote-only `--remote-alert <json>`. Options include `--stream stdout/stderr/both`, `--action alert/stop`, `--grace <duration>` and `--notify-agent` for an already bound job. Start accepts one initial rule with the same flags. Durations accept seconds or `s`, `m`, `h`, `d`; stop grace is bounded to 0–300 seconds and wait to 0–30. See [monitoring procedures and expected results](runtime-monitoring.md).
+## Inspect, monitor, and open the task manager
+
+| Command | Purpose |
+|---|---|
+| `inspect [job-id]` | Show overview or bounded task snapshot (`--watch`, `--json`, `--compact`, `--before`, `--limit`) |
+| `ui [job-id]` | Open the embedded Web UI (`--no-open` prints the credentialed URL; `--install-root` selects an offline install) |
+| `monitor list <job-id>` | Show rule revisions, runner application state, and trigger evidence |
+| `monitor add <job-id>` | Add one persistent rule |
+| `monitor update <job-id> <rule-id> --revision <n>` | Update the observed rule revision |
+| `monitor enable\|disable\|remove <job-id> <rule-id> --revision <n>` | Rearm, disable, or remove a rule while retaining audit history |
+
+Rule conditions (also accepted once on `start`): `--no-output <dur>`, `--elapsed <dur>`, `--contains <literal>`, `--progress '<json>'`, or native-remote `--remote-alert '<json>'`. Common rule flags: `--stream stdout|stderr|both`, `--action alert|stop`, `--grace <dur>`, `--notify-agent`. Durations accept seconds or `s`/`m`/`h`/`d`. See [monitoring & Web UI](runtime-monitoring.md).
 
 ## Bind sessions and recover notifications
 
-| Command after the prefix | Purpose |
+| Command | Purpose |
 |---|---|
-| `connect [--cwd <absolute-project>]` | Obtain a fresh current-chat/workspace binding from its actual terminal |
-| `connect [--request-label <label>] [--job-count <1..16>] [--request-id <id>]` | Prepare a scoped request or reconnect after approval; pending input creates no wait/job |
-| `connect --wait-goal` | Assert actual user pause permission; scoped options record it for this request, otherwise use single-handoff compatibility |
-| `instructions [topic]` | Read the embedded index or one of `delegate`, `goal`, `feedback`, `remote` and `recovery` without starting a daemon or job |
-| `goal-wait <id> [--confirm-paused\|--cancel] [--expected-revision <n>] [--full]` | Read the handoff action, confirm this chat's successful native pause or close future control. Use `--full` for [handoff audits and diagnostics](goal-waiting.md) |
-| `connect --recover [--apply]` | Preview/apply same-chat recovery; `--after`, `--limit`, `--full` |
-| `session connect [--brief]` | Compatible current-terminal binding entry |
-| `session recover [--apply]` | Compatible same-chat recovery entry |
-| `session register --agent <kind> --session-id <id> --instance-id <id> --host-id <id>` | Advanced explicit registration; `--lease-seconds`, endpoint/caller fields and experimental/renewal opt-ins |
-| `session list` | List registrations; `--after`, `--limit` |
-| `session probe/invalidate <session-key>` | Probe or invalidate an exact registration |
-| `inbox <session-key>` | Inspect durable inbox notifications; `--after`, `--limit` |
-| `delivery list [--job-id <job-id>]` | Inspect deliveries; `--after`, `--limit` |
-| `delivery attempts <delivery-id>` | Attempt history; `--after`, `--limit` |
-| `delivery retry <delivery-id>` | Explicit retry with renewed TTL, preserving ID/history; never rerun the job |
-| `target add <job-id> <session-key> [--replay]` | Advanced exact-session target, optionally replaying eligible existing terminal events |
-| `target rebind <target-id> <session-key>` | Advanced explicit target replacement |
-
-`connect` and wake-enabled start routes return successful `needs_confirmation` before wait/job creation for an active goal without recorded permission. Use `job_goal_consent` for one native form or Agent-question fallback, then `connect --request-id <id>` for this request’s remaining rounds. `--request-label` describes the scope. Default approval covers later rounds of the original request for the lifetime of its Goal. Use `--job-count` only for explicitly bounded requests. `--wait-goal` may assert actual permission for the proposed scope already present in the initial user request. Doctor separates scoped consent/native handoff from unavailable consent-free pause. See [goal waiting](goal-waiting.md).
-
-Recovery preserves original expiry and excludes accepted/expired events and live claims. Explicit delivery retry has different TTL semantics. Never guess caller IDs or reuse a binding from another chat. See [MCP submission](usage.md#submit-through-mcp-with-same-chat-notification), [recovery](usage.md#recover-notifications) and [protocol](protocol.md) before advanced target operations.
+| `connect [--cwd <abs-dir>]` | Obtain a fresh current-chat/workspace binding from its terminal |
+| `connect [--request-label <label>] [--job-count <1..16>] [--request-id <id>]` | Prepare a scoped Goal request or reconnect after approval |
+| `connect --wait-goal` | Assert actual user pause permission already granted in the initial request |
+| `connect --recover [--apply]` | Preview or apply same-chat notification recovery (`--after`, `--limit`, `--full`) |
+| `instructions [topic]` | Print embedded Agent guidance index or one topic (`delegate`, `goal`, `feedback`, `remote`, `recovery`) |
+| `goal-wait <id> [--confirm-paused\|--cancel] [--expected-revision <n>] [--full]` | Inspect a Goal handoff, confirm native pause, or cancel future automatic control |
+| `session connect [--brief]` / `session recover [--apply]` | Compatible terminal binding and recovery aliases |
+| `session register --agent <kind> --session-id <id> --instance-id <id> --host-id <id>` | Advanced explicit session registration |
+| `session list` / `session probe\|invalidate <session-key>` | List, probe, or invalidate registrations |
+| `inbox <session-key>` | Read durable inbox notifications (`--after`, `--limit`) |
+| `delivery list [--job-id <id>]` / `delivery attempts <delivery-id>` | Inspect delivery states and attempt history |
+| `delivery retry <delivery-id>` | Explicitly retry a delivery with renewed TTL (never reruns the job) |
+| `target add <job-id> <session-key> [--replay]` / `target rebind <target-id> <session-key>` | Advanced explicit target management |
 
 ## Manage the daemon and diagnose
 
-| Command after the prefix | Purpose |
+| Command | Purpose |
 |---|---|
-| `daemon start [--install-root <root>]` | Start/reuse this profile without submitting work |
-| `daemon stop [--install-root <root>]` | Stop dispatch; independent runners and results remain |
-| `daemon` | Run the daemon in the foreground for diagnosis |
-| `doctor [--client plugin/codex/json] [--check-mcp]` | Health/configuration diagnosis and optional local stdio check; `--config` requires `--client` |
-| `mcp [--shared-host]` | Serve MCP on stdio; shared mode requires actual caller binding |
-| `request '<request-json>'` | Advanced raw IPC request; the CLI wraps protocol v1 |
-| `--version` | Print this executable's version |
+| `daemon start [--install-root <root>]` | Start or reuse the profile daemon without submitting work |
+| `daemon stop [--install-root <root>]` | Stop dispatch and Web access (detached runners continue) |
+| `daemon` | Run daemon in foreground for diagnosis |
+| `doctor [--client plugin\|codex\|json] [--check-mcp]` | Diagnose daemon, storage, config, and optional local stdio MCP (read-only; never starts a daemon) |
+| `mcp [--shared-host]` | Serve MCP over stdio (`--shared-host` requires explicit caller bindings) |
+| `request '<json>'` | Send a raw IPC v1 request |
+| `--version` | Print executable version |
 
-`doctor`, `status` and `inspect` do not start a daemon. A local MCP self-check is separate from host tool connectivity. See [diagnostics](troubleshooting.md#understand-the-checks) and [Windows startup](windows.md#automatic-startup).
+## Install, update, and remove integrations
 
-## Install, update and remove integrations
+Online `update` and `uninstall` apply by default (`--dry-run` previews). Native local management commands preview by default (`--apply` writes).
 
-Native configuration and directory changes preview by default; `--apply` writes the reviewed change. Pack export follows the same pattern. Online npm `update` and `uninstall` apply by default; `--dry-run` selects its preview.
-
-| Command after the prefix | Purpose and guide |
+| Command | Purpose |
 |---|---|
-| `update [--dry-run] [--to <x.y.z>] [--cli-only]` | npm 0.1.14+: coordinate global CLI and matching online ChatGPT Desktop/Codex plugin installation/update; [procedure and limits](updating.md#one-command-online-update-0114) |
-| `plugin install [--root <root>] [--from <bundle>]` | Native bundle installation/update and marketplace registration; `--config`, repeated `--cache`, `--full`; [install](installation.md#quick-install-from-an-offline-bundle), [update](updating.md#update-a-native-local-or-offline-plugin) |
-| `plugin bootstrap [--root <root>] [--config <file>]` | Compatible first-install entry from a bundle; [installation](installation.md) |
-| `plugin update --from <bundle> [--root <root>] [--cache <path>]` | Compatible profile-preserving native update; [updating](updating.md#update-a-native-local-or-offline-plugin) |
-| `plugin pack --output <unused-directory>` | Export a native bundle; [source installation](source-install.md#3-build-and-export-a-local-bundle) |
-| `plugin status [--root <root>] [--cache <path>]` | Inspect installation and explicitly selected caches |
-| `plugin cache refresh --path <cache> [--root <root>]` | Replace a verified known cache; [cache maintenance](updating.md#cache-inspection-and-refresh) |
-| `plugin repair --path <exact-directory>` | Finish a recorded interrupted replacement; [repair](updating.md#compatibility-and-interrupted-operations) |
-| `install [--root <root>]` | Low-level native development install; [alternative routes](installation.md#install-directly-from-a-source-build) |
-| `setup plugin/codex/json [--config <file>]` | Configure an owned marketplace or MCP entry; [standalone MCP](installation.md#configure-standalone-mcp) |
-| `integration remove plugin/codex/json [--config <file>]` | Remove unchanged owned configuration; [uninstallation](uninstalling.md) |
-| `uninstall [--dry-run] [--force] [--cli-only]` | npm 0.1.14+: remove online plugin/unshared marketplace/global CLI, stop idle daemons by default; force uses normal task stops, always retain data; [online removal](uninstalling.md#one-command-online-uninstall-0114) |
-| `uninstall --root <root>` | Remove unchanged owned native installation files with preview/`--apply` and retain state; [uninstallation](uninstalling.md) |
-
-Online npm installation and host catalog commands are documented in [installation](installation.md) and [updating](updating.md); they are separate from native offline management commands.
+| `update [--dry-run] [--to <x.y.z>] [--cli-only]` | Install or update the global npm CLI and matching online ChatGPT/Codex plugin |
+| `uninstall [--dry-run] [--force] [--cli-only]` | Remove online plugin, unshared marketplace, and global CLI (retains all data) |
+| `plugin install [--root <root>] [--from <bundle>]` | Install or update a native offline bundle and register its local marketplace |
+| `plugin pack --output <new-dir>` | Export a relocatable native offline bundle |
+| `plugin status [--root <root>] [--cache <path>]` | Inspect a native installation and explicitly named caches |
+| `plugin cache refresh --path <cache> [--root <root>]` | Refresh a verified known native cache snapshot |
+| `plugin repair --path <exact-dir>` | Finish an interrupted journaled directory replacement |
+| `plugin bootstrap` / `plugin update --from <bundle>` | Compatible native install/update aliases |
+| `install [--root <root>]` / `uninstall --root <root>` | Low-level native development install and owned-file removal |
+| `setup plugin\|codex\|json [--config <file>]` | Add or update an owned marketplace or standalone MCP entry |
+| `integration remove plugin\|codex\|json [--config <file>]` | Remove an unchanged owned configuration entry |
 
 ## Maintain data
 
-| Command after the prefix | Purpose |
+| Command | Purpose |
 |---|---|
-| `data status` | Capacity, policy, latest scan, backup IDs and errors |
-| `data policy` | Read policy; options preview changes until `--apply` |
-| `data maintain [--apply]` | Preview or run an immediate maintenance batch and due backup |
-| `data backup` | Create an additional consistent local snapshot |
-| `data restore --from <backup> --to <new-state-directory>` | Verify and restore into a new profile without command replay |
-| `data check` | Explicit SQLite integrity and foreign-key validation |
-
-Policy flags are `--hot-jobs`, `--archive-after-days`, `--hot-log-mib`, `--backup-hours` and `--backup-keep`. Automatic defaults, restore requirements and interruption behavior are in [data maintenance](data-maintenance.md).
+| `data status` | Show hot/archived counts, disk pressure, backup IDs, and maintenance errors |
+| `data policy` | View or change budgets (`--hot-jobs`, `--archive-after-days`, `--hot-log-mib`, `--backup-hours`, `--backup-keep`, `--disk-warn-mib`, `--disk-stop-new-jobs-mib`; add `--apply` to save) |
+| `data maintain [--apply]` | Preview or run an immediate archive and due-backup pass |
+| `data backup` | Create an immediate verified local snapshot |
+| `data restore --from <backup> --to <new-state-dir>` | Verify and restore a backup into a new profile without replaying commands |
+| `data check` | Run explicit SQLite integrity and foreign-key checks |
 
 ## MCP tools by purpose
 
-| Purpose | Tools |
+All 35 MCP tools accept optional `full=true` for complete diagnostic records (common job/doctor/recovery responses are compact by default). Shared-host mode rejects `job_connect_session` and `wake_me=true`. See [protocol](protocol.md) for schemas and limits.
+
+| Category | Tools |
 |---|---|
-| Execution and results | `job_start`, `job_status`, `job_list`, `job_logs`, `job_events`, `job_wait`, `job_stop` |
-| Batch and goal control | `job_start_batch`, `job_goal_consent`, `job_goal_wait`; scoped consent and native handoff use the actual terminal binding |
-| Inspection and rules | `job_inspect`, `job_monitor` |
-| History and log search (0.1.20+) | `job_search`, `job_search_logs`; bounded read-only cursors cover hot/archived records and retained byte ranges |
+| Jobs & results | `job_start`, `job_start_batch`, `job_status`, `job_list`, `job_logs`, `job_events`, `job_wait`, `job_stop` |
+| Inspection, rules & search | `job_inspect`, `job_monitor`, `job_search`, `job_search_logs` |
+| Goal control | `job_goal_consent`, `job_goal_wait` |
 | Health | `job_doctor` |
-| Session binding and inbox | `job_connect_session`, `job_register_session`, `job_sessions`, `job_probe_session`, `job_recover_session`, `job_invalidate_session`, `job_inbox` |
-| Targets and delivery | `job_add_wake_target`, `job_rebind_target`, `job_deliveries`, `job_retry_delivery`, `job_delivery_attempts` |
-
-Tools accept optional `full=true` for complete diagnostic records. In shared-host mode, `job_connect_session` and `wake_me=true` are rejected; pass the actual host caller's binding instead. Web access URLs, daemon shutdown, installation and data maintenance have no corresponding MCP tools. Use [protocol](protocol.md) for schemas, states, byte limits and compatibility details.
-
-## Inspection and log additions (0.1.18+)
-
-`inspect <job-id> --json --compact` uses the same bounded result summary as default MCP `job_inspect`; MCP `full=true` and ordinary CLI JSON retain complete detail. Task details include independent notification diagnostics and original-chat recovery steps. `logs <job-id> --export <new-file>` exports retained UTF-8-lossy text and explicit missing-byte markers, refuses overwrite and is exclusive with `--follow`, `--cursor` and `--limit`. Native runs retain the original 16-MiB prefix plus four recent 1-MiB segments per stream. See [inspection, recovery and retained logs](runtime-monitoring.md).
+| Sessions & inbox | `job_connect_session`, `job_register_session`, `job_sessions`, `job_probe_session`, `job_recover_session`, `job_invalidate_session`, `job_inbox` |
+| Targets & deliveries | `job_add_wake_target`, `job_rebind_target`, `job_deliveries`, `job_retry_delivery`, `job_delivery_attempts` |
+| Codex sessions (experimental) | `codex_sessions`, `codex_session`, `codex_session_policy`, `codex_sessions_bulk_policy`, `codex_session_settings`, `codex_session_refresh`, `codex_resume_cancel`, `codex_resume_retry` |

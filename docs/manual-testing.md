@@ -37,7 +37,7 @@ Then check:
 "$AJR_INSTALL_ROOT/relay" doctor --client plugin --check-mcp
 ```
 
-Expected: version matches the bundle, owned marketplace entry matches, and `stdio_self_check.status=passed` with 25 tools for the current version. `daemon=stopped` is normal before a submission; the check must not start a workload. This result establishes local installation/configuration/stdio only. For a source build, follow the [local installation walkthrough](source-install.md) ([简体中文](source-install.zh-CN.md)) first.
+Expected: version matches the bundle, owned marketplace entry matches, and `stdio_self_check.status=passed` with 35 tools for the current version. `daemon=stopped` is normal before a submission; the check must not start a workload. This result establishes local installation/configuration/stdio only. For a source build, follow the [local installation walkthrough](source-install.md) ([简体中文](source-install.zh-CN.md)) first.
 
 ## 2. Refresh the plugin in ChatGPT Desktop
 
@@ -86,7 +86,7 @@ Expected: the original state path is retained; the same unmodified bundle report
 | Item | Passing evidence |
 |---|---|
 | Runtime installation/update | Bundle version and original state/profile retained |
-| Local MCP | Owned configuration match and 25-tool stdio self-check |
+| Local MCP | Owned configuration match and 35-tool stdio self-check |
 | Host UI | Plugin visibly discovered and installed/refreshed |
 | Host MCP connection | Actual `job_doctor` tool response |
 | Submission | Actual MCP `job_start` with fresh current-chat binding |
@@ -95,7 +95,7 @@ Expected: the original state path is retained; the same unmodified bundle report
 
 Use pass/fail/not tested for each item. Record host/app version, OS, actual submission route and job/delivery IDs privately; do not publish endpoints, credentials, databases or raw private logs. Keep the runtime delivery state separate from your observation of continuation. Use the restart/rebind procedure below only when explicitly testing that scenario. Real multi-day renewal remains a separate check.
 
-## Optional: multi-round goal recovery (0.1.19+)
+## Optional: multi-round Goal recovery
 
 Use a user-created disposable goal chat and a runtime whose Doctor advertises `goal_wait_recovery=true`. This checks changed recovery behavior; it does not repeat the unchanged ordinary completion baseline.
 
@@ -109,15 +109,15 @@ Record host/runtime versions, model, route and pass/fail/not-tested privately. N
 
 ## Optional: real-Agent mid-run feedback
 
-Use this check for a relevant feedback change or a new host/runtime combination. The [user-confirmed staged acceptance](live-e2e.md#real-agent-mid-run-feedback) is complete for its reported scope; do not repeat it merely to collect evidence. Open an ordinary chat without an active goal for that baseline; source 0.1.17 goal feedback has a separate [temporary-restoration/native re-pause acceptance](test-prompts.md#verify-goal-feedback-and-native-re-pause-source-0117).
+Use this check for a relevant feedback change or a new host/runtime combination. The [user-confirmed staged acceptance](live-e2e.md#real-agent-mid-run-feedback) is complete for its reported scope; do not repeat it merely to collect evidence. Open an ordinary chat without an active Goal for that baseline; Goal feedback has a separate [temporary-restoration/native re-pause acceptance](test-prompts.md#verify-goal-feedback-and-native-re-pause).
 
 1. Privately record OS, host/runtime versions, model and actual MCP/CLI route. Use the staged prompt in [English](test-prompts.md#verify-real-agent-mid-run-feedback) or [简体中文](test-prompts.zh-CN.md#验证真实-agent-中途反馈闭环). Only this explicit controlled test uses delays to leave time for intermediate turns.
 2. Observe the submitting turn end, then two automatic same-chat stage reports with the original Job/Run still running. The Agent yields after each report; no human continuation, Agent polling or auxiliary Agent timer is needed. Correlate the original Job/Run and delivery IDs privately.
 3. After that original process exits, observe final continuation and a matching exit result. Confirm one workload launch and retain unverifiable items as not tested. A final summary reconstructing earlier milestones, a panel update or `accepted_by_host` alone does not pass intermediate Agent execution.
 
-Record this separately from completion-only acceptance. It does not establish the separate source 0.1.17 goal-feedback workflow, periodic summaries, another host/version, restart recovery or prolonged reliability; the runtime does not automatically upgrade deliveries to `confirmed_resumed` from this human observation.
+Record this separately from completion-only acceptance. It does not establish the separate Goal-feedback workflow, periodic summaries, another host/version, restart recovery or prolonged reliability; the runtime does not automatically upgrade deliveries to `confirmed_resumed` from this human observation.
 
-For changed source 0.1.16 guidance, qualify autonomous configuration separately using natural-language requests without naming MCP tools or rule parameters. A completion-only request should add no notifying rule; a stage-feedback request should select a real producer and initial stage rules; a request to report a distinctive known failure marker should configure an alert without unauthorized stopping; a silent command with no progress source should produce an honest limitation instead of invented percentages or periodic-report promises. Read the returned `feedback` receipt and observe the actual Agent turns; fixture model scripts and tool descriptions alone do not establish this adoption result.
+For long-task guidance, qualify autonomous configuration separately using natural-language requests without naming MCP tools or rule parameters. A completion-only request should add no notifying rule; a stage-feedback request should select a real producer and initial stage rules; a request to report a distinctive known failure marker should configure an alert without unauthorized stopping; a silent command with no progress source should produce an honest limitation instead of invented percentages or periodic-report promises. Read the returned `feedback` receipt and observe the actual Agent turns; fixture model scripts and tool descriptions alone do not establish this adoption result.
 
 ## ChatGPT Desktop restart and same-chat rebinding
 

@@ -1,33 +1,34 @@
 # Installation
 
-[Documentation index](README.md) · [Features](features.md) · [Updates](updating.md) · [Troubleshooting](troubleshooting.md)
+[Documentation index](README.md) · [Features](features.md) · [Updating](updating.md) · [Troubleshooting](troubleshooting.md)
 
-Install the latest published npm packages and matching [GitHub Release](https://github.com/MorningFrog/agent-job-relay/releases/latest). Supported published runtime platforms are Linux x86_64/glibc and Windows x86_64. Online installation requires Node.js 20+/npm and network access, without Rust, Python or a source build. macOS/ARM published packages and official plugin-directory listing remain unsupported; the separate [macOS ARM64 development source](macos-arm64.md) is available for local builds.
+Published packages support **Linux x86_64 (glibc)** and **Windows x86_64** via npm and [GitHub Releases](https://github.com/MorningFrog/agent-job-relay/releases/latest). Online installation needs **Node.js 20+/npm** and network access—no Rust compiler, Python, or source build is required. macOS ARM64 is experimental and available through [development builds](macos-arm64.md); other ARM platforms and official plugin directories are unsupported.
 
-| Installation route | Start here |
+| Installation route | Jump to |
 |---|---|
-| Published ChatGPT Desktop/Codex plugin | [Marketplace installation](#chatgpt-desktop--codex) |
-| Published global CLI and task manager | [Terminal and Web UI](#terminal-and-web-ui) |
-| Published OpenCode V1 plugin | [OpenCode V1](#opencode-v1) |
-| Native offline bundle | [Local plugin installation](#quick-install-from-an-offline-bundle) |
-| Build locally or configure standalone MCP | [Alternative routes](#alternative-installation-routes) |
+| ChatGPT Desktop / Codex plugin (recommended) | [ChatGPT Desktop / Codex](#chatgpt-desktop--codex) |
+| CLI and Web UI only | [Terminal and Web UI](#terminal-and-web-ui) |
+| OpenCode V1 plugin (experimental) | [OpenCode V1](#opencode-v1) |
+| ChatGPT Desktop / Codex without Git | [GitHub Release ZIP](#install-from-a-github-release-zip) |
+| Relocatable native offline bundle | [Offline bundle](#quick-install-from-an-offline-bundle) |
+| Source build or standalone MCP config | [Alternative routes](#alternative-installation-routes) |
 
-Already installed? Follow [updating and repair](updating.md) or [uninstallation](uninstalling.md). See [profiles](#profiles-and-existing-installations) before selecting an existing state directory.
+Already installed? See [updating & repair](updating.md) or [uninstalling](uninstalling.md).
 
 ## Quick install the latest release
 
 ### ChatGPT Desktop / Codex
 
-Requires Node.js 20+/npm, Codex CLI and Git on PATH. Use a user-writable npm installation; Desktop also needs a local executor.
+**Prerequisites:** Node.js 20+/npm (user-writable global prefix on `PATH`), Codex CLI, and Git on `PATH`; ChatGPT Desktop requires a local executor.
 
-Bash:
+**Bash (Linux):**
 
 ```bash
 npm install --global --ignore-scripts --registry=https://registry.npmjs.org agent-job-relay-runtime@latest
 ajr update
 ```
 
-PowerShell with npm-installed CLIs:
+**PowerShell (Windows):**
 
 ```powershell
 npm.cmd install --global --ignore-scripts --registry=https://registry.npmjs.org agent-job-relay-runtime@latest
@@ -36,18 +37,20 @@ ajr.cmd update
 if ($LASTEXITCODE -ne 0) { throw "Plugin installation failed" }
 ```
 
-Expected: npm registers `ajr` and `agent-job-relay`; `ajr update` installs the matching released marketplace and `agent-job-relay@agent-job-relay` plugin. It also serves as the [later update command](updating.md#one-command-online-update-0114). Use `ajr update --dry-run` for a preview. Unified maintenance requires CLI 0.1.14 or newer; the npm command installs the latest release. Existing local/ZIP/modified marketplaces use their original route and are preserved, not replaced by the online updater.
+Expected: npm registers `ajr` and `agent-job-relay`, and `ajr update` installs the matching marketplace and `agent-job-relay@agent-job-relay` plugin (use `ajr update --dry-run` to preview). Existing local, ZIP, or modified marketplaces are preserved rather than overwritten.
 
-1. Restart or reconnect ChatGPT Desktop/Codex.
-2. In Desktop, open **Plugins**, enable **AgentJobRelay** and select `agent-job-relay@agent-job-relay` in a local chat. UI availability depends on the host/account.
-3. Ask the selected plugin to call `job_doctor` without submitting a task. Expected: the actual MCP call succeeds; an initially unbound chat is normal in shared-host mode.
-4. Try a harmless background command using [manual acceptance](manual-testing.md). Tool connectivity, host acceptance and observed same-chat continuation are separate results; Codex CLI provides tools/inbox without automatic model continuation.
+Next steps:
 
-The host does not install global commands automatically. Keep npm's global command directory on PATH. In PowerShell, `.cmd` wrappers avoid script-policy restrictions; a standalone Codex executable can be used in place of `codex.cmd` for manual host commands.
+1. Restart or reconnect ChatGPT Desktop / Codex.
+2. In Desktop, open **Plugins**, enable **AgentJobRelay**, and select `agent-job-relay@agent-job-relay` in a local chat.
+3. Ask the plugin to call `job_doctor` without submitting a job. Expected: the MCP call succeeds (an initially unbound chat is normal in shared-host mode).
+4. Optionally try a harmless background task via [manual acceptance](manual-testing.md). Note that tool connectivity, host acceptance, and observed same-chat continuation are distinct results; Codex CLI provides an inbox without automatic model continuation.
+
+In PowerShell, `.cmd` wrappers avoid execution-policy restrictions. A standalone Codex binary can be used instead of `codex.cmd`.
 
 ### Terminal and Web UI
 
-For CLI/UI use without a host plugin:
+For CLI and Web task manager use without a host plugin:
 
 ```bash
 npm install --global --ignore-scripts --registry=https://registry.npmjs.org agent-job-relay-runtime@latest
@@ -55,13 +58,13 @@ ajr --version
 ajr ui
 ```
 
-Expected: the CLI prints the installed version and opens the bundled task manager. No source checkout or separate frontend installation is needed. In PowerShell, use `npm.cmd` and `ajr.cmd` if needed.
+Expected: prints the installed version and opens the bundled Web UI. Use `npm.cmd` and `ajr.cmd` in PowerShell if needed.
 
-`ajr` defaults to the online `codex` profile; `ajr opencode <command>` selects OpenCode. The full command uses `agent-job-relay codex <command>` for the same profile. Native offline installations use their recorded launcher/profile. See [profiles](#profiles-and-existing-installations) before selecting existing data.
+`ajr` defaults to the online `codex` profile; `ajr opencode <command>` selects OpenCode, and `agent-job-relay codex <command>` is the full equivalent.
 
 ### OpenCode V1
 
-Add the published plugin to `opencode.json`, preserving any existing plugin entries:
+Add the plugin to `opencode.json` (preserving any existing plugins) and restart OpenCode:
 
 ```json
 {
@@ -69,47 +72,54 @@ Add the published plugin to `opencode.json`, preserving any existing plugin entr
 }
 ```
 
-Restart OpenCode. Expected: the host loads the plugin and its exact matching native runtime dependency. Do not enable another `agent_job_relay` MCP entry alongside it. `ajr update` does not manage this host package; use [OpenCode updates](updating.md#update-opencode-v1). V1 is experimental; real-provider/V2/restart-recovery evidence remains separate from simulated-model loader checks.
+Expected: OpenCode loads the plugin and its exact matching native runtime automatically. Do not enable a second `agent_job_relay` MCP entry. `ajr update` does not manage OpenCode packages; see [OpenCode updates](updating.md#update-opencode-v1). OpenCode V1 is experimental (verified with actual loader and simulated model).
 
 ### Install from a GitHub Release ZIP
 
-Use this alternative when Git is unavailable. Install the global CLI using the npm command above, then download `agent-job-relay-marketplace-*.zip` and `SHA256SUMS` from [the latest GitHub Release](https://github.com/MorningFrog/agent-job-relay/releases/latest). Verify the ZIP's SHA-256 and extract it to a stable directory. Register the directory containing `.agents/plugins/marketplace.json`:
+Use this route when Git is unavailable:
+
+1. Install the global CLI with the `npm install --global ...` command above.
+2. Download `agent-job-relay-marketplace-*.zip` and `SHA256SUMS` from the [latest GitHub Release](https://github.com/MorningFrog/agent-job-relay/releases/latest), verify the ZIP's SHA-256, and extract it to a stable directory.
+3. Register the extracted directory containing `.agents/plugins/marketplace.json`:
 
 ```bash
 codex plugin marketplace add <absolute-extracted-marketplace-directory>
 codex plugin add agent-job-relay@agent-job-relay
 ```
 
-Expected: the host installs the plugin from that local marketplace. Restart/reconnect and verify `job_doctor` as above. Keep the extracted directory for [later ZIP updates](updating.md#update-a-release-zip-marketplace); `ajr update` does not replace a local marketplace. This online catalog uses npm/network on first invocation and requires the global CLI; it is distinct from the native offline bundle below.
+Restart or reconnect the host and verify `job_doctor`. Keep the extracted directory for [later ZIP updates](updating.md#update-a-release-zip-marketplace); `ajr update` does not replace a local marketplace.
 
-### Check the npm runtime without installing globally
+### Check the npm runtime without global install
 
 ```bash
 npx --yes --ignore-scripts --registry=https://registry.npmjs.org --package=agent-job-relay-runtime@latest agent-job-relay --version
 ```
 
-Expected: the latest published runtime version is printed without starting a task. This does not install the host plugin or satisfy its global CLI prerequisite.
+Expected: prints the latest published runtime version without starting a daemon or installing any host plugin.
 
 ## Profiles and existing installations
 
-Persistent online profiles use `$XDG_STATE_HOME/agent-job-relay/codex` and `.../opencode`, falling back to `$HOME/.local/state/...`; Windows uses `%LOCALAPPDATA%\AgentJobRelay\profiles\<host>`. They stay outside npm/host caches. `--state-dir` takes priority over AJR_STATE_DIR and the default. Native offline installations retain their recorded profiles; online installation does not migrate that history automatically.
+Persistent online profiles stay outside npm and host caches:
 
-Keep the same launcher/profile for installation checks and later maintenance. Do not enable duplicate MCP integrations or switch data directories to hide a failure. See [update requirements](updating.md#before-updating) for active-job and schema boundaries, and [uninstallation](uninstalling.md) for daemon shutdown and retained data.
+- **Linux:** `$XDG_STATE_HOME/agent-job-relay/<host>` (fallback `$HOME/.local/state/agent-job-relay/<host>`)
+- **Windows:** `%LOCALAPPDATA%\AgentJobRelay\profiles\<host>`
+
+Here `<host>` is `codex` or `opencode`. `--state-dir` overrides `AJR_STATE_DIR`, which overrides defaults. Native offline installations keep their own recorded profiles and are not migrated automatically. Keep the same launcher and profile across daily use and maintenance, and never enable duplicate MCP integrations.
 
 ## Quick install from an offline bundle
 
-Open a terminal in the received bundle directory:
+Open a terminal in the received native bundle directory:
 
 ```bash
 ./relay plugin install --dry-run
 ./relay plugin install --apply
 ```
 
-The preview shows the native installation and local marketplace entry. Apply installs the runtime and registers that entry. It preserves other marketplace entries and refuses modified or unowned content. The bundle directory can be moved before installation and is no longer needed afterward.
+Expected: preview lists the target native directory and local marketplace entry; `--apply` installs the runtime and registers the entry while preserving other plugins and refusing modified or foreign content. The bundle directory is no longer needed afterward.
 
-Restart ChatGPT Desktop, open Plugins, select the local marketplace and install/enable AgentJobRelay. A new marketplace is named `agent-job-relay-local`, displayed as **AgentJobRelay Local**; an existing one retains its name/label. Open a new local chat and select `agent-job-relay@agent-job-relay-local` (substitute an existing catalog's name when different). The repository catalog's `agent-job-relay@agent-job-relay` entry uses the published npm runtime and a separate profile; selecting it does not test this native local installation. Availability and UI behavior depend on the host version/account; use the [manual acceptance procedure](manual-testing.md) to verify them.
+Restart ChatGPT Desktop, open **Plugins**, select the local marketplace (named `agent-job-relay-local` / **AgentJobRelay Local** for a new marketplace), install/enable **AgentJobRelay**, and select `agent-job-relay@agent-job-relay-local` in a new local chat. Do not confuse it with the separate npm-backed `agent-job-relay@agent-job-relay` entry.
 
-Check the default installation:
+Verify the default installation locally:
 
 ```bash
 AJR_INSTALL_ROOT="${XDG_DATA_HOME:-$HOME/.local/share}/agent-job-relay"
@@ -117,32 +127,27 @@ AJR_INSTALL_ROOT="${XDG_DATA_HOME:-$HOME/.local/share}/agent-job-relay"
 "$AJR_INSTALL_ROOT/relay" doctor --client plugin --check-mcp
 ```
 
-For a custom installation, use its actual root in all following commands. The local check verifies configuration and stdio, not the actual host connection or chat continuation. Both cached terminal launchers and MCP use this managed installation; keep it present.
+This checks local files and stdio MCP discovery; still call `job_doctor` in the host to verify host connectivity. Keep the managed installation directory intact because cached launchers point to it.
 
 ## Custom directories and stored data
 
-| Setting | Behavior |
+| Setting | Default & override |
 |---|---|
-| Installation root | Default `$XDG_DATA_HOME/agent-job-relay`, else `$HOME/.local/share/agent-job-relay`; select another with `plugin install --root` |
-| Fresh native installation state | Select global `--state-dir`; otherwise AJR_STATE_DIR, then XDG state/HOME defaults |
-| Existing native installation/update state | Always retain the recorded installation profile |
-| Ordinary CLI state | Explicit `--state-dir`, then AJR_STATE_DIR, then installed profile, then XDG state/HOME default |
-| Plugin CLI/MCP state | Both pin the installed profile; deliberate ordinary CLI `--state-dir` can override it |
-| Marketplace | Default `$HOME/.agents/plugins/marketplace.json`; `plugin install --config` may select `<marketplace-root>/.agents/plugins/marketplace.json` |
+| Installation root | `$XDG_DATA_HOME/agent-job-relay` (or `$HOME/.local/share/agent-job-relay`); override with `plugin install --root` |
+| Fresh native state | `--state-dir`, else `AJR_STATE_DIR`, else XDG/HOME state default |
+| Existing native install/update state | Always retains the recorded installation profile |
+| Ordinary CLI state | `--state-dir` → `AJR_STATE_DIR` → installed profile → XDG/HOME default |
+| Marketplace config | `$HOME/.agents/plugins/marketplace.json`; override with `plugin install --config` |
 
-Installation and state must be separate, not nested. Keep installation/state/configuration outside the delivery bundle, and marketplace configuration outside the installation. Personal marketplace sources must be inside HOME; if XDG_DATA_HOME is elsewhere, pass a HOME-contained `--root`. Repo-local authoring may use a repo-contained root and marketplace config. State directories require owner-only permissions; keep Unix socket paths shorter than 104 bytes.
-
-The installation contains the native program, launcher, Codex manifest/MCP configuration, workflow skill, icon, license, runtime profile and ownership receipt. Profiles contain state/installation paths, not host sockets, chat identities, session keys or credentials. Keep backups private. See [security](security.md) for data and command-output boundaries.
+Keep installation, state, bundle, and marketplace directories separate (never nested). Personal marketplaces must live inside `$HOME`. State directories require owner-only permissions, and Unix socket paths must be shorter than 104 bytes. Installation profiles store paths only—no credentials, chat IDs, or host sockets. See [security](security.md).
 
 ## Alternative installation routes
 
 ### Build a bundle from source
 
-Follow [Install the local plugin from source](source-install.md) ([简体中文](source-install.zh-CN.md)) for prerequisites, checkout, build/export commands, first installation or update, exact marketplace selection and MCP verification. The resulting native bundle needs no recipient Node/npm or compiler and can be transferred while preserving executable permissions. It is a local delivery artifact, not the online marketplace ZIP; no download, signature verification or automatic host installation hook is implemented.
+Follow the [source walkthrough](source-install.md) ([简体中文](source-install.zh-CN.md)) to build the frontend and Rust binary and export a self-contained native offline bundle (recipients need no Node.js or Rust).
 
 ### Install directly from a source build
-
-After building, choose a stable installation directory and use the native development entry. For a first Linux installation:
 
 ```bash
 AJR_INSTALL_ROOT="${XDG_DATA_HOME:-$HOME/.local/share}/agent-job-relay"
@@ -152,23 +157,19 @@ AJR_INSTALL_ROOT="${XDG_DATA_HOME:-$HOME/.local/share}/agent-job-relay"
 "$AJR_INSTALL_ROOT/relay" setup plugin --apply
 ```
 
-Direct `install` preserves an existing profile only when no explicit state override is supplied; unset unrelated AJR_STATE_DIR values first. Use the [profile-preserving native update route](updating.md#update-a-native-local-or-offline-plugin) for an existing installation. `cargo install --path . --root ...` is CLI development tooling and does not generate the plugin bundle/profile.
+Unset unrelated `AJR_STATE_DIR` variables first. For existing installations, use the [profile-preserving update route](updating.md#update-a-native-local-or-offline-plugin). `cargo install --path .` only installs the raw binary and does not generate the plugin layout.
 
 ### Configure standalone MCP
 
-Use this instead of enabling the plugin's MCP in the same host/state:
+Use this instead of enabling the plugin's MCP for the same host/profile:
 
 ```bash
 "$AJR_INSTALL_ROOT/relay" setup codex --dry-run
 "$AJR_INSTALL_ROOT/relay" setup codex --apply
 ```
 
-Codex uses `$CODEX_HOME/config.toml`, else `$HOME/.codex/config.toml`; `--config` selects another absolute file. Generic `mcpServers` JSON uses `setup json --config <absolute-file>`. Generated entries use the stable installed executable and `mcp --shared-host`. Only the owned AgentJobRelay entry changes; other entries/comments are preserved. Restart the client after applying. No unsupported ChatGPT settings path is guessed.
+Codex writes to `$CODEX_HOME/config.toml` (or `$HOME/.codex/config.toml`; override with `--config`). For generic `mcpServers` JSON files, use `setup json --config <absolute-file>`. Only the owned `agent-job-relay` entry is edited; other entries and comments are preserved. Restart the client afterward.
 
-## Other host development packages
+### Other hosts
 
-The Codex offline bundle does not contain OpenCode or Claude source packages. Use [host-plugin setup](host-plugins.md) for their development configuration and evidence boundaries. Claude remains inbox-only and needs account-backed community verification; no personal host configuration is changed automatically.
-
-## Verify and continue
-
-Call `job_doctor` from the selected host to confirm actual MCP connectivity; a local stdio self-check establishes only local tool discovery. Use [manual acceptance](manual-testing.md) for a first harmless task and [daily usage](usage.md) for regular operation. Find exact commands in the [command reference](commands.md), and diagnose missing tools with [troubleshooting](troubleshooting.md).
+For OpenCode development setups and the inbox-only Claude Code scaffold, see [host plugins](host-plugins.md).

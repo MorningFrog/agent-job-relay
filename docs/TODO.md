@@ -49,7 +49,7 @@ This is the sole project backlog. Current functionality, completed acceptance an
 - [x] Shared CLI/MCP batch admission and bounded FIFO queuing preserve independent specs, outcomes, IDs, budgets and unchanged-key retries; Linux native and simulated-host coverage is accepted.
 - [ ] **P1:** qualify bounded queuing through native Windows and installed host workflows, including loaded-image updates with older-schema work. Linux native/portable storage fixtures do not qualify those paths.
 
-The runtime executes independent jobs concurrently, with eight execution slots per profile and separate IDs, workspaces, logs and notifications. Runtime 0.1.12+ submits 1–16 specifications through CLI `start-batch` / MCP `job_start_batch`, with ordered partial admission, required per-item keys and safe retry of unchanged specifications. See [batch usage](usage.md#submit-independent-commands-together-0112), `src/batch.rs` and `tests/runtime.rs`.
+The runtime executes independent jobs concurrently, with eight execution slots per profile and separate IDs, workspaces, logs and notifications. Runtime 0.1.12+ submits 1–16 specifications through CLI `start-batch` / MCP `job_start_batch`, with ordered partial admission, required per-item keys and safe retry of unchanged specifications. See [batch usage](usage.md#submit-independent-commands-together), `src/batch.rs` and `tests/runtime.rs`.
 
 - [ ] **P2:** qualify batch submission through Windows native/installed entry points and real ChatGPT Desktop/provider-backed host calls. Published 0.1.12 installed-package checks do not independently qualify batch-specific host behavior.
 

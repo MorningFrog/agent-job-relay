@@ -2,11 +2,11 @@
 
 [Documentation index](README.md) · [Install](installation.md) · [Updating](updating.md) · [Uninstalling](uninstalling.md)
 
-The native x86_64 runtime supports durable background execution, bounded logs, cancellation/timeouts, daemon/runner recovery, MCP, inbox notifications and offline plugin maintenance. The runtime also supports independent runner monitoring, inspect and the bundled default-on React/Vite UI; see [runtime monitoring](runtime-monitoring.md). Windows 11 VM gates pass under SYSTEM and a non-elevated ordinary user; current counts and package evidence are in [implementation status](IMPLEMENTATION_STATUS.md). v0.1.8 is verified with ChatGPT Desktop for actual MCP submission and same-chat continuation using Full access. Named-pipe recovery/renewal tests use simulated hosts. Ordinary Codex CLI integration has an inbox and does not automatically resume a chat.
+The Windows x86_64 native runtime supports durable background execution, bounded logs, Job Object process-tree cleanup, private SID/DACL named pipes, automatic daemon startup, MCP, independent monitor rules, and the embedded Web UI. ChatGPT Desktop same-chat continuation is verified with Full access; Codex CLI provides tools and an inbox without automatic continuation. See [live verification](live-e2e.md#windows-chatgpt-desktop).
 
 ## Install the latest published package
 
-Use PowerShell with Node.js 20+/npm, Codex CLI and Git on PATH:
+In PowerShell with **Node.js 20+/npm**, **Codex CLI**, and **Git** on `PATH`:
 
 ```powershell
 npm.cmd install --global --ignore-scripts --registry=https://registry.npmjs.org agent-job-relay-runtime@latest
@@ -15,13 +15,13 @@ ajr.cmd update
 if ($LASTEXITCODE -ne 0) { throw "Plugin installation failed" }
 ```
 
-Expected: install the global CLI and matching ChatGPT Desktop/Codex marketplace/plugin. Restart/reconnect the host, select the plugin and verify `job_doctor` as in [installation](installation.md#chatgpt-desktop--codex). For CLI/UI only, omit `update` and run `ajr.cmd ui`. OpenCode instead uses `agent-job-relay-opencode-v1@latest` in its host configuration. Both npm routes include the Windows x86_64 native payload with a static MSVC runtime; recipient machines need no Rust or Visual Studio.
+Restart or reconnect ChatGPT Desktop / Codex, enable **AgentJobRelay**, and call `job_doctor`. For CLI/Web UI only, omit `ajr.cmd update` and run `ajr.cmd ui`. OpenCode uses `agent-job-relay-opencode-v1@latest` in `opencode.json`. Published npm packages bundle a static MSVC executable—no Rust or Visual Studio is needed on recipient machines.
 
-Default npm state lives in `%LOCALAPPDATA%\AgentJobRelay\profiles\codex` or `opencode`, outside host/npm caches. AJR_STATE_DIR may explicitly select an existing profile; no automatic profile migration occurs. Runtime 0.1.12+ replaces an older same-profile daemon on runtime-starting use. Windows package replacement requires completed jobs; loaded-image self-update/self-removal remains separately unqualified. See [current native/package evidence](IMPLEMENTATION_STATUS.md), which is distinct from real Desktop continuation or browser interaction.
+Default online profiles live under `%LOCALAPPDATA%\AgentJobRelay\profiles\codex` (or `opencode`), outside npm and host caches.
 
-## Alternative: a trusted Windows offline bundle
+## Install from a Windows offline bundle
 
-Open PowerShell in the received Windows bundle directory:
+Open PowerShell inside the received Windows bundle directory:
 
 ```powershell
 .\relay.cmd plugin install --dry-run
@@ -31,21 +31,18 @@ $ajrInstall = Join-Path $env:LOCALAPPDATA 'AgentJobRelay\plugin'
 & "$ajrInstall\relay.cmd" doctor --client plugin --check-mcp
 ```
 
-Expected: the preview identifies the chosen installation/state and marketplace entry; apply installs the native executable and `.cmd` launcher. Doctor reports a successful stdio tool check (25 tools for the current version). A stopped daemon before the first submission is expected. The bundle needs no recipient Rust, Python or Node. Restart the host, install/enable the local plugin and separately verify host MCP connectivity.
-
-The default native installation is `%LOCALAPPDATA%\AgentJobRelay\plugin`; state is `%LOCALAPPDATA%\AgentJobRelay\state`. Explicit `--state-dir`/AJR_STATE_DIR and existing installation profiles retain their recorded selection. Configuration/removal preserves other entries and task history. Do not move state into a plugin/npm cache.
+Default native installation root is `%LOCALAPPDATA%\AgentJobRelay\plugin`, with state at `%LOCALAPPDATA%\AgentJobRelay\state`. Restart the host, enable the local plugin, and verify `job_doctor` in chat.
 
 ## Current-chat binding permissions
 
-Run the installed `relay.cmd session connect --brief` through the initiating ChatGPT Desktop chat's terminal. It needs access to that host's local named pipe and peer process identity, subject to the host's [Windows sandbox and approval rules](https://learn.chatgpt.com/docs/windows/windows-sandbox). A visible MCP tool does not establish terminal access. Pipe failures report whether opening the connection or authenticating its peer failed; access denied does not by itself prove that the endpoint is stale.
+ChatGPT Desktop binding runs `relay.cmd session connect --brief` inside the initiating chat's terminal, which requires access to that host's local named pipe and peer process identity under the host's [Windows sandbox rules](https://learn.chatgpt.com/docs/windows/windows-sandbox).
 
-The verified Windows ChatGPT Desktop workflow uses user-selected Full access. Restricted terminal execution returned access denied before binding; single-command authorization in that mode remains unverified. No administrator elevation or pipe-permission change was needed for the verified workflow.
+- **Verified mode:** User-selected **Full access** works without Windows administrator elevation or pipe-permission edits.
+- **Restricted mode:** Terminal binding may fail with access denied; if policy permits, the Agent may request single-command authorization for that exact binding command (still unverified live). Never alter pipe permissions or borrow another terminal's identity.
 
-If access is denied, the Agent may request the host's single-command authorization for that same binding command when the active policy permits it. The command must retain the signed-in user, inherited chat identity and installed state profile. This is not Windows administrator elevation. Do not change pipe permissions or use another terminal's identity. If authorization is unavailable or binding still fails, stop before `job_start` and report the error. An external terminal can start a daemon but cannot supply the originating chat's binding.
+## Build from source on Windows
 
-## Build when no bundle is available
-
-Install Node.js 24/npm, stable Rust MSVC and the Visual Studio C++ tools, then run from source:
+With Node.js 24/npm, stable Rust MSVC, and Visual Studio C++ build tools:
 
 ```powershell
 npm ci --prefix web --ignore-scripts --no-audit --no-fund
@@ -53,8 +50,6 @@ npm run build --prefix web
 cargo build --release --locked
 .\target\release\agent-job-relay.exe plugin pack --output "$PWD\.tmp\windows-bundle" --apply
 ```
-
-Transfer the complete Windows bundle, then use its `relay.cmd plugin install` entry (or compatible `plugin bootstrap` on older bundles). A Linux bundle is not a Windows payload.
 
 ## Run and inspect a task
 
@@ -65,36 +60,31 @@ $submitted = & $ajr start --cwd "$PWD" --shell 'Start-Sleep -Seconds 2; Write-Ou
 & $ajr logs $submitted.job.job_id
 ```
 
-Expected: a single completed Job/Run with exit 0 and `background-ok` in the log. Explicit argv execution is available after `--`; batch files require an explicit cmd shell. The Windows `--shell` default is PowerShell. MCP uses the same state and behavior.
+Explicit `argv` follows `--`; batch files require an explicit `cmd` shell. Default `--shell` on Windows is PowerShell.
 
 ## Automatic startup
 
-Normal use needs no manual `daemon start`, login startup registration or administrator setup. The first task/session request starts the selected daemon; existing daemons are reused. After a daemon stop/crash or Windows restart, the next submission/registration starts it again. This does not replay jobs or keep commands alive across an OS restart. Doctor remains read-only.
+Normal use needs no manual `daemon start`, login startup task, service, or administrator privileges. The first submission or registration starts the daemon on demand:
 
-The runtime tries native detached creation first, keeping the new child suspended until its process handle confirms complete detachment. Partial escape from an inner Job Object is refused before runtime code or state access, so a remaining outer restriction cannot strand the next runner. If a cleanup Job Object (including Codex CLI 0.164.0 MCP) denies breakaway, it uses Windows PowerShell/local CIM to start a bounded helper of the same executable. Both ends verify process instance/image, SID, integrity level, privilege inventory and private pipe security before transferring the caller's Unicode environment/cwd. No environment file, remote target, alternate user, elevation, scheduled task, startup entry or service installation is used. Runners still use native detached creation and Job Object containment.
+1. Relay attempts native detached creation first and verifies complete Job Object breakaway before resuming the process.
+2. If a host cleanup Job Object (such as Codex MCP) blocks breakaway, Relay automatically uses local Windows PowerShell/CIM to launch a bounded helper of the same binary, mutually authenticating process instance, image, SID, integrity level, privileges, and private pipe ACL before transferring the caller's environment in memory. No scheduled task, service, or elevation is created.
+3. Inspect `daemon_launch_method` (`windows_native`, `windows_cim`, or `foreground`) via `ajr doctor`. Set `AJR_WINDOWS_STARTUP=direct` to disable CIM fallback.
 
-Use `doctor` / `job_doctor` to inspect `daemon_launch_method`: `windows_native`, `windows_cim` or `foreground`. CLI doctor also reports the current automatic-startup policy and `outside_terminal_command`. `AJR_WINDOWS_STARTUP=auto` is the default; `direct` disables CIM for future startup attempts. Restricted/AppContainer/low-integrity tokens and local policies that deny CIM are refused explicitly.
-
-If automatic startup is blocked, copy the exact `outside_terminal_command` from diagnostics/errors into an external PowerShell terminal. It already contains the selected program and state path. For a default offline install, this equivalent command selects the recorded profile:
+If local policy blocks CIM, run the exact `outside_terminal_command` printed by diagnostics in an external PowerShell window (or for a default offline install):
 
 ```powershell
 & "$ajrInstall\relay.cmd" daemon start --install-root $ajrInstall
 ```
 
-The command exits once ready; repeated calls reuse the daemon. A terminal opened inside the restrictive host can inherit its restriction and may not suffice. `daemon stop` preserves independent runners/history. There is no resident restart watchdog: recovery happens on the next submission/registration.
+## Update, recover, and remove
 
-Native tests cover nested host jobs, direct-only refusal before state/workload execution, cold restricted-host startup, host job destruction, daemon-crash restart, environment/identity isolation and policy refusal. Real installed Codex model/MCP acceptance must start with no prestarted daemon. Native VM tests pass under guest-agent SYSTEM and the ordinary interactive user; the cold-profile installed MCP/model workflow also passes under both. Actual Windows ChatGPT Desktop continuation is verified separately; see [live evidence](live-e2e.md).
+Windows may hold file locks on loaded executables. Always finish active jobs and close host MCP processes before replacing Windows package or native executable files:
 
-## Update, recover and remove
+- **Online:** `ajr.cmd update` / `ajr.cmd uninstall` (note that Windows self-update/self-removal with loaded images remains separately unqualified).
+- **Offline:** Run `plugin install --root <original-install> --from <new-bundle>` from the new bundle, or `plugin repair --path <exact-dir>` after releasing a file lock if an operation was interrupted.
 
-Follow [native updates and repair](updating.md#update-a-native-local-or-offline-plugin), [same-chat recovery](usage.md#recover-notifications) or [uninstallation](uninstalling.md) for the complete procedure. The Windows-specific file-lock boundaries below also apply.
-
-For a native offline update, use the new bundle's launcher, finish active jobs and preview/apply `plugin install --root <original-install> --from <new-bundle>`. Keep the recorded state. Close host MCP processes when replacing their Windows executable/cache files; Windows may retain an executable image lock. An interrupted operation retains its journal/backups; run `plugin repair --path <exact-directory>` from the new bundle to preview and finish forward after releasing the lock. Never delete a cache or switch state to hide an update failure.
-
-`daemon stop --install-root <original-install>` leaves runners independent. Applied native runtime updates restart an online daemon from the new installation; cache/configuration/repair operations remain separate and do not stop it. Versions before 0.1.12 require a manual same-profile stop. Automatic upgrade behavior has Linux regression coverage; this change has no new Windows native qualification. Normal removal keeps SQLite history/logs; independent Windows installers and WinGet distribution are not planned.
+See [updating](updating.md), [uninstalling](uninstalling.md), and [ADR 0011](adr/0011-windows-native-runtime.md) / [ADR 0012](adr/0012-windows-on-demand-bootstrap.md).
 
 ## Execution boundaries
 
-Native independent daemon/runner creation requires breakaway. Daemon startup can instead use the verified same-user CIM helper when a cleanup job blocks it; the helper must still launch an independent native daemon. Local policy or provider job limits can refuse that route. Cargo's cleanup job is such a test environment, so native behavioral fixtures use local CIM to launch their owned test processes under the same SID outside Cargo. Normal direct startup needs no CIM; restricted-host automatic startup needs built-in Windows PowerShell/local CIM to be permitted.
-
-Runner-owned Job Objects terminate contained descendants on cancellation, timeout or runner death. Console Ctrl-Break is best effort before force termination. Processes that cannot join the job do not execute the user command. State and pipe security require the current user's SID, private DACLs and non-reparse paths. Physical power loss, filesystem exhaustion and ChatGPT Desktop version compatibility remain distinct qualifications. See [architecture decision](adr/0011-windows-native-runtime.md) and [testing](testing.md).
+Runner-owned Job Objects contain workloads and terminate descendants on cancellation, timeout, or runner death (console Ctrl-Break is best effort before forced termination). State directories and named pipes enforce owner-only SID/DACL permissions and reject reparse points/junctions.

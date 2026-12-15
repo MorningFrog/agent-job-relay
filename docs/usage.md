@@ -1,73 +1,66 @@
 # Using AgentJobRelay
 
-[Documentation index](README.md) · [Command reference](commands.md) · [Troubleshooting](troubleshooting.md)
+[Documentation index](README.md) · [Command reference](commands.md) · [Monitoring & Web UI](runtime-monitoring.md) · [Troubleshooting](troubleshooting.md)
 
-Start with [installation](installation.md#terminal-and-web-ui). Examples use the published online ChatGPT/Codex entry, `agent-job-relay codex`. Substitute `agent-job-relay opencode` for OpenCode or your installed `relay` / `relay.cmd` for a native offline installation. Keep the original recorded profile; see [command entry points](commands.md#choose-the-entry-point-and-profile).
+Examples below use the global CLI shorthand `ajr` (which selects the online ChatGPT/Codex profile). Substitute `ajr opencode` for OpenCode, or `"$AJR_INSTALL_ROOT/relay"` (`relay.cmd` on Windows) for a native offline installation. Always keep the same profile across plugin, terminal, and browser. See [entry points & profiles](commands.md#choose-the-entry-point-and-profile) and [Windows guide](windows.md).
 
-npm 0.1.11 and newer also register `ajr`. For a native offline installation, invoke `"$AJR_INSTALL_ROOT/relay"` after setting AJR_INSTALL_ROOT to its original absolute root, normally `${XDG_DATA_HOME:-$HOME/.local/share}/agent-job-relay` on Linux.
+## Run tasks and local services from chat
 
-Windows PowerShell commands and automatic-startup/fallback guidance are in the [Windows guide](windows.md). `daemon start` explicitly starts/reuses the selected runtime without a job/session; `daemon stop` leaves independent runners and history intact.
+In a local ChatGPT Desktop chat with **AgentJobRelay** selected, describe your task in natural language—no binary paths or session IDs are needed:
 
-## Inspect and monitor without an Agent
+- **Long-running work:** builds, test suites, training jobs, or large scans.
+- **Persistent local services:** for example, when you ask the Agent to start a local web server to preview or demonstrate a web page, running it through AgentJobRelay gives it a tracked Job ID, live logs, and clean process-tree shutdown via `job_stop` or the task manager.
 
-Use `inspect [job-id] [--watch] [--json]`, `monitor add/list/update/enable/disable/remove`, `stop <job-id> --grace 30s --wait 10s` and `ui [job-id] [--no-open]` through the same installed launcher. Web UI is embedded and enabled by default with the daemon. Runner rules continue after browser/chat/daemon loss; viewers never own execution. Read the [runtime monitoring guide](runtime-monitoring.md) for exact commands, rule application/rearming, access credentials, offline snapshots and expected results.
+The plugin obtains a fresh caller binding from the initiating chat's terminal (never from the shared MCP process), submits the job, opens the bundled task manager beside the chat when supported, and ends the turn. If host binding is unavailable, the Agent reports that limitation instead of guessing a chat. Host acceptance (`accepted_by_host`) is separate from observed Agent continuation, and Codex CLI provides an inbox only.
 
-## Run a task from chat
-
-In a local ChatGPT Desktop chat with the plugin selected, describe the real background task. The workflow resolves the launcher relative to its skill, obtains a fresh current-chat binding, submits through MCP when available and ends the turn. Users need no executable/state/session paths in ordinary prompts. A CLI fallback must be reported explicitly.
-
-A fresh binding comes from this chat's terminal, not the shared MCP process. Missing context/capability prevents wake-dependent execution; no latest-session lookup or silent notification-only fallback is used. Host acknowledgement is `accepted_by_host`, not proof of actual Agent continuation. Codex CLI's inbox has no automatic resume capability.
-
-## Run and inspect commands through CLI
+## Run and inspect tasks from the CLI
 
 ```bash
-agent-job-relay codex start --timeout 60 --idempotency-key build-001 -- cargo check
-agent-job-relay codex start --shell 'printf "out\n"; printf "err\n" >&2'
-agent-job-relay codex list
+ajr start --title "Cargo check" --timeout 60 --idempotency-key build-001 -- cargo check
+ajr start --shell 'printf "out\n"; printf "err\n" >&2'
+ajr list
 ```
 
-Use the returned `job.job_id` as JOB_ID:
+Using the returned `job.job_id` as `$JOB_ID`:
 
 ```bash
-agent-job-relay codex status "$JOB_ID"
-agent-job-relay codex logs "$JOB_ID"
-agent-job-relay codex logs "$JOB_ID" --stream stderr --cursor 0 --limit 8192
-agent-job-relay codex events "$JOB_ID"
-agent-job-relay codex wait "$JOB_ID" --after 0 --seconds 10
-agent-job-relay codex stop "$JOB_ID"
+ajr status "$JOB_ID"
+ajr inspect "$JOB_ID"
+ajr logs "$JOB_ID" --stream stderr --cursor 0 --limit 8192
+ajr logs "$JOB_ID" --follow                   # Ctrl-C stops only the viewer
+ajr logs "$JOB_ID" --export ./job-output.txt  # Export retained text with gap markers
+ajr events "$JOB_ID"
+ajr wait "$JOB_ID" --after 0 --seconds 10
+ajr stop "$JOB_ID" --grace 30s --wait 10s
 ```
 
-`--` separates executable arguments from relay options; a shell is always explicit. CLI resolves an omitted cwd to the current directory; MCP requires an absolute cwd, supplied explicitly or by a fresh terminal binding. Jobs inherit the daemon's environment; MCP/request `env` overrides are persisted privately and omitted from status. Commands execute with your OS permissions.
+Key behaviors:
 
-The first submission starts the daemon. Eight active jobs are allowed. Identical submissions sharing an idempotency key return the original job; changed settings conflict, and a deliberate rerun needs a new key. Stop is idempotent and never changes an already completed job into a cancellation.
+- **Arguments & environment:** `--` separates executable arguments from relay flags; shells must be opted into explicitly via `--shell`. CLI defaults `cwd` to your current directory; MCP requires an absolute `cwd`. Explicit `env` overrides are stored privately and omitted from status output. Commands execute with your OS permissions.
+- **Daemon & idempotency:** The first submission starts the daemon automatically. Resubmitting an identical spec with the same `--idempotency-key` returns the original job; changed settings conflict, and intentional reruns need a new key. `stop` is idempotent and never changes an already completed job into `cancelled`.
+- **Task titles:** Pass `--title "<short purpose>"` (or MCP `spec.title`, 1–80 Unicode characters) to display a readable name in the Web UI and search while keeping the full command in details. Titles are immutable once admitted.
+- **Pagination & logs:** `list`, `events`, and `delivery` return `next_cursor` (pass to `--after`). Log cursors are absolute byte offsets. Native runs retain a 16-MiB prefix plus four rotating 1-MiB recent segments per stream, with explicit gap markers for evicted middle output. Agents should not loop on `wait` or `logs --follow`.
 
-Lists/events/deliveries return `next_cursor`; use `--after` for the next page. Log cursors are absolute byte offsets. Text reads use lossy UTF-8. Published 0.1.17 retains a 16-MiB prefix per stream; runtime 0.1.18+ native runs additionally retain four recent 1-MiB segments. Responses identify retained ranges and explicitly skip missing middle intervals; old runs and remote copies retain their existing limits. Runtime 0.1.18+ `logs <job-id> --export <new-file>` exports retained text with gap markers; see [retained logs](runtime-monitoring.md#read-and-export-retained-logs). Human viewers can use `logs "$JOB_ID" --follow`; Ctrl-C stops only the viewer. Wait is bounded and may return a `started` event before completion. Agents should not loop on waits/log follow for long jobs.
+## Inspect, monitor, and open the Web UI
 
-## Name tasks
+Use `ajr ui`, `ajr inspect [job-id] [--watch]`, `ajr monitor add/list/update/enable/disable/remove`, `ajr search`, and `ajr search-logs` from the terminal or bundled Web UI. Monitor rules run inside the independent runner and survive browser, chat, or daemon disconnects. See [monitoring & Web UI](runtime-monitoring.md).
 
-Runtime 0.1.17+ supports `ajr start --title "Run project tests" -- cargo test`, or set `spec.title` in MCP / JSON single or batch submissions. Give each task a short purpose in the user’s language. Titles accept 1–80 Unicode characters without surrounding whitespace or control characters; omit the field for unnamed work. The Web list/detail heading and compact MCP results retain the title, while details keep the original command and IDs. Titles are part of the immutable submission: retries must preserve the original title and specification. There is no rename operation. Existing unnamed history remains readable and its unchanged-key retries retain their original IDs, including after archival.
+## Execution slots and FIFO queue
 
-## Wait for an execution slot (0.1.20)
+Each profile runs up to **8 concurrent jobs** and queues up to **64 extra waiting jobs** in FIFO order by default, with a **24-hour** queue deadline from admission:
 
 ```bash
-ajr start --timeout 600 --title "Run project tests" -- cargo test
+ajr start --timeout 600 --queue-timeout 30m --title "Project tests" -- cargo test
+ajr start --no-queue -- cargo check   # Reject immediately if all 8 slots are full
 ```
 
-Expected: new jobs default to FIFO queuing when all eight execution slots are occupied. Each profile admits at most 72 unfinished jobs: eight execution slots plus 64 extra waiting jobs. Maximum waiting time defaults to 24 hours. Override it with `--queue-timeout 30m`; use `--no-queue` to reject immediately when no slot can be reserved. There is no priority, dependency graph or configurable concurrency.
+- In MCP/JSON, omit `spec.queue_timeout_seconds` for the 24-hour default, pass `1..604800` for a custom wait limit, or pass `0` to disable queuing.
+- The queue deadline runs from admission until the first launch reservation; execution timeout and silence/elapsed rules begin when execution starts.
+- Stopping a queued job cancels it locally before launch without executing any command or contacting a remote target. Unchanged-key retries preserve the original IDs and queue deadline. The daemon must stay running to schedule or expire queued jobs.
 
-MCP/JSON single or batch submission omits `spec.queue_timeout_seconds` for the 86400-second default, sets 1–604800 seconds for a custom limit, or sets 0 to reject when full. The effective limit is persisted at admission separately from the immutable specification, preserving omission/idempotency bytes; unchanged-key retries return original Job/Run IDs and policy without extending the original deadline. Each accepted item keeps its own rules, deadline, session and result. Validation, queue capacity and disk-pressure failures retain indexed partial-admission semantics.
+## Submit independent commands together
 
-The queue deadline runs from durable admission until the first launch reservation. Expiry records `timeout` with an explicit queue-expiry detail and no runner/workload start. Execution timeout and elapsed/silence monitoring start with execution. `job.queue` exposes timeout, absolute deadline and one-based queued position; position is a snapshot, not a start-time estimate. Compact MCP results and Web details retain these fields.
-
-Use the normal stop command/tool/panel to cancel queued work. Before its first launch, a job with waiting enabled is cancelled locally without running a command or contacting a remote target, including a control-enabled attachment. Launching/running jobs retain existing exact-run stop semantics. Native launch uncertainty is never requeued; recovered external observers retain their original IDs and are not subject to the first-launch deadline again.
-
-The daemon must run to schedule/expire queued work. Restart preserves original order/IDs/deadlines and checks expiry before launch; backup restore instead orphans unfinished jobs without starting commands. Queued Goal members consume their original admission budget once and join the same all-member terminal wait; queuing supplies no consent or extra budget. Upgrade to schema v14 after older runs finish; published 0.1.19 does not support queuing. Migration preserves older jobs without a queue deadline and retains previously explicit deadlines; new defaults never apply retroactively to old jobs or retries.
-
-## Submit independent commands together (0.1.12+)
-
-Runtime 0.1.12+ supports `start-batch --file <json-file>` and MCP `job_start_batch`; use matching runtime/plugin versions. An older loaded daemon fails the batch capability preflight; finish active work and explicitly update/stop only that same profile before retrying.
-
-Create a JSON array of 1–16 ordinary start specifications, replacing `<absolute-project>` with each command's actual directory:
+Submit 1–16 independent job specifications in one request using `start-batch --file` or MCP `job_start_batch`. Save a JSON array to `batch.json` (each item requires a distinct `idempotency_key` and absolute `cwd`):
 
 ```json
 [
@@ -76,105 +69,53 @@ Create a JSON array of 1–16 ordinary start specifications, replacing `<absolut
 ]
 ```
 
-With the file saved as `batch.json`, use the source executable and an explicitly selected profile:
-
 ```bash
-target/release/agent-job-relay --state-dir "$PWD/.tmp/batch-demo" start-batch --file batch.json
+ajr start-batch --file batch.json
 ```
 
-Use `--file -` for bounded stdin input. Inside the actual ChatGPT Desktop chat terminal, `--wake` binds every item to that caller; otherwise each specification can carry its own explicit `session`. Per-item argv/shell choice, absolute cwd, env, timeout and initial monitor_rules use the same validation and execution behavior as a single job. There is no batch-wide cancellation or dependency scheduling.
-
-MCP takes `{"specs":[...],"binding":<fresh-current-caller-binding>}`. The binding supplies every item's session and missing cwd; explicit conflicting sessions reject the request before admission. Shared MCP rejects `wake_me=true`. OpenCode's caller hook supplies each item's actual caller session. Compact/full views retain the input mapping.
-
-Every item requires a distinct nonempty `idempotency_key` (at most 128 bytes); keys share the profile's existing single-job namespace. The encoded IPC request must fit 128 KiB. Invalid JSON/types, empty/oversized batches, missing/duplicate keys or conflicting caller bindings reject the entire request before any item is admitted. Once the envelope is valid, command/rule/session validation errors, key conflicts and quota failures are returned individually; later items are still attempted.
-
-Admission proceeds in input order using one transaction per item. Other submissions and running jobs may interleave. Each new item checks the 72-unfinished-job limit, or the eight-unfinished-job limit when that item explicitly disables waiting. There is no reserved batch capacity or rollback of accepted items. Short jobs may free slots during submission. `accepted` counts newly admitted **or already existing identical** jobs, not completed commands. CLI exits successfully when the request is processed, including partial/all item rejection; inspect `rejected` and each result.
-
-The response is `{"accepted":1,"rejected":1,"results":[{"index":0,"idempotency_key":"checks-001","accepted":true,"result":{"job":{...},"wake":{...}}},{"index":1,"idempotency_key":"tests-001","accepted":false,"error":"..."}]}`. Each zero-based index maps to the original input; accepted items retain independent Job/Run IDs, logs, rules, notifications and stopping.
-
-Keep the original keys and specifications, including sessions, after a lost response or interrupted admission. Resubmitting returns original IDs for committed items and attempts any uncommitted/rejected items again; these may become admissible when capacity changes. Changing settings under an existing key conflicts. A fresh binding after host replacement may change the session and therefore conflict: recover the original jobs' notifications explicitly instead of assigning new keys to uncertain work. Retrying a failed command with a new key is a deliberate new execution, not transport recovery.
+- Use `--file -` to read stdin. Inside a ChatGPT Desktop chat terminal, `--wake` binds every item to that chat; MCP takes `{"specs":[...],"binding":<fresh-binding>}`.
+- Invalid envelopes, missing/duplicate keys, or conflicting bindings reject the whole request before admission. Otherwise items are admitted independently in order, returning `{accepted, rejected, results: [{index, idempotency_key, accepted, result|error}]}`.
+- `accepted` counts both newly admitted and identical pre-existing jobs. After a lost response, retry the exact same keys and specifications to retrieve committed IDs and retry uncommitted items.
 
 ## Submit through MCP with same-chat notification
 
-Use one fresh terminal binding object for the caller and workspace.
+1. From the initiating chat's terminal, obtain a fresh caller/workspace binding: `ajr connect --cwd <absolute-project>`.
+2. Pass the returned `binding` object unchanged to `job_start` alongside `spec.command` (and optional `spec.title`, `spec.idempotency_key`, or overrides).
+3. Inspect the compact admission receipt (`job.job_id`, `wake.mode`, `feedback`), open the task panel beside the chat when supported, and end the turn.
+4. On completion notification, read the outcome directly; call `job_inspect` (or `full=true`) only if more evidence is needed.
 
-1. In this chat's terminal, run `agent-job-relay codex connect --cwd <absolute-project>`.
-2. Pass the returned `binding` object to `job_start` with only `spec.command` and any deliberate overrides.
-3. Retain `job.job_id`, follow `next_step` and end the turn for a long wake-bound job.
-4. Match/deduplicate the notification delivery ID and inspect bounded results.
+Shared-host MCP rejects `wake_me=true` and `job_connect_session` because its process environment cannot identify a chat. Load topic-specific runtime guidance with `ajr instructions [topic]` (`delegate`, `goal`, `feedback`, `remote`, `recovery`).
 
-```json
-{
-  "binding": { "session_key": "<fresh-key>", "cwd": "<absolute-project>" },
-  "spec": { "command": { "kind": "exec", "program": "cargo", "args": ["check"] } }
-}
-```
+## Wait with an active Goal
 
-Copy `binding` from the current terminal result; do not reconstruct identities or reuse another chat's object. `spec.cwd` can explicitly override its workspace. A conflicting `spec.session` is rejected. Nothing is stored as a global current chat or inferred from the shared server.
+When a ChatGPT Desktop chat has an active Goal without pause consent, `ajr connect --request-label "<brief task>"` returns `status=needs_confirmation`. The Agent asks once via `job_goal_consent`; one natural affirmative reply covers remaining rounds of the same request for the lifetime of that Goal. Reconnect with `--request-id <id>` for each round, submit the binding, acknowledge the native Goal pause, and yield. See [Goal waiting](goal-waiting.md).
 
-The compatible alternative is `session connect --brief` from the same terminal, then passing its `session_key` as `spec.session` together with explicit command and absolute `spec.cwd`.
+## Manage Codex sessions (experimental)
 
-Load applicable guidance with the selected launcher’s `instructions <topic>`, or run `instructions` for the index. Read-only tools can be called directly. MCP receipts are compact by default. Use `full=true` for complete diagnostic records, including rule application, delivery history and Goal audits.
+Open **Codex sessions** in `ajr ui` to check account quota windows, opt individual chats into automatic resume after quota recovery, or queue prompts and images for new ordinary or Goal chats under **Deferred messages**. See [Codex sessions](codex-sessions.md).
 
-For each accepted Job/Run, check the admission state, `wake.mode`, and `feedback` rules, including application and source evidence. Yield for a host-bound run. With inbox or unavailable continuation, give the Job ID and the inspection entry point. Read the exact-run outcome from the final notification first. Use `job_inspect` if supporting evidence is needed, and its log/event cursors or `full=true` for further detail. Use `instructions feedback` for milestone planning and rule syntax. See [planning and receipts](progress.md#choose-and-verify-feedback-before-yielding) and the [native Goal re-pause protocol](goal-waiting.md#5-report-intermediate-feedback-and-pause-again).
+## Remote tasks and workflow observation
 
-Shared-host MCP rejects `wake_me=true` and `job_connect_session`; its environment cannot establish the caller. Advanced dedicated per-session MCP can use inherited-context wake, as described in [protocol](protocol.md#client-convenience-no-wire-version-change). Ordinary background execution without continuation uses no session/wake option.
-
-For a CLI submission from the current ChatGPT Desktop chat's terminal, use `start --wake --cwd <absolute-project> -- <program> <args...>`. This is a distinct route; a successful CLI run does not qualify an MCP acceptance test.
-
-## Wait with an active goal
-
-Ordinary terminal `connect --request-label <brief-task>` returns `needs_confirmation` for an active goal without pause permission. `job_goal_consent` asks once through negotiated native input or an Agent host question; a natural affirmative reply covers later rounds of the same request for the lifetime of the original Goal. Reconnect with `--request-id <id>` for each round, submit its binding, acknowledge the originating native pause and end the turn. Put requested post-command delays inside each background workload. Plugin messages cannot provide consent. Pending input creates no jobs/waits and must not trigger repeated questions, polling or blocked status. See [goal waiting](goal-waiting.md).
-
-## Manage Codex sessions and auto resume
-
-Open **Codex 会话** in the Web UI to inspect quota windows, opt individual chats into automatic recovery or add a new ordinary or Goal chat under **延迟发送**. The new-chat composer accepts a workspace, prompt and images. Each operation waits for verified account quota. [Session guide and verification limits](codex-sessions.md)
+Launch or attach to pinned remote commands over authenticated stdio (`remote init` / `remote serve`) or observe an existing GitHub Actions attempt read-only via `start-spec --file` or MCP `job_start`. See [remote execution](remote-execution.md).
 
 ## Recover notifications
 
-From the same chat's terminal:
+After a host restart or invalidated endpoint, run from the **same chat's terminal**:
 
 ```bash
-agent-job-relay codex connect --recover
-agent-job-relay codex connect --recover --apply
+ajr connect --recover
+ajr connect --recover --apply
 ```
 
-The compatible alternative is `session recover [--apply]`. Add `--full` for the complete registration and recovery audit. The first command refreshes/probes the current binding and previews eligible targets without moving deliveries or sending a chat message. Apply restores only the matching logical chat/caller/host. It preserves delivery IDs, original expiry and attempt history; accepted/expired events and live claims are excluded. Commands are never rerun. Use `--after` with returned pagination. MCP accepts `job_recover_session` with the same fresh `binding` object; the compatible `session_key` argument remains available.
+The first command previews eligible targets without modifying anything; `--apply` restores matching deliveries for that logical chat while preserving delivery IDs, original expiry, and attempt history (excluding accepted/expired events and live claims). Commands are never rerun. MCP supports the same flow via `job_recover_session` with a fresh `binding`.
 
-Automatic bindings opt into delivery-time lease renewal after verifying the same endpoint owner/fingerprint/capability and current claim. There is no periodic host scan. A changed host endpoint or invalidated binding needs explicit recovery; manual registrations default to no renewal. The installed active-job restart/rebind scenario passed; results completed while the host is closed and real multi-day renewal remain unverified. See [live evidence](live-e2e.md).
+- Temporary delivery errors retry with bounded exponential backoff until the 24-hour event TTL; identity failures pause in `retry_wait` for recovery; unsupported capabilities dead-letter immediately.
+- Inspect deliveries with `ajr delivery list --job-id "$JOB_ID"` and `ajr delivery attempts "$DELIVERY_ID"`. Explicit `ajr delivery retry "$DELIVERY_ID"` renews TTL without rerunning the job.
+- Automatic bindings renew their 24-hour lease at delivery time after verifying the same endpoint fingerprint and capability.
 
-Temporary delivery failures retry with bounded backoff until the event's 24-hour TTL. Identity failures pause for recovery and unsupported capabilities stop immediately. Inspect a job's deliveries with `delivery list --job-id "$JOB_ID"`; use `delivery attempts "$DELIVERY_ID"` for history. Explicit `delivery retry "$DELIVERY_ID"` renews TTL and keeps ID/history without rerunning the job. This is separate from recovery, which preserves the original TTL.
+## Advanced session, daemon, and data commands
 
-## Advanced session and daemon operations
-
-Manual inbox registration is available for hosts that cannot provide the automatic binding:
-
-```bash
-agent-job-relay codex session register --agent codex_cli --session-id demo-thread --instance-id demo-instance --host-id local
-```
-
-Use the returned `session.key` as SESSION_KEY, not the logical session_id:
-
-```bash
-agent-job-relay codex session probe "$SESSION_KEY"
-agent-job-relay codex start --session "$SESSION_KEY" -- echo notified
-agent-job-relay codex inbox "$SESSION_KEY"
-```
-
-For actual integrations, use explicit real identities. Manual registrations default to a one-hour lease, with a 24-hour maximum. ChatGPT Desktop additionally requires an authorized endpoint/caller and `--experimental`; its private API may change. Low-level `target add --replay` / `target rebind` are advanced operations with different replay semantics; see [protocol](protocol.md).
-
-`daemon stop` stops dispatch only; runners continue and persist results. A later submission restarts the daemon. Runtime 0.1.12+ runtime-starting entries also replace older daemons in the same profile after version/identity/migration checks; versions before 0.1.12 need the manual stop fallback. Foreground `daemon` is available for diagnosis, with no login service installed. Preserve failed jobs rather than switching state or replaying them. See [updating](updating.md#before-updating) for safe upgrades.
-
-For exact MCP tool schemas, byte limits, storage/delivery states and legacy compatibility, see [protocol](protocol.md). Command output is untrusted data; operational and containment limits are in [security](security.md) and [limitations](limitations.md).
-
-## OpenCode and Claude source frameworks
-
-For OpenCode V1, use the plugin's actual tool-context binding and MCP tools; ChatGPT Desktop `session connect`/`wake_me` is not its workflow. For Claude Code, the experimental skill uses the real substituted session ID and an inbox-only binding, with explicit result inspection and no automatic wake promise. See [host setup and capability limits](host-plugins.md). These development packages do not install a second execution runtime.
-
-## Automatic data maintenance
-
-The daemon automatically archives eligible terminal history and creates rolling local backups; no recurring manual command is required. Use `data status` through the selected command prefix for budgets/backup IDs/errors, `data policy` for configuration previews, `data backup` for an additional snapshot and `data check` for explicit integrity validation. Existing history/log queries include cold records. Upgrade/restore instructions and the default policy are in [data maintenance](data-maintenance.md); runtime 0.1.20+ uses schema v14, current development source uses v15 for the Codex session registry, published 0.1.17–0.1.19 use v12, earlier 0.1.12–0.1.16 use v11 and 0.1.11 uses v9; finish older runs before migration.
-
-## Remote commands and workflow attempts (0.1.12+)
-
-Use [remote execution](remote-execution.md) for provisioning, JSON launch/attach specifications, SSH/custom transport, observation deadlines and exact-run stopping. The same specs work through `start-spec --file`, MCP `job_start` and batch submission. The host binding supplies the local workspace and initiating session; remote cwd/env/rules stay inside the remote launch spec. No Agent polling loop is needed. A copied remote native executable is sufficient; GitHub Actions observation needs only local `gh`.
+- **Manual inbox registration:** `ajr session register --agent codex_cli --session-id <id> --instance-id <id> --host-id <id>`, then use the returned `session.key` with `start --session` and `inbox <session-key>`.
+- **Daemon lifecycle:** `ajr daemon start` starts/reuses the profile daemon without a job; `ajr daemon stop` stops dispatch and Web access while detached runners continue persisting results. Runtime-starting commands automatically replace older same-profile daemons after version and schema checks.
+- **Data maintenance:** The daemon automatically archives old completed history and rotates verified daily local backups. Inspect or configure via `ajr data status`, `ajr data policy`, `ajr data backup`, and `ajr data check`. See [data maintenance](data-maintenance.md).
+- **OpenCode & Claude Code:** OpenCode V1 binds callers automatically via its tool hook (`relay_recover` for recovery); Claude Code uses `${CLAUDE_SESSION_ID}` in inbox-only mode. See [host plugins](host-plugins.md).
