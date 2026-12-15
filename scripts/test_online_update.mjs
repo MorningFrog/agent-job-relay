@@ -46,7 +46,10 @@ function host(version, enabled = true) {
   const state = { version, enabled, calls: [], failAdd: false, loseAck: false };
   state.run = async (_program, args) => {
     state.calls.push(args);
-    if (args[1] === "list") return JSON.stringify({ installed: state.version ? [{ pluginId: "agent-job-relay@agent-job-relay", version: state.version, enabled: state.enabled }] : [] });
+    if (args[1] === "list") {
+      if (args[args.indexOf("--marketplace") + 1] !== "agent-job-relay") throw new Error("unrelated marketplace unavailable");
+      return JSON.stringify({ installed: state.version ? [{ pluginId: "agent-job-relay@agent-job-relay", version: state.version, enabled: state.enabled }] : [] });
+    }
     if (args[1] === "marketplace") {
       if (args[2] === "add" && state.failAdd) throw new Error("injected fetch failure");
       return "{}";

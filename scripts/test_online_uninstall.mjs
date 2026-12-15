@@ -21,7 +21,10 @@ function host({ shared = false, foreign = false } = {}) {
       if (state.loseMarketAck) { state.loseMarketAck = false; throw new Error("lost marketplace acknowledgement"); }
       return "{}";
     }
-    if (args[1] === "list") return JSON.stringify({ installed: [...(state.plugin ? [state.plugin] : []), ...(state.shared ? [{ pluginId: "other@agent-job-relay", marketplaceName: "agent-job-relay" }] : [])] });
+    if (args[1] === "list") {
+      if (args[args.indexOf("--marketplace") + 1] !== "agent-job-relay") throw new Error("unrelated marketplace unavailable");
+      return JSON.stringify({ installed: [...(state.plugin ? [state.plugin] : []), ...(state.shared ? [{ pluginId: "other@agent-job-relay", marketplaceName: "agent-job-relay" }] : [])] });
+    }
     assert.equal(args[1], "remove");
     state.plugin = undefined;
     if (state.losePluginAck) { state.losePluginAck = false; throw new Error("lost plugin acknowledgement"); }

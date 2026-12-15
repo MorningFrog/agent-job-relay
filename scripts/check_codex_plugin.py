@@ -157,7 +157,7 @@ async def run(binary, codex, marketplace=None, registry=None):
             removal = False
             if marketplace:
                 command([codex, "plugin", "remove", "agent-job-relay@agent-job-relay", "--json"], "public-plugin-remove")
-                installed = json.loads(command([codex, "plugin", "list", "--json"], "public-plugin-list-after-remove"))
+                installed = json.loads(command([codex, "plugin", "list", "--marketplace", "agent-job-relay", "--json"], "public-plugin-list-after-remove"))
                 if any(item["pluginId"] == "agent-job-relay@agent-job-relay" for item in installed["installed"]) or cache.exists():
                     raise RuntimeError("public Codex removal did not remove the exact installed plugin/cache")
                 removal = True

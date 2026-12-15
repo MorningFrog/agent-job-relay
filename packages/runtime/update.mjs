@@ -170,10 +170,16 @@ export async function inspectMarketplace(codex, runCommand = run) {
   return { version: descriptor.version, root: market.root };
 }
 
-async function installedPlugin(codex, runCommand = run) {
-  const data = JSON.parse(await runCommand(codex, ["plugin", "list", "--json"]));
+async function marketplacePlugins(codex, runCommand) {
+  // An unfiltered list can block on unrelated remote marketplaces.
+  const data = JSON.parse(await runCommand(codex, ["plugin", "list", "--marketplace", "agent-job-relay", "--json"]));
   if (!Array.isArray(data.installed)) throw new Error("Codex returned an unsupported plugin list");
-  return data.installed.find(item => item.pluginId === selector);
+  return data.installed;
+}
+
+async function installedPlugin(codex, runCommand = run) {
+  const plugins = await marketplacePlugins(codex, runCommand);
+  return plugins.find(item => item.pluginId === selector);
 }
 
 export async function updateMarketplace(codex, target, before, enabled, record, runCommand = run) {
@@ -420,11 +426,10 @@ async function updateInner(request) {
 
 async function removalState(codex, runCommand = run) {
   const marketplace = await inspectMarketplace(codex, runCommand);
-  const data = JSON.parse(await runCommand(codex, ["plugin", "list", "--json"]));
-  if (!Array.isArray(data.installed)) throw new Error("Codex returned an unsupported plugin list");
-  const plugin = data.installed.find(item => item.pluginId === selector);
+  const plugins = await marketplacePlugins(codex, runCommand);
+  const plugin = plugins.find(item => item.pluginId === selector);
   if (plugin && (plugin.marketplaceSource?.sourceType !== "git" || plugin.marketplaceSource.source !== repository)) throw new Error("Installed plugin has an unknown/local/foreign source; remove it through its original host route or use --cli-only");
-  const shared = data.installed.some(item => item.pluginId !== selector && (item.marketplaceName === "agent-job-relay" || item.pluginId?.endsWith("@agent-job-relay")));
+  const shared = plugins.some(item => item.pluginId !== selector && (item.marketplaceName === "agent-job-relay" || item.pluginId?.endsWith("@agent-job-relay")));
   return { marketplace, plugin, shared };
 }
 
