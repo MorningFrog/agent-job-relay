@@ -3,7 +3,7 @@ import { useLocale } from "../LocaleProvider.jsx";
 import { FeedbackDisclosure, FeedbackHeading } from "./FeedbackLayout.jsx";
 import { Icon } from "./Icons.jsx";
 
-export function AiResult({ job }) {
+export function AiResult({ job, onOpenAi }) {
   const { t } = useLocale();
   const { target, result } = job.ai;
   const task = job.command.task;
@@ -46,6 +46,9 @@ export function AiResult({ job }) {
       {result?.changed_count === 0 && <p className="feedback-signal">
         <Icon name="check" size={14} />{t("No file changes")}
       </p>}
+      {onOpenAi && <div className="ai-result-actions">
+        <button type="button" className="button" onClick={onOpenAi}>{t("Open AI tools")}<Icon name="arrow" size={13} /></button>
+      </div>}
     </div>
     <div className="feedback-disclosures">
       {longSummary && <FeedbackDisclosure title={t("Full summary")}><p className="ai-summary">{summary}</p></FeedbackDisclosure>}

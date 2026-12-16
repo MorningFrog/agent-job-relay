@@ -460,11 +460,12 @@ test("delegation evidence stays in Output and long answers remain available on d
     ai:{target:{binary:{tool:"custom"},model:"tiny",mode:"read-only"},
       result:{reported_model:"tiny",summary,base_commit:"same-revision",head:"same-revision"}}};
   const render = tab => renderToStaticMarkup(React.createElement(TaskDetail, {
-    selected:job.job_id,detail:{job},tab,streamName:"stdout",
+    selected:job.job_id,detail:{job},tab,streamName:"stdout",onOpenAi:() => {},
   }), "en");
   const output = render("output");
   assert.match(output, /fourth…/);
   assert.match(output, /final line/);
+  assert.match(output, /Open AI tools/);
   assert.equal(output.split("same-revision").length - 1, 1);
-  assert.doesNotMatch(render("events"), /final line|same-revision/);
+  assert.doesNotMatch(render("events"), /final line|same-revision|Open AI tools/);
 });

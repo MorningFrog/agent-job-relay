@@ -27,7 +27,7 @@ function feedbackHint(detail, t) {
 }
 
 export function TaskDetail({ selected, token, detail, busy, tab, streamName, form, grace,
-  mutate, setForm, setStreamName, setTab, setGrace, closeDetail }) {
+  mutate, setForm, setStreamName, setTab, setGrace, closeDetail, onOpenAi }) {
   const { t, date } = useLocale();
   const job = detail?.job;
   const active = job && !terminal.has(job.status);
@@ -41,7 +41,13 @@ export function TaskDetail({ selected, token, detail, busy, tab, streamName, for
   const stopObservation = isWorkflow(job?.command?.kind) ||
     (job?.command?.kind === "remote" && job.command.remote?.intent?.kind === "attach" && !job.command.remote.intent.allow_stop);
   const stale = active && detail.observation?.sampled_at && Date.now() - detail.observation.sampled_at > 5000;
-  return selected && <section className="panel detail" id="task-detail" aria-label={t("Task details")}>
+  return selected && <section className="panel detail" id="task-detail" aria-label={t("Task details")}
+    onKeyDown={event => {
+      if (event.key !== "Escape" || event.defaultPrevented || form) return;
+      if (["INPUT", "TEXTAREA", "SELECT"].includes(event.target?.tagName)) return;
+      event.preventDefault();
+      closeDetail();
+    }}>
     <div className="section-heading detail-heading">
       <div><span className="eyebrow">{t("Task details")}</span><h2>{job ? taskTitle(job, t) : t("Loading…")}</h2></div>
       <button className="icon-button" aria-label={t("Close task details")} onClick={closeDetail}><Icon name="close" /></button>
@@ -85,7 +91,7 @@ export function TaskDetail({ selected, token, detail, busy, tab, streamName, for
       </div>
       <div id="task-tab-content" role="tabpanel" aria-labelledby={`task-tab-${tab}`}>
         {tab === "output" && <TerminalOutput key={job.job_id} job={job} observation={detail.observation} active={active}
-          streamName={streamName} setStreamName={setStreamName} token={token} />}
+          streamName={streamName} setStreamName={setStreamName} token={token} onOpenAi={onOpenAi} />}
         {tab === "progress" && <TaskProgress detail={detail} />}
         {tab === "feedback" && <div className="feedback-view" key={job.job_id}>
           <NotificationStatus detail={detail} token={token} />

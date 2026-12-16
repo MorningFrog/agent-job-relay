@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useLocale } from "../LocaleProvider.jsx";
 import { api, observeTask, streamSessions } from "../transport.js";
 import { Icon } from "./Icons.jsx";
@@ -16,12 +16,47 @@ import "./SessionsPage.css";
 export function SessionsPage({ token, onConnection }) {
   const { t, date, formatError } = useLocale();
   const [overview, setOverview] = useState(null);
-  const [detail, setDetail] = useState(null);
+  const [sample, setSample] = useState(null);
   const [selected, setSelected] = useState(null);
+  const detail = sample?.thread_id === selected ? sample : null;
   const [error, setError] = useState("");
   const [actionError, setActionError] = useState("");
   const [busy, setBusy] = useState(false);
   const [filters, setFilters] = useState({ state: "all", workspace: "", mode: "all" });
+  const returnFocusSession = useRef(null);
+  const scrolledSession = useRef(null);
+  const sessionsFiltered = filters.state !== "all" || filters.mode !== "all" || Boolean(filters.workspace);
+  function clearFilters() {
+    setFilters({ state: "all", workspace: "", mode: "all" });
+  }
+  function closeSessionDetail() {
+    returnFocusSession.current = selected;
+    scrolledSession.current = null;
+    setSelected(null);
+    setSample(null);
+  }
+  useEffect(() => {
+    if (selected && detail) {
+      returnFocusSession.current = null;
+      if (scrolledSession.current !== selected) {
+        scrolledSession.current = selected;
+        if (globalThis.matchMedia?.("(max-width: 1250px)")?.matches) {
+          const behavior = globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches ? "auto" : "smooth";
+          document.getElementById("session-detail")?.scrollIntoView?.({ block: "nearest", behavior });
+        }
+      }
+    } else if (!selected) {
+      scrolledSession.current = null;
+      if (returnFocusSession.current) {
+        const id = returnFocusSession.current;
+        returnFocusSession.current = null;
+        const row = [...document.querySelectorAll(".session-main[data-thread-id]")].find(
+          (el) => el.dataset.threadId === id,
+        );
+        row?.focus?.({ preventScroll: !globalThis.matchMedia?.("(max-width: 1250px)")?.matches });
+      }
+    }
+  }, [selected, detail]);
 
   useEffect(
     () =>
@@ -30,7 +65,7 @@ export function SessionsPage({ token, onConnection }) {
         token,
         onSample: (value) => {
           setOverview(value.overview);
-          setDetail(value.detail);
+          setSample(value.detail);
         },
         onConnection,
         onError: setError,
@@ -112,7 +147,7 @@ export function SessionsPage({ token, onConnection }) {
       <div className={`workspace ${selected && detail ? "with-detail" : ""}`}>
         <section className="panel task-panel" aria-label={t("Codex session list")}>
           <div className="section-heading">
-            <h2>{t("Sessions")}<span className="count">{sessions.length}</span></h2>
+            <h2>{t("Sessions")}<span className="count">{sessionsFiltered ? `${displayed.length} / ${sessions.length}` : sessions.length}</span></h2>
             <button className="button" disabled={busy} onClick={() => mutate({ op: "codex_session_refresh" })}>
               <Icon name="pulse" size={14} />{t("Scan now")}</button>
           </div>
@@ -127,7 +162,13 @@ export function SessionsPage({ token, onConnection }) {
               <option value="goal">Goal</option>
             </select>
             <input aria-label={t("Filter by workspace")} placeholder={t("Workspace directory…")} value={filters.workspace} onChange={(e) => setFilters({ ...filters, workspace: e.target.value })} />
+            {sessionsFiltered && displayed.length > 0 && <button type="button" className="button" onClick={clearFilters}>{t("Clear filters")}</button>}
           </div>
+          {sessionsFiltered && (
+            <p className="muted small sessions-filter-status" aria-live="polite">
+              {t("Showing {shown} of {total} sessions", { shown: displayed.length, total: sessions.length })}
+            </p>
+          )}
           {targets.length > 0 && (
             <div className="sessions-bulk">
               <span className="muted small">{t("Sessions paused by quota: {length}", { length: targets.length })}</span>
@@ -147,11 +188,12 @@ export function SessionsPage({ token, onConnection }) {
             {displayed.map((s) => (
               <div key={s.thread_id} className={`session-row ${selected === s.thread_id ? "chosen" : ""}`}>
                 <button
+                  data-thread-id={s.thread_id}
                   className="session-main"
                   aria-label={`${s.name || s.thread_id} · ${t(sessionNames[s.state]) || s.state}`}
                   aria-expanded={selected === s.thread_id}
                   aria-controls={selected === s.thread_id ? "session-detail" : undefined}
-                  onClick={() => setSelected(selected === s.thread_id ? null : s.thread_id)}
+                  onClick={() => selected === s.thread_id ? closeSessionDetail() : setSelected(s.thread_id)}
                 >
                   <span className="command-icon"><Icon name="terminal" /></span>
                   <span>
@@ -188,12 +230,13 @@ export function SessionsPage({ token, onConnection }) {
           {!displayed.length && (
             <div className="empty">
               <Icon name="terminal" size={32} />
-              <h3>{sessions.length ? t("No matching sessions") : t("No Codex sessions discovered yet")}</h3>
+              <h3>{sessionsFiltered || sessions.length ? t("No matching sessions") : t("No Codex sessions discovered yet")}</h3>
               <p>
-                {sessions.length
+                {sessionsFiltered || sessions.length
                   ? t("Try a different status, mode or workspace filter.")
                   : t("The runtime finds sessions when it connects to local Codex.")}
               </p>
+              {sessionsFiltered && <button type="button" className="button empty-action" onClick={clearFilters}>{t("Clear filters")}</button>}
             </div>
           )}
         </section>
@@ -202,7 +245,7 @@ export function SessionsPage({ token, onConnection }) {
             session={detail}
             busy={busy}
             mutate={mutate}
-            close={() => { setSelected(null); setDetail(null); }}
+            close={closeSessionDetail}
           />
         )}
       </div>

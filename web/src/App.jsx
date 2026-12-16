@@ -19,6 +19,7 @@ import {
   taskTitle,
   ruleSummary,
 } from "./view.js";
+import { emptyAiDraft } from "./ai.js";
 import { Icon, Badge } from "./components/Icons.jsx";
 import { TaskDetail } from "./components/TaskDetail.jsx";
 import { PageHeader } from "./components/PageHeader.jsx";
@@ -66,8 +67,27 @@ export default function App() {
     [createdBefore, setCreatedBefore] = useState(""), [searchResult, setSearchResult] = useState(null),
     [searchBusy, setSearchBusy] = useState(false), [searchScanned, setSearchScanned] = useState(0),
     [searchError, setSearchError] = useState("");
+  const [aiDraft, setAiDraft] = useState(emptyAiDraft);
+  const aiKeyRef = useRef(null);
+  const prevToken = useRef(token);
+  const returnFocusJob = useRef(null);
   const searchGeneration = useRef(0);
-  const searching = Boolean(filter || status !== "all" || project || createdAfter || createdBefore);
+  const advancedFilterCount = Number(Boolean(project)) + Number(Boolean(createdAfter)) + Number(Boolean(createdBefore));
+  const searching = Boolean(filter || status !== "all" || advancedFilterCount > 0);
+  function clearFilters() {
+    setFilter("");
+    setStatus("all");
+    setProject("");
+    setCreatedAfter("");
+    setCreatedBefore("");
+  }
+  useEffect(() => {
+    if (prevToken.current !== token) {
+      prevToken.current = token;
+      setAiDraft(emptyAiDraft());
+      aiKeyRef.current = null;
+    }
+  }, [token]);
   const searchQuery = { text: filter, status: status === "all" ? null : status, cwd: project || null,
     created_after: createdAfter ? new Date(createdAfter).getTime() : null,
     created_before: createdBefore ? new Date(createdBefore).getTime() : null };
@@ -169,10 +189,31 @@ export default function App() {
     setTab(page === "alerts" ? "events" : "output");
   }
   function closeDetail() {
+    returnFocusJob.current = selected;
     setSelected(null);
     setDetail(null);
     setForm(null);
   }
+  useEffect(() => {
+    if (selected) {
+      returnFocusJob.current = null;
+      if (!compact) return;
+      const row = [...document.querySelectorAll(".task-row[data-job-id]")].find(
+        (el) => el.dataset.jobId === selected,
+      );
+      const target = row || document.getElementById("task-detail");
+      const behavior = globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches ? "auto" : "smooth";
+      target?.scrollIntoView?.({ block: "nearest", behavior });
+    } else if (returnFocusJob.current) {
+      const id = returnFocusJob.current;
+      returnFocusJob.current = null;
+      const row = [...document.querySelectorAll(".task-row[data-job-id]")].find(
+        (el) => el.dataset.jobId === id,
+      );
+      row?.focus?.({ preventScroll: !compact });
+      if (compact) row?.scrollIntoView?.({ block: "nearest" });
+    }
+  }, [selected, compact]);
   async function loadMore() {
     setBusy(true);
     try {
@@ -199,6 +240,8 @@ export default function App() {
     } catch (error) { if (generation === searchGeneration.current) setSearchError(error); }
     finally { if (generation === searchGeneration.current) setSearchBusy(false); }
   }
+  const recentWorkspaces = [...new Set(jobs.map((j) => j.cwd).filter(Boolean))];
+  const selectedInList = displayed.some((j) => j.job_id === selected);
   const detailPanel = (
     <TaskDetail
       selected={selected}
@@ -215,6 +258,7 @@ export default function App() {
       setTab={setTab}
       setGrace={setGrace}
       closeDetail={closeDetail}
+      onOpenAi={() => navigate("ai")}
     />
   );
 
@@ -360,7 +404,8 @@ export default function App() {
           <div className="error">{t("Run the ui command in your terminal to open the local panel with access credentials.")}</div>
         )}
         {page === "ai" ? (
-          <AiPage key={token} token={token} openJob={id => { navigate("tasks"); choose(id); setFilter(""); setProject(""); setCreatedBefore(""); setCreatedAfter(""); setStatus("all"); }} />
+          <AiPage key={token} token={token} draft={aiDraft} setDraft={setAiDraft} idempotencyKey={aiKeyRef}
+            recentWorkspaces={recentWorkspaces} openJob={id => { navigate("tasks"); choose(id); clearFilters(); }} />
         ) : page === "sessions" ? (
           <SessionsPage token={token} onConnection={setSessionsConnection} />
         ) : page === "runtime" ? (
@@ -370,20 +415,31 @@ export default function App() {
             <div className={`workspace ${selected ? "with-detail" : ""}`}>
               <section className="panel task-panel">
                 <div className="section-heading">
-                  <h2>{t("Tasks")}<span className="count">{jobs.length}</span>
+                  <h2>{t("Tasks")}<span className="count">{searching && !searchBusy ? displayed.length : jobs.length}</span>
                   </h2>
                   <span className="muted small">
                     {date(overview?.sampled_at)}
                   </span>
                 </div>
-                <details className="history-filters"><summary>{t("Directory and date range")}</summary>
+                <details className="history-filters"><summary>{t("Directory and date range")}{advancedFilterCount > 0 && <span className="count">{advancedFilterCount}</span>}</summary>
                   <div className="toolbar">
                     <label>{t("Project directory")}<input aria-label={t("Filter by project directory")} value={project} onChange={e => setProject(e.target.value)} placeholder={t("Directory contains…")} /></label>
                     <label>{t("Created after")}<input aria-label={t("Created after")} type="datetime-local" value={createdAfter} onChange={e => setCreatedAfter(e.target.value)} /></label>
                     <label>{t("Created before")}<input aria-label={t("Created before")} type="datetime-local" value={createdBefore} onChange={e => setCreatedBefore(e.target.value)} /></label>
                   </div>
                 </details>
-                {searching && <p className="muted small history-search-status" role="status">{searchBusy ? t("Searching full history, including archives…") : t("Full history search, including archives")}{t(" · Records scanned: {count}", { count: searchScanned })}</p>}
+                {searching && (
+                  <div className="history-search-status" role="status">
+                    <span className="muted small">
+                      {searchBusy ? t("Searching full history, including archives…") : t("Full history search, including archives")}
+                      {!searchBusy && t(" · Matches: {count}", { count: displayed.length })}
+                      {t(" · Records scanned: {count}", { count: searchScanned })}
+                    </span>
+                    {(displayed.length > 0 || searchBusy || searchError) && (
+                      <button type="button" className="text-action" onClick={clearFilters}>{t("Clear filters")}</button>
+                    )}
+                  </div>
+                )}
                 {searchError && <p className="notice" role="alert">{formatError(searchError)}</p>}
                 <div className="toolbar">
                   <div className="search">
@@ -394,6 +450,16 @@ export default function App() {
                       value={filter}
                       onChange={(e) => setFilter(e.target.value)}
                     />
+                    {filter && (
+                      <button
+                        type="button"
+                        className="icon-button search-clear"
+                        aria-label={t("Clear search")}
+                        onClick={() => setFilter("")}
+                      >
+                        <Icon name="close" size={13} />
+                      </button>
+                    )}
                   </div>
                   <select
                     aria-label={t("Filter by task status")}
@@ -416,7 +482,7 @@ export default function App() {
                       <p className="muted small">{t("No recent alerts in active storage. Open an archived task to see its full event history.")}</p>
                     )}
                     {overview?.recent_alerts?.map((e) => (
-                      <button key={e.event_id} onClick={() => choose(e.job_id)}>
+                      <button key={e.event_id} className={selected === e.job_id ? "chosen" : undefined} onClick={() => choose(e.job_id)}>
                         <Icon name="bell" size={16} />
                         <span>
                           <strong>
@@ -433,6 +499,9 @@ export default function App() {
                     ))}
                   </div>
                 )}
+                {compact && selected && !selectedInList && (
+                  <div className="compact-orphan-detail">{detailPanel}</div>
+                )}
                 <div className="task-table">
                   <div className="table-heading">
                     <span>{t("Task / Working directory")}</span>
@@ -442,6 +511,7 @@ export default function App() {
                   {displayed.map((j) => (
                     <React.Fragment key={j.job_id}>
                       <button
+                        data-job-id={j.job_id}
                         className={`task-row ${selected === j.job_id ? "chosen" : ""}`}
                         aria-expanded={
                           compact ? selected === j.job_id : undefined
@@ -484,10 +554,11 @@ export default function App() {
                       {searching || jobs.length ? t("No matching tasks") : t("Background tasks will appear here")}
                     </h3>
                     <p>
-                      {jobs.length
+                      {searching || jobs.length
                         ? t("Try another search term or status.")
                         : t("Submit a task through the plugin or terminal to inspect and manage it here.")}
                     </p>
+                    {searching && <button type="button" className="button empty-action" onClick={clearFilters}>{t("Clear filters")}</button>}
                   </div>
                 )}
                 {searching && searchResult?.more && <div className="table-footer"><button className="button" disabled={searchBusy} onClick={loadSearchMore}>{t("Continue searching older tasks")}</button></div>}

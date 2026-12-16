@@ -54,6 +54,18 @@
 .ai-body, .ai-form form, .ai-options { display: grid; gap: 14px; min-width: 0; }
 .ai-body { padding: 0 22px 22px; overflow-wrap: anywhere; }
 .ai-body .error { margin: 0; }
+.ai-status-note {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 7px;
+  background: #eaf7f0;
+  border: 1px solid #ccebd9;
+  color: #236651;
+  font-size: 11px;
+}
 .ai-config, .ai-models { border: 1px solid #e4e7ee; border-radius: 8px; overflow: hidden; }
 .ai-config form { padding-top: 4px; }
 .ai-body .ai-install-path {
@@ -93,11 +105,15 @@
 .ai-form .button { justify-self: start; }
 .ai-form input, .ai-form select, .ai-form textarea { min-width: 0; font-size: 12px; font-weight: 400; }
 .ai-form input:not([type=checkbox]), .ai-form select { min-height: 34px; }
-.ai-search { position: relative; }
-.ai-search svg { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: #8c93a7; }
-.ai-search input { padding-left: 36px; }
+.ai-search-block { display: grid; gap: 6px; }
+.ai-search { position: relative; display: block; }
+.ai-search > svg { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: #8c93a7; pointer-events: none; }
+.ai-search input { width: 100%; padding-left: 36px; padding-right: 30px; }
+.ai-search input::-webkit-search-cancel-button { display: none; }
+.ai-search-clear { position: absolute; right: 5px; top: 50%; transform: translateY(-50%); padding: 4px; }
+.ai-filter-status { font-size: 11px; color: #68748c; }
 .ai-models { max-height: 275px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: #d7d6e8 transparent; }
-.ai-models p { padding: 15px; text-align: center; }
+.ai-models-empty { margin: 0; padding: 16px; text-align: center; }
 .ai-models button { grid-template-columns: auto minmax(0, 1fr) minmax(0, 38%); gap: 12px; padding: 10px 14px; }
 .ai-models button:first-child { border-top: none; }
 .ai-models small, .ai-models code { display: block; margin-top: 2px; }
@@ -114,6 +130,7 @@
 .ai-models [aria-pressed=true] .ai-tick { background: #7868d5; color: white; border-color: transparent; }
 .ai-delegate { margin-top: 4px; padding-top: 18px; border-top: 1px solid #edf0f5; }
 .ai-delegate h3 { font-size: 15px; }
+.ai-delegate-meta { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .ai-options { grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); align-items: end; }
 .ai-page .ai-boundary {
   padding: 9px 12px;
@@ -123,6 +140,7 @@
   color: #545d74;
 }
 .ai-delegate-submit { gap: 10px 16px; }
+.ai-page .ai-readiness { margin: -6px 0 0; color: #717b91; }
 @media (max-width: 880px) {
   .ai-page { grid-template-columns: minmax(0, 1fr); }
   .ai-installations { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(225px, 100%), 1fr)); }

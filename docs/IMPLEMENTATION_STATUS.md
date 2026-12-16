@@ -19,7 +19,7 @@ Read [PROJECT_SPEC.md](../PROJECT_SPEC.md), [architecture](architecture.md), and
 
 | Area | Current behavior |
 |---|---|
-| Local AI delegation | CLI/MCP discovery, pinned turns and follow-ups, approved candidate selection, isolated worktrees, Git audit, request budgets and bilingual Web controls. See [usage](ai-delegation.md) and [qualification](live-e2e.md#local-ai-delegation). |
+| Local AI delegation | CLI/MCP discovery, pinned turns and follow-ups, approved candidate selection, isolated worktrees, Git audit and request budgets. The bilingual Web panel keeps in-memory drafts, requires task-specific authorization and displays results in Output. See [usage](ai-delegation.md) and [qualification](live-e2e.md#local-ai-delegation). |
 | Native execution | Explicit argv/shell, validated cwd/env/timeout, typed Job/Run states, durable original IDs/attempt, unchanged-key idempotency, detached runners with process groups / Windows Job Objects, live-Linux adopted-child pidfd cleanup, flushed/synced logs, conservative orphan handling, and no execution replay |
 | Batch & FIFO queue | 1–16 independent specs with distinct keys, indexed partial admission, and safe retries; 8 execution slots plus up to 64 FIFO queued jobs (24-hour default queue deadline, configurable or opt-out via `--no-queue`) |
 | Scoped Goal consent | Structured `needs_confirmation` before wait/job creation and one negotiated MCP form or Agent question; default approval covers remaining rounds of the original request for the Goal's lifetime (`--job-count` for bounded requests); preserves consent across host Resume and read errors; offline revocation available |

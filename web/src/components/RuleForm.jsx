@@ -1,8 +1,15 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useLocale } from "../LocaleProvider.jsx";
 import { Icon } from "./Icons.jsx";
 export function RuleForm({ existing, preset, close, save, busy, externalKind }) {
   const { t } = useLocale();
+  const formRef = useRef(null);
+  useEffect(() => {
+    const el = formRef.current;
+    if (!el) return;
+    const behavior = globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches ? "auto" : "smooth";
+    el.scrollIntoView?.({ block: "nearest", behavior });
+  }, []);
   const c = existing?.spec.condition || (preset === "remote" ? { kind: "remote_alert", cooldown_seconds: 600 } : preset === "stage" ? { kind: "progress", source: "training", trigger: { kind: "stage" }, cooldown_seconds: 600 } : preset === "elapsed" ? { kind: "elapsed", seconds: 1800 } : null);
   const [kind, setKind] = useState(
       c?.kind || (externalKind ? "elapsed" : "no_output"),
@@ -24,7 +31,15 @@ export function RuleForm({ existing, preset, close, save, busy, externalKind }) 
     [cooldown, setCooldown] = useState(c?.cooldown_seconds || 60);
   return (
     <form
+      ref={formRef}
       className="rule-form"
+      onKeyDown={(e) => {
+        if (e.key === "Escape" && !e.nativeEvent.isComposing && !e.defaultPrevented && !busy) {
+          e.preventDefault();
+          e.stopPropagation();
+          close();
+        }
+      }}
       onSubmit={(e) => {
         e.preventDefault();
         save({

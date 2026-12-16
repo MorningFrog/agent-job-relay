@@ -114,7 +114,7 @@ export function DeferredMessages({ token, quota, messages, sessions }) {
     <section className="panel deferred-messages" aria-label={t("Deferred messages")}>
       <div className="section-heading">
         <h2>{t("Deferred messages")}</h2>
-        <button className="button" disabled={busy} aria-expanded={open} onClick={() => setOpen(!open)}>
+        <button className="button" disabled={busy} aria-expanded={open} onClick={() => { if (!open) setReceipt(false); setOpen(!open); }}>
           {open ? t("Collapse") : t("New message")}
         </button>
       </div>

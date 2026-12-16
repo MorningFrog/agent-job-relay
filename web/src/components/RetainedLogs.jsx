@@ -58,7 +58,7 @@ export function RetainedLogs({ job, stream, token }) {
       {matches.matches.map(m=><div key={m.offset}><button className="button" disabled={busy} onClick={()=>read(m.context_from)}>{t("Jump to bytes {offset}–{end}", { offset: m.offset, end: m.end })}</button><pre className="log">{m.text}</pre></div>)}
       {!matches.complete && <button className="button" disabled={busy} onClick={()=>find(true)}>{t("Continue searching")}</button>}
     </div>}
-    {error && <p role="alert">{formatError(error)}</p>}
+    {error && <p className="notice" role="alert">{formatError(error)}</p>}
     {page && <>
       <p className="small retained-ranges">{t("Retained range:")}{page.retained_ranges?.map((r,i)=><button className="button" disabled={busy} key={i} onClick={()=>read(r.from)}>{r.from}–{r.to}</button>)}</p>
       {page.skipped && <p className="notice">{t("Original bytes {from}–{to} are outside the retained range.", { from: page.skipped.from, to: page.skipped.to })}</p>}

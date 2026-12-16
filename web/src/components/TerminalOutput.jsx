@@ -5,7 +5,7 @@ import { RetainedLogs } from "./RetainedLogs.jsx";
 import { Icon } from "./Icons.jsx";
 import { age, isWorkflow } from "../view.js";
 
-export function TerminalOutput({ job, observation, streamName, setStreamName, token, active }) {
+export function TerminalOutput({ job, observation, streamName, setStreamName, token, active, onOpenAi }) {
   const { t } = useLocale();
   const [follow, setFollow] = useState(true);
   const output = useRef(null);
@@ -17,8 +17,8 @@ export function TerminalOutput({ job, observation, streamName, setStreamName, to
     if (follow && output.current) output.current.scrollTop = output.current.scrollHeight;
   }, [text, follow, streamName]);
   return <div className="output-view">
-    {job.ai && <AiResult job={job} />}
-    <div className="terminal-frame">
+    {job.ai && <AiResult job={job} onOpenAi={onOpenAi} />}
+    <div className={`terminal-frame${job.ai?.result && !active ? " ai-complete" : ""}`}>
       <div className="output-toolbar">
         <div className="stream-picker" role="group" aria-label={t("Output stream")}>
           <Icon name="terminal" size={14} />

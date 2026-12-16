@@ -18,7 +18,17 @@ export function SessionDetail({ session, busy, mutate, close }) {
   const resume = session?.resume;
   const attempts = session?.resume_attempts || [];
   return (
-    <aside className="panel session-detail" id="session-detail" aria-label={t("Session details")}>
+    <aside
+      className="panel session-detail"
+      id="session-detail"
+      aria-label={t("Session details")}
+      onKeyDown={(event) => {
+        if (event.key !== "Escape" || event.defaultPrevented) return;
+        if (["INPUT", "TEXTAREA", "SELECT"].includes(event.target?.tagName)) return;
+        event.preventDefault();
+        close();
+      }}
+    >
       <div className="section-heading">
         <h2 title={session.name}>{session.name || session.thread_id}</h2>
         <button className="icon-button" aria-label={t("Close details")} onClick={close}>

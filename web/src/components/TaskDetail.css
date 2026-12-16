@@ -18,6 +18,9 @@
 .detail .output-view{padding:16px}
 .ai-result{margin-bottom:14px;font-size:12px;line-height:1.6}
 .ai-result .feedback-facts>div{min-width:0;flex-wrap:wrap;gap:2px 7px;font-size:11px}
+.ai-result-actions{display:flex;flex-wrap:wrap;gap:8px;padding-top:2px}
+.ai-result-actions .button{padding:5px 9px;font-size:11px;color:#51448f;border-color:#dcd5f0}
+.ai-result-actions .button:hover{background:#f4f1fc}
 .ai-summary{white-space:pre-wrap;color:#43516a}
 .ai-files{list-style:none;margin:0;padding:0;display:grid;gap:4px}
 .ai-files code{display:block;padding:4px 8px;background:#f8f9fc;border-radius:5px;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:11px;color:#43516a;overflow-wrap:anywhere}
@@ -34,6 +37,7 @@
 .terminal-frame .follow-output{color:#91a0b9;font-size:10px}
 .terminal-frame .follow-output.following{color:#a3d2bd}
 .detail .terminal-log{display:block;margin:0;padding:15px 13px;height:clamp(260px,38vh,420px);min-height:0;max-height:none;overflow:auto;background:#171d2b;color:#dce3ef;border:0;border-radius:0;font-family:"SFMono-Regular",Consolas,"Liberation Mono",monospace;font-size:11px;line-height:1.8;white-space:pre-wrap;overflow-wrap:anywhere;tab-size:4;scrollbar-color:#46516a #1d2433}
+.detail .ai-complete .terminal-log{height:auto;max-height:clamp(220px,32vh,360px)}
 .terminal-log:focus-visible{outline:2px solid #9182d9;outline-offset:-2px}
 .terminal-footer{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 12px;background:#1d2433;border-top:1px solid #2b3446;color:#8492ad;font-size:9px}
 .output-note{font-size:10px;color:#8992a5;line-height:1.7;margin-top:9px}

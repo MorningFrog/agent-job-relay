@@ -1,5 +1,17 @@
 import { LocalizedError } from "./i18n.js";
 
+export const emptyAiDraft = () => ({
+  selected: "",
+  models: {},
+  filter: "",
+  cwd: "",
+  effort: "",
+  seconds: "1800",
+  mode: "read-only",
+  paths: "",
+  prompt: "",
+});
+
 export const lines = text => text.split("\n").map(s => s.trim()).filter(Boolean);
 
 // Antigravity displays "(XHigh)" and publishes "-xhigh" for Extra High.
