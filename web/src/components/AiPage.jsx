@@ -1,10 +1,11 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useLocale } from "../LocaleProvider.jsx";
+import { filterModels, lines, parsePreferences } from "../ai.js";
+import { LocalizedError } from "../i18n.js";
 import { postJson } from "../transport.js";
 import "./AiPage.css";
 
 const send = (token, body, signal) => postJson("/api/ai", body, token, fetch, signal);
-const lines = text => text.split("\n").map(s => s.trim()).filter(Boolean);
 const id = row => row.instance ?? row.tool;
 
 function status(row, t) {
@@ -19,6 +20,14 @@ export function AiPage({ token, openJob }) {
   const [tools, setTools] = useState([]), [selected, select] = useState("");
   const [error, setError] = useState(null), [revision, refresh] = useState(0);
   const [busy, setBusy] = useState(false);
+  const onProbe = useCallback(next => {
+    setTools(rows => rows.map(row => id(row) === id(next) ? next : row));
+  }, []);
+  function reload() {
+    setTools([]);
+    setError(null);
+    refresh(n => n + 1);
+  }
   useEffect(() => {
     const ctrl = new AbortController();
     send(token, { op: "list" }, ctrl.signal).then(data => {
@@ -30,7 +39,7 @@ export function AiPage({ token, openJob }) {
   return <div className="ai-page">
     <section className="panel ai-installations">
       <div className="section-heading"><h2>{t("Installations")}</h2>
-        <button className="button" disabled={busy} onClick={() => { setError(null); refresh(n => n + 1); }}>{t("Rescan")}</button>
+        <button className="button" disabled={busy} onClick={reload}>{t("Rescan")}</button>
       </div>
       {error && <p className="error">{formatError(error)}</p>}
       {tools.map(row => <button className="ai-choice" key={id(row)} disabled={busy}
@@ -39,49 +48,64 @@ export function AiPage({ token, openJob }) {
         <span>{row.default && t("Default installation")} {row.instance}</span>
       </button>)}
     </section>
-    {current && <AiForm key={id(current) + revision + JSON.stringify(current.settings)} token={token} initial={current}
-      openJob={openJob} reload={() => refresh(n => n + 1)} busy={busy} setBusy={setBusy} />}
+    {current && <AiForm key={id(current) + JSON.stringify(current.settings)} token={token} row={current} onProbe={onProbe}
+      openJob={openJob} reload={reload} busy={busy} setBusy={setBusy} />}
   </div>;
 }
 
-function AiForm({ token, initial, openJob, reload, busy, setBusy }) {
+function AiForm({ token, row, onProbe, openJob, reload, busy, setBusy }) {
   const { t, date, formatError } = useLocale();
-  const [row, setRow] = useState(initial), [error, setError] = useState(null);
+  const [error, setError] = useState(null), [probeError, setProbeError] = useState(null);
   const [refresh, setRefresh] = useState(0), [loading, setLoading] = useState(false);
   const [filter, setFilter] = useState(""), [model, setModel] = useState("");
-  const [policy, setPolicy] = useState(initial.settings);
+  const [mode, setMode] = useState("read-only"), [consent, setConsent] = useState(false);
+  const [policy, setPolicy] = useState(row.settings);
   const [allow, setAllow] = useState(policy.allow.join("\n"));
   const [preferences, setPreferences] = useState(Object.entries(policy.preferences).map(pair => pair.join("=")).join("\n"));
   const key = useRef(null);
-  const { instance, tool } = initial;
+  const { instance, tool, settings: { disabled } } = row;
+  const active = useRef(false);
   useEffect(() => {
-    if (!instance || initial.settings.disabled) return;
+    active.current = true;
+    return () => { active.current = false; };
+  }, []);
+  useEffect(() => {
+    if (!instance || disabled) return;
     const ctrl = new AbortController();
     setLoading(true);
+    setConsent(false);
     send(token, { op: "models", tool, instance, refresh: refresh > 0 }, ctrl.signal).then(data => {
-      if (!ctrl.signal.aborted) setRow(data.tools[0] ?? initial);
-    }).catch(e => { if (!ctrl.signal.aborted) setError(e); })
+      if (ctrl.signal.aborted) return;
+      const match = data.tools.find(item => item.instance === instance);
+      if (!match) throw new LocalizedError("Installation unavailable. Rescan to choose a tool.");
+      setProbeError(null);
+      onProbe(match);
+    }).catch(e => { if (!ctrl.signal.aborted) setProbeError(e); })
       .finally(() => { if (!ctrl.signal.aborted) setLoading(false); });
     return () => ctrl.abort();
-  }, [token, tool, instance, refresh, initial]);
-  const matches = (row.models ?? []).filter(m =>
-    [m.provider, m.name, m.id, ...m.efforts].join(" ").toLowerCase().includes(filter.toLowerCase()));
+  }, [token, tool, instance, refresh, disabled, onProbe]);
+  const matches = filterModels(row.models ?? [], filter);
   const chosen = matches.find(m => m.id === model);
   async function perform(body, done) {
     setBusy(true); setError(null);
-    try { done(await send(token, body)); } catch (e) { setError(e); } finally { setBusy(false); }
+    try {
+      const result = await send(token, body);
+      if (active.current) done(result);
+    } catch (e) { setError(e); } finally { setBusy(false); }
   }
   function save(event) {
     event.preventDefault();
-    const settings = { ...policy, allow: lines(allow), preferences: Object.fromEntries(lines(preferences).map(s => s.split("="))) };
-    perform({ op: "settings", tool, settings }, reload);
+    try {
+      const settings = { ...policy, allow: lines(allow), preferences: parsePreferences(preferences) };
+      perform({ op: "settings", tool, settings }, reload);
+    } catch (e) { setError(e); }
   }
   function submit(event) {
     event.preventDefault();
-    if (!chosen) return;
+    if (!chosen || !consent || busy || loading || probeError) return;
     const f = new FormData(event.currentTarget);
     const task = { user_authorized: f.has("consent"), prompt: f.get("prompt"), mode: f.get("mode"),
-      write_paths: lines(f.get("paths")), target: { tool, instance, model: chosen.id, effort: f.get("effort") || null } };
+      write_paths: lines(f.get("paths") ?? ""), target: { tool, instance, model: chosen.id, effort: f.get("effort") || null } };
     const draft = { op: "delegate", cwd: f.get("cwd"), seconds: Number(f.get("seconds")), task };
     const text = JSON.stringify(draft);
     if (key.current?.text !== text) key.current = { text, value: crypto.randomUUID() };
@@ -89,36 +113,36 @@ function AiForm({ token, initial, openJob, reload, busy, setBusy }) {
   }
   return <section className="panel ai-form">
     <div className="section-heading"><h2>{tool} {row.version}</h2>
-      <button className="button" disabled={!instance || busy || loading || initial.settings.disabled}
+      <button className="button" disabled={!instance || busy || loading || disabled}
         onClick={() => { setError(null); setRefresh(n => n + 1); }}>{loading ? t("Loading…") : t("Refresh models")}</button></div>
     <div className="ai-body">
       <code>{row.path ?? t("Install the CLI or configure its executable using ajr ai configure.")}</code>
       <p>{status(row,t)} · {row.checked_at ? date(row.checked_at) : "—"} · {t("Listing does not verify access or remaining quota.")}</p>
       {Array.isArray(row.quota) && <details><summary>{t("Remaining quota")}</summary>
         {row.quota.map((q,i) => <p key={i}>{q.label} · {q.remaining_percent}%</p>)}</details>}
-      {(error || row.error) && <div role="alert" className="error">{error ? formatError(error) : row.error}</div>}
+      {(error || probeError || row.error) && <div role="alert" className="error">{formatError(error || probeError || row.error)}</div>}
       <details><summary>{t("Tool settings")}</summary>
         <form onSubmit={save}>
           <label className="checkbox"><input type="checkbox" checked={!policy.disabled}
             onChange={e => setPolicy({ ...policy, disabled: !e.target.checked })} />{t("Enable this tool")}</label>
-          {instance && <label className="checkbox"><input type="checkbox" checked={policy.path === row.path}
+          {instance && tool !== "custom" && <label className="checkbox"><input type="checkbox" checked={policy.path === row.path}
             onChange={e => setPolicy({ ...policy, path: e.target.checked ? row.path : null })} />{t("Pin this installation as default")}</label>}
           <label>{t("Concurrent jobs")}<input type="number" required min="1" max="8" value={policy.concurrency ?? 2}
             onChange={e => setPolicy({ ...policy, concurrency: Number(e.target.value) })} /></label>
           <label>{t("Allowed model IDs, one per line. Leave empty to allow all.")}<textarea value={allow} onChange={e => setAllow(e.target.value)} /></label>
           <label>{t("Task preferences, one task=model pair per line")}<textarea value={preferences} onChange={e => setPreferences(e.target.value)} /></label>
-          <button className="button" disabled={busy}>{t("Save settings")}</button>
+          <button className="button" disabled={busy || loading}>{t("Save settings")}</button>
         </form>
       </details>
       {row.status === "listed" && row.models && <>
-        <label>{t("Filter by provider, model or effort")}<input type="search" value={filter} onChange={e => setFilter(e.target.value)} /></label>
+        <label>{t("Filter by provider, model or effort")}<input type="search" value={filter} onChange={e => { setFilter(e.target.value); setConsent(false); }} /></label>
         <div className="ai-models">{matches.map(m =>
           <button key={m.id} aria-pressed={chosen === m} disabled={busy || (row.settings.allow.length > 0 && !row.settings.allow.includes(m.id))}
-            onClick={() => setModel(m.id)}><strong>{m.name}</strong><code>{m.id}</code>
+            onClick={() => { setModel(m.id); setConsent(false); }}><strong>{m.name}</strong><code>{m.id}</code>
             <span>{m.provider} · {m.efforts.join(" / ") || "—"}</span></button>)}
           {!matches.length && <p>{t("No matching models")}</p>}
         </div>
-        <form onSubmit={submit}>
+        <form onSubmit={submit} onChange={e => { if (e.target.name !== "consent") setConsent(false); }}>
           <h3>{t("Delegate a task")}</h3>
           <label>{t("Selected model")}<output>{chosen?.id ?? t("Select a model above")}</output></label>
           <div className="form-grid">
@@ -128,14 +152,17 @@ function AiForm({ token, initial, openJob, reload, busy, setBusy }) {
             <label>{t("Timeout in seconds")}<input name="seconds" type="number" min="1" max="604800" defaultValue="1800" required /></label>
           </div>
           <label>{t("Absolute Git project directory")}<input name="cwd" required /></label>
-          <label>{t("Workspace mode")}<select name="mode">
+          <label>{t("Workspace mode")}<select name="mode" value={mode} onChange={e => setMode(e.target.value)}>
             <option value="read-only">{t("Read only")}</option><option value="isolated">{t("Separate Git worktree")}</option>
             <option value="workspace-edit">{t("Edit current workspace")}</option></select></label>
-          <label>{t("Allowed edits, one relative file per line (optional)")}<textarea name="paths" /></label>
+          <div hidden={mode === "read-only"}>
+            <label>{t("Allowed files, one relative path per line. Leave empty to allow edits throughout the workspace.")}<textarea name="paths" disabled={mode === "read-only"} /></label>
+          </div>
           <label>{t("Task instructions")}<textarea rows="4" name="prompt" required maxLength="32768" /></label>
           <p>{t("Git changes are checked after execution. The CLI may send project content to its provider.")}</p>
-          <label className="checkbox"><input type="checkbox" name="consent" required />{t("I authorize this task and model.")}</label>
-          <button className="button primary" disabled={!chosen || busy || loading}>{t("Start delegation")}</button>
+          <label className="checkbox"><input type="checkbox" name="consent" required checked={consent}
+            disabled={!chosen || busy || loading || !!probeError} onChange={e => setConsent(e.target.checked)} />{t("I authorize this task and model.")}</label>
+          <button className="button primary" disabled={!chosen || !consent || busy || loading || !!probeError}>{t("Start delegation")}</button>
         </form>
       </>}
     </div>
@@ -145,22 +172,30 @@ function AiForm({ token, initial, openJob, reload, busy, setBusy }) {
 export function AiResult({ job }) {
   const { t } = useLocale();
   const { target, result } = job.ai;
+  const task = job.command.task;
+  const paths = [...(result?.changed_files ?? [])];
+  if (result?.changed_count > paths.length) {
+    paths.push(t("{count} more files. Review the Git diff.", { count: result.changed_count - paths.length }));
+  }
+  const changes = result?.changed_count === 0 ? t("No file changes") : paths.join("\n");
   return <details className="ai-result" open={!!result}>
     <summary>{t("Delegation details")}</summary>
     <dl>{[
-      [t("Origin session"), job.session],
-      [t("Requested model"), job.command.task.target.model],
+      result?.error && [t("CLI error"), result.error],
+      result?.audit_error && [t("Workspace audit"), result.audit_error],
+      [t("Result summary"), result?.summary_truncated ? result.summary + "…" : result?.summary],
+      [t("Changed files"), changes],
       [t("Selected model"), [target.binary.tool,target.model,target.effort].filter(Boolean).join(" · ")],
+      task.preference ? [t("Task preference"), task.preference] : [t("Requested model"), task.target?.model],
+      result?.configured_model && [t("Configured model"), result.configured_model],
       [t("Reported model"), result?.reported_model],
+      [t("Origin session"), job.session],
+      task.previous_job && [t("Previous job"), task.previous_job],
       [t("Target session"), result?.session_id],
       [t("Project directory"), target.worktree ?? job.cwd],
-      [t("Changed files"), result?.changed_files?.join(", ")],
-      [t("Git revision"), result && [result.base_commit, result.head].join(" → ")],
+      [t("Git revision"), result?.base_commit && result?.head && [result.base_commit, result.head].join(" → ")],
       [t("Token usage"), result?.usage && Object.entries(result.usage).map(([k,v]) => k+" "+v).join(" · ")],
       [t("Cost (USD)"),result?.cost_usd],
-      [t("Result summary"),result?.summary],
-      [t("CLI error"),result?.error],
-      [t("Workspace audit"),result?.audit_error],
-    ].map(([label,value]) => <div key={label}><dt>{label}</dt><dd>{value ?? "—"}</dd></div>)}</dl>
+    ].filter(Boolean).map(([label,value]) => <div key={label}><dt>{label}</dt><dd>{value === "" ? "—" : value ?? "—"}</dd></div>)}</dl>
   </details>;
 }

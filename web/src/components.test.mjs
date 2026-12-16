@@ -436,3 +436,19 @@ test("AI handoff preserves selected and reported model evidence and escapes untr
   assert.match(html, /&lt;script&gt;/);
   assert.match(html, /<dd>0<\/dd>/);
 });
+
+test("AI audit distinguishes missing evidence, clean workspaces and partial path lists", async () => {
+  const { AiResult } = await server.ssrLoadModule("/src/components/AiPage.jsx");
+  const render = result => renderToStaticMarkup(React.createElement(AiResult, { job: {
+    command: { task: { previous_job: "job-1" } },
+    ai: { target: { binary: { tool: "agy" }, model: "tiny" }, result },
+  }}), "en");
+  const missing = render({ audit_error: "cannot inspect repository" });
+  assert.match(missing, /cannot inspect repository/);
+  assert.doesNotMatch(missing, /No file changes/);
+  assert.match(render({ changed_count: 0, changed_files: [] }), /No file changes/);
+  const partial = render({ changed_count: 4, changed_files: ["README.md"], configured_model: "tiny" });
+  assert.match(partial, /README.md/);
+  assert.match(partial, /3 more files/);
+  assert.match(partial, /job-1/);
+});
