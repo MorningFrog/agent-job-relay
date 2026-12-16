@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { useLocale } from "../LocaleProvider.jsx";
+import { AiResult } from "./AiResult.jsx";
 import { RetainedLogs } from "./RetainedLogs.jsx";
 import { Icon } from "./Icons.jsx";
 import { age, isWorkflow } from "../view.js";
@@ -16,6 +17,7 @@ export function TerminalOutput({ job, observation, streamName, setStreamName, to
     if (follow && output.current) output.current.scrollTop = output.current.scrollHeight;
   }, [text, follow, streamName]);
   return <div className="output-view">
+    {job.ai && <AiResult job={job} />}
     <div className="terminal-frame">
       <div className="output-toolbar">
         <div className="stream-picker" role="group" aria-label={t("Output stream")}>

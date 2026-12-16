@@ -425,7 +425,7 @@ test("the Web header and task detail render in either language with original tas
 });
 
 test("AI handoff preserves selected and reported model evidence and escapes untrusted output", async () => {
-  const { AiResult } = await server.ssrLoadModule("/src/components/AiPage.jsx");
+  const { AiResult } = await server.ssrLoadModule("/src/components/AiResult.jsx");
   const html = renderToStaticMarkup(React.createElement(AiResult, {job: {
     command: { task: { target: { model: "requested" } } },
     ai: {target: { binary: {tool: "agy"}, model: "native-id" },
@@ -438,7 +438,7 @@ test("AI handoff preserves selected and reported model evidence and escapes untr
 });
 
 test("AI audit distinguishes missing evidence, clean workspaces and partial path lists", async () => {
-  const { AiResult } = await server.ssrLoadModule("/src/components/AiPage.jsx");
+  const { AiResult } = await server.ssrLoadModule("/src/components/AiResult.jsx");
   const render = result => renderToStaticMarkup(React.createElement(AiResult, { job: {
     command: { task: { previous_job: "job-1" } },
     ai: { target: { binary: { tool: "agy" }, model: "tiny" }, result },
@@ -451,4 +451,20 @@ test("AI audit distinguishes missing evidence, clean workspaces and partial path
   assert.match(partial, /README.md/);
   assert.match(partial, /3 more files/);
   assert.match(partial, /job-1/);
+});
+
+test("delegation evidence stays in Output and long answers remain available on demand", () => {
+  const summary = "first\nsecond\nthird\nfourth\nfinal line";
+  const job = {job_id:"turn",status:"completed",created_at:1000,run:{ended_at:1500},
+    command:{kind:"agent",task:{target:{model:"tiny"}}},
+    ai:{target:{binary:{tool:"custom"},model:"tiny",mode:"read-only"},
+      result:{reported_model:"tiny",summary,base_commit:"same-revision",head:"same-revision"}}};
+  const render = tab => renderToStaticMarkup(React.createElement(TaskDetail, {
+    selected:job.job_id,detail:{job},tab,streamName:"stdout",
+  }), "en");
+  const output = render("output");
+  assert.match(output, /fourth…/);
+  assert.match(output, /final line/);
+  assert.equal(output.split("same-revision").length - 1, 1);
+  assert.doesNotMatch(render("events"), /final line|same-revision/);
 });

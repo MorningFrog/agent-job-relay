@@ -1,4 +1,4 @@
-.detail .detail-heading{padding:18px 20px 12px;border-bottom:0}
+.detail .section-heading.detail-heading{padding:18px 20px 12px;border-bottom:0}
 .detail-heading .eyebrow{font-size:10px;margin-bottom:4px;letter-spacing:.08em}
 .detail-heading h2{font-size:16px;line-height:1.45}
 .detail-overview{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;padding:0 20px 12px}
@@ -16,6 +16,12 @@
 .tab-count{font-size:9px;line-height:15px;min-width:15px;text-align:center;background:#ece9f7;color:#8677ae;border-radius:4px}
 .tab-dot{width:5px;height:5px;background:#ce9b51;border-radius:50%;flex-shrink:0}
 .detail .output-view{padding:16px}
+.ai-result{margin-bottom:14px;font-size:12px;line-height:1.6}
+.ai-result .feedback-facts>div{min-width:0;flex-wrap:wrap;gap:2px 7px;font-size:11px}
+.ai-summary{white-space:pre-wrap;color:#43516a}
+.ai-evidence{display:grid;grid-template-columns:fit-content(35%) minmax(0,1fr);gap:8px 14px;margin:0;font-size:11px}
+.ai-evidence dt{color:#717b91}
+.ai-evidence dd{margin:0;overflow-wrap:anywhere;color:#43516a;font-variant-numeric:tabular-nums}
 .terminal-frame{border:1px solid #252c3e;border-radius:8px;overflow:hidden;background:#171d2b}
 .detail .terminal-frame .output-toolbar{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:9px 11px;background:#222a3a;border-bottom:1px solid #30394c;margin:0;flex-wrap:wrap}
 .terminal-frame .stream-picker{display:flex;align-items:center;gap:3px;color:#8190ab}
@@ -47,7 +53,7 @@
 .progress-source{padding:12px 0;border-bottom:1px solid #edf0f5}
 .progress-counters{margin-top:14px;font-size:11px;color:#8992a5}
 @media(max-width:600px){
-  .detail .detail-heading{padding:15px 14px 10px}
+  .detail .section-heading.detail-heading{padding:15px 14px 10px}
   .detail-overview{padding:0 14px 10px}.detail-signals{padding:0 14px 10px}
   .detail .detail-tabs{padding:0 8px}.detail-tabs button{font-size:10px;padding:11px 3px}
   .detail .output-view,.progress-view{padding:12px}
@@ -56,6 +62,8 @@
   .terminal-frame button{padding:4px 6px;font-size:10px}
   .terminal-frame .stream-picker svg{display:none}
   .terminal-footer{padding:7px 8px;font-size:9px;flex-wrap:wrap}
+  .ai-evidence{grid-template-columns:minmax(0,1fr);gap:2px}
+  .ai-evidence dd:not(:last-child){margin-bottom:7px}
   .execution-info{padding:12px 14px}.execution-info dl{grid-template-columns:1fr;gap:4px}
   .execution-info dd{margin-bottom:7px}
 }

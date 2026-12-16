@@ -40,7 +40,7 @@ Submissions and registrations start the selected daemon on demand; `doctor`, `st
 
 | Check | Evidence and boundary |
 |---|---|
-| Linux delivery gates | **Unreleased** local checks passed 293 Rust tests, 44 Web tests, frontend build, `cargo fmt --check`, all-target Clippy with warnings denied and release build. The release executable discovered 39 MCP tools. The separate Rust 1.89 [CI check](https://github.com/MorningFrog/agent-job-relay/actions/runs/49583164158) covers 0.1.33. [CI platform checks](ci.md) |
+| Linux delivery gates | **Unreleased** local checks passed 293 Rust tests, 45 Web tests, frontend build, `cargo fmt --check`, all-target Clippy with warnings denied and release build. The release executable discovered 39 MCP tools. The separate Rust 1.89 [CI check](https://github.com/MorningFrog/agent-job-relay/actions/runs/49583164158) covers 0.1.33. [CI platform checks](ci.md) |
 | Web UI localization | Linux Chromium verified the embedded panel with an isolated native task (360/1280/1600 px), English and Simplified Chinese, browser-preference detection, English fallback, instant switching, same-origin persistence, and open rule-draft preservation. [Browser evidence](live-e2e.md#runtime-monitoring-boundary) |
 | Goal-lifetime consent | **2026-11-24**: Linux CLI/IPC fixtures verify one approval across 16+1 jobs with idle time and lease refresh; all 5 isolated Codex CLI cases (simulated host/model) pass. Installed Desktop and real-model adoption remain open. |
 | Compact Agent context | **2026-11-24**: actual OpenCode 1.19.4 loader/session API with scripted model reduced cumulative model input across submission + continuation from 150,066 → 59,885 tokens. [Measurement](testing.md#measure-agent-context) |

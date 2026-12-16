@@ -3,10 +3,16 @@ import { useLocale } from "../LocaleProvider.jsx";
 import { filterModels, lines, parsePreferences } from "../ai.js";
 import { LocalizedError } from "../i18n.js";
 import { postJson } from "../transport.js";
+import { Icon } from "./Icons.jsx";
+import { FeedbackDisclosure } from "./FeedbackLayout.jsx";
 import "./AiPage.css";
 
 const send = (token, body, signal) => postJson("/api/ai", body, token, fetch, signal);
 const id = row => row.instance ?? row.tool;
+
+function toolName(tool, t) {
+  return { agy: "Antigravity CLI", claude: "Claude Code", codex: "Codex", opencode: "OpenCode", custom: t("Custom CLI") }[tool] ?? tool;
+}
 
 function status(row, t) {
   return ({
@@ -42,10 +48,15 @@ export function AiPage({ token, openJob }) {
         <button className="button" disabled={busy} onClick={reload}>{t("Rescan")}</button>
       </div>
       {error && <p className="error">{formatError(error)}</p>}
-      {tools.map(row => <button className="ai-choice" key={id(row)} disabled={busy}
+      {tools.map(row => <button className="ai-choice" key={id(row)} disabled={busy} title={row.path}
         aria-pressed={current === row} onClick={() => select(id(row))}>
-        <span><strong>{row.tool}</strong> {row.version} <small>{status(row, t)}</small></span>
-        <span>{row.default && t("Default installation")} {row.instance}</span>
+        <span className="ai-label"><strong>{toolName(row.tool, t)}</strong>
+          <small className={`ai-state ${row.status}`}>{status(row, t)}</small>
+        </span>
+        <span className="ai-version">
+          {row.tool}{row.version && ` · ${row.version.replace(/^codex-cli /, "")}`}
+          {row.instance && tools.some(other => other !== row && other.tool === row.tool) && ` · ${row.instance.slice(0, 8)}`}
+        </span>
       </button>)}
     </section>
     {current && <AiForm key={id(current) + JSON.stringify(current.settings)} token={token} row={current} onProbe={onProbe}
@@ -112,16 +123,24 @@ function AiForm({ token, row, onProbe, openJob, reload, busy, setBusy }) {
     perform({ ...draft, key: key.current.value }, job => openJob(job.job_id));
   }
   return <section className="panel ai-form">
-    <div className="section-heading"><h2>{tool} {row.version}</h2>
+    <div className="section-heading">
+      <h2>{toolName(tool, t)}{row.models && <span className="count">{row.models.length}</span>}</h2>
       <button className="button" disabled={!instance || busy || loading || disabled}
         onClick={() => { setError(null); setRefresh(n => n + 1); }}>{loading ? t("Loading…") : t("Refresh models")}</button></div>
     <div className="ai-body">
-      <code>{row.path ?? t("Install the CLI or configure its executable using ajr ai configure.")}</code>
-      <p>{status(row,t)} · {row.checked_at ? date(row.checked_at) : "—"} · {t("Listing does not verify access or remaining quota.")}</p>
-      {Array.isArray(row.quota) && <details><summary>{t("Remaining quota")}</summary>
-        {row.quota.map((q,i) => <p key={i}>{q.label} · {q.remaining_percent}%</p>)}</details>}
+      {!instance && <p>{t("Install the CLI or configure its executable using ajr ai configure.")}</p>}
+      {instance && <div className="ai-meta">
+        {row.default && <span className="feedback-badge">{t("Default installation")}</span>}
+        {row.checked_at && <span>{t("Last checked {time}", { time: date(row.checked_at) })}</span>}
+        <span>{t("Listing does not verify access or remaining quota.")}</span>
+      </div>}
       {(error || probeError || row.error) && <div role="alert" className="error">{formatError(error || probeError || row.error)}</div>}
-      <details><summary>{t("Tool settings")}</summary>
+      <div className="ai-config">
+        {Array.isArray(row.quota) && <FeedbackDisclosure title={t("Remaining quota")}>
+          {row.quota.map((q,i) => <p key={i}>{q.label} · {q.remaining_percent}%</p>)}
+        </FeedbackDisclosure>}
+        <FeedbackDisclosure title={t("Tool settings")}>
+        {instance && <code>{row.path} · {instance}</code>}
         <form onSubmit={save}>
           <label className="checkbox"><input type="checkbox" checked={!policy.disabled}
             onChange={e => setPolicy({ ...policy, disabled: !e.target.checked })} />{t("Enable this tool")}</label>
@@ -133,69 +152,48 @@ function AiForm({ token, row, onProbe, openJob, reload, busy, setBusy }) {
           <label>{t("Task preferences, one task=model pair per line")}<textarea value={preferences} onChange={e => setPreferences(e.target.value)} /></label>
           <button className="button" disabled={busy || loading}>{t("Save settings")}</button>
         </form>
-      </details>
+        </FeedbackDisclosure>
+      </div>
       {row.status === "listed" && row.models && <>
-        <label>{t("Filter by provider, model or effort")}<input type="search" value={filter} onChange={e => { setFilter(e.target.value); setConsent(false); }} /></label>
+        <label className="ai-search"><Icon name="search" size={15} />
+          <input type="search" aria-label={t("Filter by provider, model or effort")} placeholder={t("Filter by provider, model or effort")}
+            value={filter} onChange={e => { setFilter(e.target.value); setConsent(false); }} /></label>
         <div className="ai-models">{matches.map(m =>
           <button key={m.id} aria-pressed={chosen === m} disabled={busy || (row.settings.allow.length > 0 && !row.settings.allow.includes(m.id))}
-            onClick={() => { setModel(m.id); setConsent(false); }}><strong>{m.name}</strong><code>{m.id}</code>
-            <span>{m.provider} · {m.efforts.join(" / ") || "—"}</span></button>)}
+            onClick={() => { setModel(m.id); setConsent(false); }}>
+            <span className="ai-tick">{chosen === m && <Icon name="check" size={12} />}</span>
+            <span><strong>{m.name}</strong>{m.name !== m.id && <code>{m.id}</code>}</span>
+            <span className="ai-provider">{m.provider}{m.efforts.length > 0 && <small>{m.efforts.join(" / ")}</small>}</span>
+          </button>)}
           {!matches.length && <p>{t("No matching models")}</p>}
         </div>
-        <form onSubmit={submit} onChange={e => { if (e.target.name !== "consent") setConsent(false); }}>
-          <h3>{t("Delegate a task")}</h3>
-          <label>{t("Selected model")}<output>{chosen?.id ?? t("Select a model above")}</output></label>
-          <div className="form-grid">
+        <form className="ai-delegate" onSubmit={submit} onChange={e => { if (e.target.name !== "consent") setConsent(false); }}>
+          <div className="ai-label">
+            <h3>{t("Delegate a task")}</h3>
+            <output className={chosen ? "feedback-badge" : "feedback-muted"} aria-label={t("Selected model")}>{chosen?.id ?? t("Select a model above")}</output>
+          </div>
+          <label>{t("Absolute Git project directory")}<input name="cwd" required /></label>
+          <div className="ai-options">
             <label>{t("Reasoning effort")}<select name="effort" key={chosen?.id} defaultValue="">
               <option value="">{t("Model default")}</option>
               {chosen?.efforts.map(e => <option key={e}>{e}</option>)}</select></label>
             <label>{t("Timeout in seconds")}<input name="seconds" type="number" min="1" max="604800" defaultValue="1800" required /></label>
-          </div>
-          <label>{t("Absolute Git project directory")}<input name="cwd" required /></label>
-          <label>{t("Workspace mode")}<select name="mode" value={mode} onChange={e => setMode(e.target.value)}>
+            <label>{t("Workspace mode")}<select name="mode" value={mode} onChange={e => setMode(e.target.value)}>
             <option value="read-only">{t("Read only")}</option><option value="isolated">{t("Separate Git worktree")}</option>
             <option value="workspace-edit">{t("Edit current workspace")}</option></select></label>
+          </div>
           <div hidden={mode === "read-only"}>
             <label>{t("Allowed files, one relative path per line. Leave empty to allow edits throughout the workspace.")}<textarea name="paths" disabled={mode === "read-only"} /></label>
           </div>
           <label>{t("Task instructions")}<textarea rows="4" name="prompt" required maxLength="32768" /></label>
           <p>{t("Git changes are checked after execution. The CLI may send project content to its provider.")}</p>
+          <div className="ai-label">
           <label className="checkbox"><input type="checkbox" name="consent" required checked={consent}
             disabled={!chosen || busy || loading || !!probeError} onChange={e => setConsent(e.target.checked)} />{t("I authorize this task and model.")}</label>
           <button className="button primary" disabled={!chosen || !consent || busy || loading || !!probeError}>{t("Start delegation")}</button>
+          </div>
         </form>
       </>}
     </div>
   </section>;
-}
-
-export function AiResult({ job }) {
-  const { t } = useLocale();
-  const { target, result } = job.ai;
-  const task = job.command.task;
-  const paths = [...(result?.changed_files ?? [])];
-  if (result?.changed_count > paths.length) {
-    paths.push(t("{count} more files. Review the Git diff.", { count: result.changed_count - paths.length }));
-  }
-  const changes = result?.changed_count === 0 ? t("No file changes") : paths.join("\n");
-  return <details className="ai-result" open={!!result}>
-    <summary>{t("Delegation details")}</summary>
-    <dl>{[
-      result?.error && [t("CLI error"), result.error],
-      result?.audit_error && [t("Workspace audit"), result.audit_error],
-      [t("Result summary"), result?.summary_truncated ? result.summary + "…" : result?.summary],
-      [t("Changed files"), changes],
-      [t("Selected model"), [target.binary.tool,target.model,target.effort].filter(Boolean).join(" · ")],
-      task.preference ? [t("Task preference"), task.preference] : [t("Requested model"), task.target?.model],
-      result?.configured_model && [t("Configured model"), result.configured_model],
-      [t("Reported model"), result?.reported_model],
-      [t("Origin session"), job.session],
-      task.previous_job && [t("Previous job"), task.previous_job],
-      [t("Target session"), result?.session_id],
-      [t("Project directory"), target.worktree ?? job.cwd],
-      [t("Git revision"), result?.base_commit && result?.head && [result.base_commit, result.head].join(" → ")],
-      [t("Token usage"), result?.usage && Object.entries(result.usage).map(([k,v]) => k+" "+v).join(" · ")],
-      [t("Cost (USD)"),result?.cost_usd],
-    ].filter(Boolean).map(([label,value]) => <div key={label}><dt>{label}</dt><dd>{value === "" ? "—" : value ?? "—"}</dd></div>)}</dl>
-  </details>;
 }
