@@ -22,6 +22,11 @@ pub(super) struct Cli {
 }
 #[derive(Subcommand)]
 pub(super) enum Commands {
+    /// Discover and manage local AI tools
+    Ai {
+        #[command(subcommand)]
+        command: super::ai::Action,
+    },
     /// Update the global npm CLI and matching ChatGPT Desktop/Codex plugin
     Update {
         /// Preview the resolved version and changes without applying them

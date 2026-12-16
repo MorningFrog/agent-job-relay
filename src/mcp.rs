@@ -244,6 +244,20 @@ pub fn tools() -> Vec<Tool> {
         Tool::new(format!("job_{op}"),description,schema.as_object().unwrap().clone())
     }).collect::<Vec<_>>();
     tools.push(Tool::new("job_connect_session","Bind dedicated per-session MCP inherited Desktop context. Shared hosts must use their actual caller binding instead.",json!({"type":"object","properties":{"full":{"type":"boolean","default":false}},"additionalProperties":false}).as_object().unwrap().clone()));
+    let mut query = serde_json::to_value(schemars::schema_for!(crate::ai::Query)).unwrap();
+    query.as_object_mut().unwrap().remove("$schema");
+    for (name, desc) in [
+        (
+            "ai_tools",
+            "List local AI CLI installations and cached diagnostics.",
+        ),
+        (
+            "ai_models",
+            "Discover model IDs and reasoning efforts. Listing does not prove account entitlement.",
+        ),
+    ] {
+        tools.push(Tool::new(name, desc, query.as_object().unwrap().clone()));
+    }
     tools
 }
 impl ServerHandler for Relay {
@@ -360,6 +374,12 @@ impl ServerHandler for Relay {
         let mut full = false;
         let result = async {
             anyhow::ensure!(self.tools.iter().any(|t| t.name == r.name), "unknown tool");
+            if matches!(r.name.as_ref(),"ai_models"|"ai_tools"){
+                let query=serde_json::from_value(Value::Object(r.arguments.unwrap_or_default()))?;
+                let data=crate::ai::discover(&self.config,query,r.name=="ai_models").await?;
+                anyhow::ensure!(serde_json::to_vec(&data)?.len()<96000,"model directory too large; filter by tool, instance or model");
+                return Ok(data);
+            }
             let op = r
                 .name
                 .strip_prefix("job_")

@@ -27,3 +27,9 @@ CLI、MCP 和 Web 共用委托请求和权限校验。将工具实例、模型�
 ### 交付验证
 
 使用仓库内隔离配置、临时 Git 仓库、模拟 CLI/宿主和小额真实 CLI 实测，分开记录工具发现、实际推理、二次委托、双提交、通知与同聊天续接。检查 Web 测试、前端构建、Rust 格式、Clippy、全目标测试及 release 构建，复核双语 README、架构、命令、限制、版本状态和待办。仅作本地分阶段提交，缺少真实账户、宿主或平台的部分保留待验证状态。
+
+## 查询本地模型
+
+在开发版运行 `ajr ai list` 查看安装实例，`ajr ai models --tool agy --model "Gemini 4 Neon Extra High"` 查询指定型号，`ajr ai doctor` 强制刷新诊断。可使用 `--instance` 固定安装。MCP 对应 `ai_tools`、`ai_models`。目录按实例和配置环境缓存 15 分钟，切换账号后请加 `--refresh`。配置文件由各 CLI 管理，配置环境指纹无法证明账户身份。
+
+`ajr ai configure --tool agy --path <absolute-executable> --allow gemini-4-neon-xhigh` 整体替换该工具策略，省略的选项复位。仅选择可信程序，Windows 使用原生 exe。策略和目录位于所选状态目录的 `ai-catalog.sqlite3`，不随任务库备份迁移。Claude 自动发现需要 Node 和从状态目录可解析的 `@anthropic-ai/claude-agent-sdk`，使用选中 CLI 和空输入流读取能力。缺少依赖时报告错误，不猜测型号。

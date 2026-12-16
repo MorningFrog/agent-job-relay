@@ -12,7 +12,7 @@ This is the sole project backlog. Current functionality, completed acceptance an
 
 [Implementation plan and acceptance](ai-delegation.md) · Keep actual host and account evidence separate from simulated tests.
 
-- [ ] **1. Discovery** — multi-installation Codex, agy and Claude probes, model IDs, effort, cache, status, diagnostics and CLI/MCP lookup.
+- [x] **1. Discovery** — multi-installation Codex, agy and Claude probes, model IDs, effort, cache, status, diagnostics and CLI/MCP lookup.
 - [ ] **2. Delegation** — scoped user authorization, context, bounded stdin and results, native jobs, concurrency, timeouts, idempotency, cancellation, Git checks, Goal handoff and runtime instructions.
 - [ ] **3. Management** — localized Web discovery, configuration, preferences, manual dispatch, worktree isolation, task details, token/cost reporting and controls.
 - [ ] **4. Collaboration** — pinned follow-ups, parallel reviews, explicit ordered candidates, task preferences, OpenCode and additional CLI extension points.

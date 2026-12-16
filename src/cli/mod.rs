@@ -1,5 +1,6 @@
 //! CLI dispatch and profile selection. Runtime behavior stays in the library.
 
+mod ai;
 mod args;
 
 use agent_job_relay::{
@@ -78,6 +79,7 @@ pub(super) async fn run() -> Result<()> {
         );
     }
     let req = match cli.command {
+        Commands::Ai { command } => return ai::run(&config, command).await,
         Commands::Update {
             dry_run,
             cli_only,

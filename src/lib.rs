@@ -1,4 +1,5 @@
 pub mod adapters;
+pub mod ai;
 pub mod archive;
 pub mod batch;
 pub mod client;
