@@ -4,6 +4,8 @@ All notable changes to AgentJobRelay are documented in this file. The format fol
 
 ## [Unreleased]
 
+## [0.1.35] - 2026-12-16
+
 ### Added
 
 - Choose per-tool model, reasoning effort and permission defaults. Each task can override them. Codex Full access and Antigravity Turbo require explicit authorization for each task.
