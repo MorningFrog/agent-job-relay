@@ -30,7 +30,9 @@ CLI、MCP 和 Web 共用委托请求和权限校验。将工具实例、模型�
 
 ## 查询本地模型
 
-在开发版运行 `ajr ai list` 查看安装实例，`ajr ai models --tool agy --model "Gemini 4 Neon Extra High"` 查询指定型号，`ajr ai doctor` 强制刷新诊断。可使用 `--instance` 固定安装。MCP 对应 `ai_tools`、`ai_models`。目录按实例和配置环境缓存 15 分钟，切换账号后请加 `--refresh`。配置文件由各 CLI 管理，配置环境指纹无法证明账户身份。
+以下命令使用开发版 `ajr`。从源码试用时，先完成[源码构建](source-install.md)，将命令中的 `ajr` 换成 `./target/release/agent-job-relay --state-dir "$PWD/.tmp/ai-demo"`，并在同一目录运行。独立状态目录可避免升级日常使用的任务库。开发版使用 SQLite v17，已发布的 0.1.33 无法打开升级后的库。
+
+运行 `ajr ai list` 查看安装实例，`ajr ai models --tool agy --model "Gemini 4 Neon Extra High"` 查询指定型号，`ajr ai doctor` 强制刷新诊断。可使用 `--instance` 固定安装。MCP 对应 `ai_tools`、`ai_models`。目录按实例和配置环境缓存 15 分钟，切换账号后请加 `--refresh`。显式刷新还会尝试读取 Codex 和 agy 额度窗口，缺少可靠数据时显示未知。配置文件由各 CLI 管理，配置环境指纹无法证明账户身份。
 
 `ajr ai configure --tool agy --path <absolute-executable> --allow gemini-4-neon-xhigh` 整体替换该工具策略，省略的选项复位。仅选择可信程序，Windows 使用原生 exe。策略和目录位于所选状态目录的 `ai-catalog.sqlite3`，不随任务库备份迁移。Claude 自动发现需要 Node 和从状态目录可解析的 `@anthropic-ai/claude-agent-sdk`，使用选中 CLI 和空输入流读取能力。缺少依赖时报告错误，不猜测型号。
 
@@ -44,7 +46,9 @@ git diff --check
 git diff -- README.md README.zh-CN.md
 ```
 
-`--wait` 供终端用户前台等待，省略后返回任务回执。Desktop 使用实际终端的 `connect` 和 MCP `ai_delegate`，沿用[原始 Goal 等待流程](goal-waiting.md)。`job_start` 和 `job_start_batch` 也接受 `command.kind=agent`、`command.task`、非空幂等键和超时。调用者只能在实际用户授权时声明 `task.user_authorized=true`。相同请求可指定 `request_id` 和 `job_limit`（1–64），首次接收固定原会话、目录和次数，重复键不计费次。未提供请求 ID 时按单次显式调用处理。默认每工具最多两个未结束任务，超限拒绝。调用方须保留原请求 ID 和幂等键，发送结果不明时查询原任务。
+使用 `--context` 说明已完成的工作和验收标准，按需重复 `--file` 指明相关文件。`--base-commit "$(git rev-parse HEAD)"` 要求开始时仍在指定的提交上。编辑模式下省略 `--write-path` 会允许整个工作区的改动。需要子任务自行提交时须另行明确授权并传入 `--git-commit`。保存并审查编辑结果后，由原 Agent 按用户授权决定是否提交。
+
+`--wait` 供终端用户前台等待，省略后返回任务回执。Desktop 使用实际终端的 `connect` 和 MCP `ai_delegate`，沿用[原始 Goal 等待流程](goal-waiting.md)。`job_start` 和 `job_start_batch` 也接受 `command.kind=agent`、`command.task`、非空幂等键和超时。调用者只能在实际用户授权时声明 `task.user_authorized=true`。相同请求可指定 `request_id` 和 `job_limit`（1–64），首次接收固定原会话、目录和次数，使用相同内容重试同一幂等键不会消耗额外次数。未提供请求 ID 时按单次显式调用处理。默认每工具最多两个未结束任务，超限拒绝。调用方须保留原请求 ID 和幂等键，发送结果不明时查询原任务。
 
 `ajr inspect <job-id> --json` 下的 `job.ai` 保存选定实例、型号、结构化结果、目标会话、用量及 Git 证据。主 Agent 负责审查结果和提交。CLI 的运行环境按工具筛选，提示和结果仍可能进入本地任务库、第三方日志及云端。仅在信任本地程序、配置、插件、仓库和模型服务时使用。授权声明依赖可信调用方；子进程标记防止普通嵌套调用，不构成同用户进程的安全边界。只读使用 CLI 原生只读或计划模式，文件清单、提交许可和只读差异通过 Git 事后核查，不覆盖忽略文件、临时改动或仓库外操作。要求强制路径隔离时不得使用这些模式。
 

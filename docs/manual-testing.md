@@ -37,7 +37,7 @@ Then check:
 "$AJR_INSTALL_ROOT/relay" doctor --client plugin --check-mcp
 ```
 
-Expected: version matches the bundle, owned marketplace entry matches, and `stdio_self_check.status=passed` with 35 tools for the current version. `daemon=stopped` is normal before a submission; the check must not start a workload. This result establishes local installation/configuration/stdio only. For a source build, follow the [local installation walkthrough](source-install.md) ([简体中文](source-install.zh-CN.md)) first.
+Expected: version matches the bundle, owned marketplace entry matches, and `stdio_self_check.status=passed` with 39 tools for the development build (35 in 0.1.33). `daemon=stopped` is normal before a submission; the check must not start a workload. This result establishes local installation/configuration/stdio only. For a source build, follow the [local installation walkthrough](source-install.md) ([简体中文](source-install.zh-CN.md)) first.
 
 ## 2. Refresh the plugin in ChatGPT Desktop
 
@@ -86,7 +86,7 @@ Expected: the original state path is retained; the same unmodified bundle report
 | Item | Passing evidence |
 |---|---|
 | Runtime installation/update | Bundle version and original state/profile retained |
-| Local MCP | Owned configuration match and 35-tool stdio self-check |
+| Local MCP | Owned configuration match and version-matched stdio self-check |
 | Host UI | Plugin visibly discovered and installed/refreshed |
 | Host MCP connection | Actual `job_doctor` tool response |
 | Submission | Actual MCP `job_start` with fresh current-chat binding |

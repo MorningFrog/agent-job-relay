@@ -2,6 +2,10 @@
 
 [Documentation index](README.md) · [Features & support](features.md) · [Security](security.md) · [Live verification](live-e2e.md)
 
+## Local AI delegation (development)
+
+Use a trusted committed Git root. Model catalogs can contain aliases or cached entries. Effort, usage, cost and model receipts depend on each tool. Claude discovery requires an optional SDK. Tools may require authentication or interactive approval and can fail in unattended mode. Review paths and Git permissions are audited after execution. CLI termination cannot prove that a provider stopped inference. Running a CLI as a target does not extend its host wake capabilities. See [delegation](ai-delegation.md) and [live verification](live-e2e.md#local-ai-delegation).
+
 ## Platforms and hosts
 
 - **Published runtimes:** Linux x86_64 (glibc ≥ 2.34) and Windows x86_64. macOS ARM64 is experimental (development builds only; task continuation user-verified on 0.1.28, but installation, containment of escaped descendants, and notarization remain unverified). Intel macOS and other ARM platforms are unsupported.

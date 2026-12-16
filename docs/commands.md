@@ -24,6 +24,8 @@ Commands are grouped below by task: [tasks](#start-and-read-tasks), [search](#se
 | `start --shell '<script>'` | Run an explicit shell command; `--interpreter` selects the shell |
 | `start-batch --file <json\|->` | Submit 1–16 independent specs with distinct `idempotency_key`s; `--wake` binds all items |
 | `start-spec --file <json\|->` | Submit one JSON `StartSpec` (including remote launch/attach or GitHub Actions observation) |
+| `ai list` / `ai models` / `ai refresh` / `ai doctor` | Discover tools and compatible model/effort pairs, optionally filter by `--tool` or `--instance` |
+| `ai configure` / `ai delegate` / `ai continue` | Set policy, delegate authorized tasks or continue a pinned session. See [AI delegation](ai-delegation.md) |
 | `remote init` / `remote serve` | Provision a remote profile UUID / handle one authenticated stdio remote request |
 | `list` | List job history (`--after`, `--limit`) |
 | `status <job-id>` | Show durable job/run state and exit outcome |
@@ -117,10 +119,11 @@ Online `update` and `uninstall` apply by default (`--dry-run` previews). Native 
 
 ## MCP tools by purpose
 
-All 35 MCP tools accept optional `full=true` for complete diagnostic records (common job/doctor/recovery responses are compact by default). Shared-host mode rejects `job_connect_session` and `wake_me=true`. See [protocol](protocol.md) for schemas and limits.
+The 35 job and session tools accept optional `full=true` for complete diagnostic records (common job/doctor/recovery responses are compact by default). Shared-host mode rejects `job_connect_session` and `wake_me=true`. See [protocol](protocol.md) for schemas and limits.
 
 | Category | Tools |
 |---|---|
+| Local AI | `ai_tools`, `ai_models`, `ai_delegate`, `ai_continue` (see [delegation](ai-delegation.md)) |
 | Jobs & results | `job_start`, `job_start_batch`, `job_status`, `job_list`, `job_logs`, `job_events`, `job_wait`, `job_stop` |
 | Inspection, rules & search | `job_inspect`, `job_monitor`, `job_search`, `job_search_logs` |
 | Goal control | `job_goal_consent`, `job_goal_wait` |

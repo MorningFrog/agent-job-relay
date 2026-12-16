@@ -4,6 +4,12 @@
 
 Keep only current applicable acceptance and its limits here. Raw reports/private identifiers stay in ignored repository-local storage; historical runs remain in Git. Automated totals and candidate state belong in [implementation status](IMPLEMENTATION_STATUS.md).
 
+## Local AI delegation
+
+Linux development build, 2026-12-15. Antigravity CLI 1.5.31 listed 20 variants including `gemini-4-neon-xhigh`. A real Gemini 4 Hydrogen Low run edited only the two authorized READMEs in an isolated Git repository. After foreground wait the caller reviewed the diff and verified the example before a separate documentation commit. Codex CLI 0.178.0 and the Desktop binary each listed nine models. A real `gpt-5.6-luna` run with low effort and exact-ID follow-up returned the same test value without repeating it in the second prompt. These checks do not establish Neon inference or automatic Desktop continuation.
+
+An isolated Claude Code 2.1.348 CLI with SDK 0.3.348 reported five model aliases and sent a Haiku request to a simulated API. OpenCode 1.19.4 ran a local simulated provider. Separately, `python3 scripts/check_opencode_plugin.py --ai` verified the actual source plugin, MCP caller hook and matching-session continuation with a simulated model and custom CLI fixture. Another session stayed untouched. Chromium switched English to Chinese and completed a Web submission at 360 px using a fixture. Real Claude/OpenCode providers and Windows/macOS AI delegation remain unverified.
+
 ## User-reported sustained real-work use
 
 On 2026-11-02, the user confirmed the following results from sustained use in actual work:

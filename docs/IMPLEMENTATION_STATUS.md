@@ -9,8 +9,8 @@ Read [PROJECT_SPEC.md](../PROJECT_SPEC.md), [architecture](architecture.md), and
 | Baseline | Current state |
 |---|---|
 | Published baseline | [GitHub Release 0.1.33](https://github.com/MorningFrog/agent-job-relay/releases/tag/v0.1.33) is public; both npm packages report `0.1.33` on `latest`. [Current release handoff](release.md#current-release-handoff) |
-| Local source | **0.1.33** `ajr update` and `ajr uninstall` scope Codex plugin lookups to the AgentJobRelay marketplace. [Changelog](../CHANGELOG.md) |
-| Storage & interfaces | One Rust executable, SQLite **v16**, IPC **v1**, and **35 MCP tools** (plus authenticated Web endpoints for queuing/cancelling new Codex chats). Finish older runs before schema migration. |
+| Local source | **Unreleased** AI delegation on top of 0.1.33. [Changelog](../CHANGELOG.md) |
+| Storage & interfaces | One Rust executable, SQLite **v17**, IPC **v1**, and **39 MCP tools** (plus authenticated Web controls for Codex chats and AI tasks). Finish older runs before schema migration. |
 | CI/CD | GitHub Actions runs native and installed-package gates on Linux/Windows, plus Rust 1.89 and macOS ARM64 compilation. Manual **Release All** defaults to dry-run and supports direct npm Trusted Publishing (OIDC), GitHub finalization, and independent Check Release. |
 | Native platforms | Linux and Windows x86_64 retain version-specific evidence. macOS ARM64 task continuation is user-verified on 0.1.28 (development builds only; process-group containment limits remain—see [macOS guide](macos-arm64.md)). |
 | Real-Agent evidence | Linux/Windows Desktop v0.1.8 completion continuation and local approved Goal pause; user-reported sustained ordinary/Goal/remote wake-up and mid-run feedback; 0.1.26 native-envelope regression fixed in 0.1.27+ (installed real-model acceptance remains open). See [live verification](live-e2e.md). |
@@ -19,6 +19,7 @@ Read [PROJECT_SPEC.md](../PROJECT_SPEC.md), [architecture](architecture.md), and
 
 | Area | Current behavior |
 |---|---|
+| Local AI delegation | CLI/MCP discovery, pinned turns and follow-ups, approved candidate selection, isolated worktrees, Git audit, request budgets and bilingual Web controls. See [usage](ai-delegation.md) and [qualification](live-e2e.md#local-ai-delegation). |
 | Native execution | Explicit argv/shell, validated cwd/env/timeout, typed Job/Run states, durable original IDs/attempt, unchanged-key idempotency, detached runners with process groups / Windows Job Objects, live-Linux adopted-child pidfd cleanup, flushed/synced logs, conservative orphan handling, and no execution replay |
 | Batch & FIFO queue | 1–16 independent specs with distinct keys, indexed partial admission, and safe retries; 8 execution slots plus up to 64 FIFO queued jobs (24-hour default queue deadline, configurable or opt-out via `--no-queue`) |
 | Scoped Goal consent | Structured `needs_confirmation` before wait/job creation and one negotiated MCP form or Agent question; default approval covers remaining rounds of the original request for the Goal's lifetime (`--job-count` for bounded requests); preserves consent across host Resume and read errors; offline revocation available |
@@ -39,7 +40,7 @@ Submissions and registrations start the selected daemon on demand; `doctor`, `st
 
 | Check | Evidence and boundary |
 |---|---|
-| Linux delivery gates | **0.1.33** local checks pass Rust tests, frontend tests, release-tooling tests, online-maintenance tests, frontend build, `cargo fmt`, all-target Clippy, and release build. [CI](https://github.com/MorningFrog/agent-job-relay/actions/runs/49583164158) passed the separate Rust 1.89 check. [CI platform checks](ci.md) |
+| Linux delivery gates | **Unreleased** local checks passed 293 Rust tests, 41 Web tests, frontend build, `cargo fmt --check`, all-target Clippy with warnings denied and release build. The release executable discovered 39 MCP tools. The separate Rust 1.89 [CI check](https://github.com/MorningFrog/agent-job-relay/actions/runs/49583164158) covers 0.1.33. [CI platform checks](ci.md) |
 | Web UI localization | Linux Chromium verified the embedded panel with an isolated native task (360/1280/1600 px), English and Simplified Chinese, browser-preference detection, English fallback, instant switching, same-origin persistence, and open rule-draft preservation. [Browser evidence](live-e2e.md#runtime-monitoring-boundary) |
 | Goal-lifetime consent | **2026-11-24**: Linux CLI/IPC fixtures verify one approval across 16+1 jobs with idle time and lease refresh; all 5 isolated Codex CLI cases (simulated host/model) pass. Installed Desktop and real-model adoption remain open. |
 | Compact Agent context | **2026-11-24**: actual OpenCode 1.19.4 loader/session API with scripted model reduced cumulative model input across submission + continuation from 150,066 → 59,885 tokens. [Measurement](testing.md#measure-agent-context) |

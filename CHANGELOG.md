@@ -4,6 +4,10 @@ All notable changes to AgentJobRelay are documented in this file. The format fol
 
 ## [Unreleased]
 
+### Added
+
+- Delegate authorized work to local Codex, Antigravity, Claude Code, OpenCode or a configured CLI adapter. Discover models and effort levels, choose approved alternatives, inspect results and continue a pinned target session through the CLI and MCP. The bilingual Web UI manages tools and submits tasks. SQLite schema 17 requires older runs to finish before migration.
+
 ## [0.1.33] - 2026-12-15
 
 ### Fixed

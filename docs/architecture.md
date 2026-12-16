@@ -12,6 +12,7 @@ One package and executable; CLI, stdio MCP, daemon and runner modes.
 | CLI syntax and dispatch | `src/cli/args.rs`, `src/cli/mod.rs` (binary-private) |
 | MCP tools and client convenience | `src/mcp.rs`, `src/mcp_runtime.rs`, `src/client.rs`, `src/diagnostics.rs`, `src/output.rs`, `src/feedback.rs`, `src/notifications.rs`, `src/monitor.rs`, `src/progress.rs` |
 | Bounded hot/cold and log search | `src/search.rs`, `src/log_retention.rs`; read-only CLI/MCP/Web queries, original cursors/gaps |
+| Local AI delegation | `src/ai/{catalog,probe,delegation,execution,result}.rs`, optional `claude-models.mjs`, `src/cli/ai.rs`, `src/web/ai.rs`, `web/src/components/AiPage.jsx` |
 | External execution and observation | `src/remote/` (pinned contract/stdio helper, bounded transport, native observer, transactional alert bridge in `feedback.rs` and read-only GitHub Actions adapter) |
 | Bounded batch admission | `src/batch.rs`, shared CLI/MCP client and IPC dispatch; existing per-item storage transactions |
 | Job intent, execution and persistence | `src/core.rs`, `src/core/state.rs`, `src/daemon.rs`, `src/runner.rs`, `src/runner/{supervisor,output}.rs`, `src/log_retention.rs`, `src/storage.rs` |
@@ -53,6 +54,10 @@ The runner entry owns claim/lock admission; native supervision and output captur
 Batch submission is bounded convenience over the same admission path, without a new persisted batch entity or schema migration. Validate the 1–16-item envelope, distinct required keys and 128-KiB request limit before admission, then attempt items in input order through separate existing IMMEDIATE transactions. Other batches and completion may interleave; the per-item queue/no-wait limit is checked per new item. Semantic failures return indexed errors without rolling back accepted work. A lost response or interrupted batch is retried with unchanged keys/specs: committed jobs return original IDs and uncommitted items are attempted again. Every accepted job keeps independent execution, rules, targets and cancellation.
 
 Launch intent commits before spawn. Runner takes a per-run OS lock and atomically claims the launching intent before starting any workload. Duplicate runners lose the CAS. A daemon crash before/after spawning cannot duplicate execution. A launch that remains unclaimed after grace becomes orphaned, never automatically retried. The same lock fences recovery against a delayed runner. PID is diagnostic only; Linux boot ID + procfs start ticks identify processes. Recovery checks lock ownership, not kill(pid,0). Each terminal transition atomically inserts one event and outbox.
+
+## Local AI delegation
+
+`CommandSpec::Agent` uses the native scheduler, process containment, output capture and completion transaction. The profile-local catalog caches capability lists separately from execution history. The `ai_target` event pins the chosen plan at admission, and `ai_result` retains bounded untrusted evidence. SQLite schema 17 counts scoped requests atomically. See [ADR 0025](adr/0025-ai-delegation.md) and [usage](ai-delegation.md).
 
 ## External execution and observation
 
