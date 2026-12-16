@@ -339,9 +339,9 @@ export default function App() {
             <Icon name="chat" />
             <span className="nav-label">{t("Codex sessions")}</span>
           </button>
-          <button aria-label={t("AI tools")} aria-current={page === "ai" ? "page" : undefined}
+          <button aria-label={t("AI task delegation")} aria-current={page === "ai" ? "page" : undefined}
             className={page === "ai" ? "selected" : ""} onClick={() => navigate("ai")}>
-            <Icon name="terminal" /><span className="nav-label">{t("AI tools")}</span>
+            <Icon name="terminal" /><span className="nav-label">{t("AI task delegation")}</span>
           </button>
           <button
             aria-label={t("Runtime status")}

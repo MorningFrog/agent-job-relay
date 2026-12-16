@@ -34,8 +34,9 @@ export function AiResult({ job, onOpenAi }) {
     [t("Token usage"), Object.entries(result?.usage ?? {}).map(([k, v]) => `${k} ${v}`).join(" · "), false],
     [t("Cost (USD)"), result?.cost_usd, false],
   ];
-  return <section className="feedback-card ai-result" aria-label={result ? t("Delegation result") : t("AI delegation")}>
-    <FeedbackHeading icon="chat" title={result ? t("Delegation result") : t("AI delegation")} status={mode} />
+  const title = result ? t("Delegation result") : t("AI task delegation");
+  return <section className="feedback-card ai-result" aria-label={title}>
+    <FeedbackHeading icon="chat" title={title} status={mode} />
     <div className="feedback-body">
       {result?.error && <p className="feedback-problem"><strong>{t("CLI error")}</strong> · {result.error}</p>}
       {result?.audit_error && <p className="feedback-problem"><strong>{t("Workspace audit")}</strong> · {result.audit_error}</p>}
@@ -47,7 +48,7 @@ export function AiResult({ job, onOpenAi }) {
         <Icon name="check" size={14} />{t("No file changes")}
       </p>}
       {onOpenAi && <div className="ai-result-actions">
-        <button type="button" className="button" onClick={onOpenAi}>{t("Open AI tools")}<Icon name="arrow" size={13} /></button>
+        <button type="button" className="button" onClick={onOpenAi}>{t("Open AI task delegation")}<Icon name="arrow" size={13} /></button>
       </div>}
     </div>
     <div className="feedback-disclosures">

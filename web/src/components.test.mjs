@@ -465,7 +465,7 @@ test("delegation evidence stays in Output and long answers remain available on d
   const output = render("output");
   assert.match(output, /fourth…/);
   assert.match(output, /final line/);
-  assert.match(output, /Open AI tools/);
+  assert.match(output, /Open AI task delegation/);
   assert.equal(output.split("same-revision").length - 1, 1);
-  assert.doesNotMatch(render("events"), /final line|same-revision|Open AI tools/);
+  assert.doesNotMatch(render("events"), /final line|same-revision|Open AI task delegation/);
 });
