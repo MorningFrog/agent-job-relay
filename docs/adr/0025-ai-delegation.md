@@ -12,6 +12,8 @@ Workspace placement is independent of read-only intent. A concurrent writer can 
 
 ## Trust and acceptance
 
+Use the combined Codex `exec` switch for explicitly authorized Full access. A writable path alone cannot establish the approval policy. Check the native turn's sandbox and approval records together. For Antigravity, disabling slash command expansion also disables `--mode plan` on CLI 1.5.32. Allow expansion only for plan mode and keep the fixed Relay preamble at the start of every input message. Treat plan mode as guidance and retain the Git audit.
+
 The local caller attests user intent. Native CLI policies, hooks and repository configuration still run with the user's authority. Worktrees separate changes for review. Git checks compare the index, working files and untracked nonignored paths to the base after execution. They cannot enforce file access, prevent network use or prove semantic success. Stronger isolation requires a separate trusted execution boundary.
 
 The [AI tests](../../tests/ai.rs) cover idempotency, model matching, partial failure, budget and edit conflicts, termination, worktree isolation and exact receipts. The [OpenCode fixture](../../scripts/check_opencode_plugin.py) verifies actual loader and original-session behavior with simulated model calls. See [live qualification](../live-e2e.md#local-ai-delegation).

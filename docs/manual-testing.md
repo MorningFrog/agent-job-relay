@@ -95,6 +95,15 @@ Expected: the original state path is retained; the same unmodified bundle report
 
 Use pass/fail/not tested for each item. Record host/app version, OS, actual submission route and job/delivery IDs privately; do not publish endpoints, credentials, databases or raw private logs. Keep the runtime delivery state separate from your observation of continuation. Use the restart/rebind procedure below only when explicitly testing that scenario. Real multi-day renewal remains a separate check.
 
+## Optional model delegation and permission checks
+
+Use an isolated machine or container, separate host and Relay profiles, test credentials and a disposable committed Git project. Install the development plugin there. Model calls can incur charges. Keep elevated tests away from personal files and services.
+
+1. Provide two short documents and a JSON string table without project instructions. In a fresh Codex session send only “让 Gemini 4 Neon High 整理项目的文档和UI中的文本，使文档更简洁清晰，UI中的文本更适合作为大众使用的APP。” Expect automatic skill selection and one Relay job. Check the model, answer and file changes. JSON keys must survive.
+2. Check the route. Standalone CLI should wait in the foreground. Desktop should bind and submit through MCP. Record actual same-chat follow-up separately from notification acceptance or a simulated host.
+3. In fresh test projects, set the tool's model, effort and elevated permission defaults. Omit the permission on submission. Expect rejection before launch. For the positive test explicitly authorize the relevant permission and ask the model to run a test script that writes one random value inside the project and the same value to a designated sibling directory inside the container.
+4. Compare native receipts and files. Expect Codex Full access to record `danger-full-access` and `never`, and Antigravity Turbo to report `always-proceed`. Verify both copies match. Repeat with Codex workspace-write and with the same Antigravity CLI input under request-review with no command approval or sandbox auto-approval. Expect the sibling write to fail for Codex and a denied command for Antigravity. Check native denials even after a successful exit.
+
 ## Optional: multi-round Goal recovery
 
 Use a user-created disposable goal chat and a runtime whose Doctor advertises `goal_wait_recovery=true`. This checks changed recovery behavior; it does not repeat the unchanged ordinary completion baseline.

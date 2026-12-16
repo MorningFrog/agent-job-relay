@@ -4,13 +4,15 @@
 
 ## 在聊天中委托
 
-启用并选择 AgentJobRelay 后，可以直接指定模型和交付物。插件能否自动触发取决于宿主和当前会话。下面的示例明确指定了执行方式。
+安装并启用开发版插件后，可以直接说「让 Gemini 4 Neon High 整理项目文档和界面文案」。宿主模型自行选择技能，无法保证每次命中。需要指定执行方式时，可以这样说。
 
 > 用 AgentJobRelay 让 Gemini 4 Neon High 精简项目文档，改写中英文界面文案，让普通用户更容易看懂。只读查看相关文件，用文件工具读取原文，不执行终端命令。直接返回改写稿。等所有任务结束后再由你审校、应用和验证。
 
 原 Agent 负责选择用户授权的模型和范围、交接必要上下文、审查改动并按授权提交。主聊天的模型和账户设置不变。原聊天续接、CLI 进程退出、模型答复和 Git 核查分别记录。
 
 0.1.34 已支持委托和结果摘要。下文的默认值、独立只读工作树、完整答复和专用委托技能属于**未发布开发版**。试用时请使用独立状态目录。
+
+独立 Codex CLI 没有 Desktop 工具端点时，使用插件启动器执行 `ai delegate --wait`，再用 `ai transcript <job-id>` 取回答复。Desktop 通过实际聊天终端绑定，再用共享 MCP 提交。若绑定成功后 MCP 提示找不到会话，请核对两端使用的安装和状态目录。只在终端设置 `AJR_STATE_DIR` 可能导致两端读取不同的数据库。先查清原任务是否被接收，再决定是否重试。
 
 ## 查询本地模型
 
@@ -35,10 +37,10 @@ CLI 新任务省略型号时使用该工具的默认型号和强度。显式型�
 
 | 权限值 | 适用工具 | 行为 |
 |---|---|---|
-| `read-only` | 全部 | 使用工具的只读或计划模式，结束后核查 Git 差异 |
+| `read-only` | 全部 | 使用工具的只读或计划模式，结束后核查 Git 差异。agy 的计划模式依赖斜杠命令展开，不能强制限制写入 |
 | `edit` | 全部 | 允许编辑。Codex 使用 workspace-write，agy 使用 accept-edits，命令仍可能需要批准 |
 | `sandbox-edit` | agy | 允许编辑并请求在[终端沙箱](https://antigravity.google/docs/sandbox/)中自动批准命令。沙箱不可用或工具要求确认时仍可能被拒绝 |
-| `full-access` | Codex | [Full access](https://developers.openai.com/codex/cli/reference/)，使用 `danger-full-access` 和 `never` 审批策略 |
+| `full-access` | Codex | [Full access](https://developers.openai.com/codex/cli/reference/)，由 `exec --dangerously-bypass-approvals-and-sandbox` 同时设置 `danger-full-access` 和 `never` |
 | `turbo` | agy | [Turbo](https://antigravity.google/docs/learn/permissions-and-unattended-runs/)，使用 `--dangerously-skip-permissions`，工具的明确拒绝规则仍生效 |
 
 **Full access 和 Turbo 会移除沙箱保护，命令可能影响仓库外的文件。** 只在可信且已隔离的环境中使用。保存为默认值仅供预选。Web 提交时须明确授权所示权限，CLI 或 MCP 必须在本次任务中显式传入对应权限值。遇到命令被拒不会自动放宽权限或重新执行。委托中的提示只引导工具行为，不能强制限制文件或网络访问。

@@ -18,7 +18,8 @@ This is the sole project backlog. Current functionality, completed acceptance an
 - [x] **4. Collaboration** — pinned follow-ups, parallel reviews, explicit ordered candidates, task preferences, OpenCode and additional CLI extension points.
 - [x] **Local acceptance** — Linux delivery gates, a two-commit handoff, pinned follow-up and OpenCode source plugin checks. See [live verification](live-e2e.md#local-ai-delegation).
 - [x] **Delegation controls** — tool defaults, per-task native permissions, separate read-only worktrees, tool denials, Web handoff limits and file references, recent AI tasks and on-demand answers after a failed audit.
-- [ ] **Further qualification** — verify installed skill selection from a model-only request, real native permission receipts in isolated environments, Claude Code and OpenCode with real provider accounts, installed Desktop Goal pause and same-chat continuation for AI jobs, and Windows/macOS AI delegation.
+- [x] **Linux model checks** — installed development plugin selection from a model-only request in Codex CLI, shared MCP with a simulated Desktop endpoint, and isolated native Full access and Turbo checks with real models.
+- [ ] **Further qualification** — verify skill selection, Goal pause and same-chat continuation in the installed Desktop app, Claude Code and OpenCode with real provider accounts, and Windows/macOS AI delegation.
 
 ## CI/CD
 

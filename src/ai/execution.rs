@@ -57,16 +57,16 @@ pub(crate) fn input(job: &Job) -> Result<Vec<u8>> {
 }
 
 fn codex_exec(cmd: &mut Command, permission: Permission, model: &str) -> Result<()> {
-    let sandbox = match permission {
-        Permission::FullAccess => {
-            cmd.args(["--ask-for-approval", "never"]);
-            "danger-full-access"
-        }
-        Permission::ReadOnly => "read-only",
-        Permission::Edit => "workspace-write",
+    cmd.args(["exec", "--json"]);
+    match permission {
+        // The top-level approval flag can leave exec at on-request even with
+        // danger-full-access. Use exec's combined, explicit permission switch.
+        Permission::FullAccess => cmd.arg("--dangerously-bypass-approvals-and-sandbox"),
+        Permission::ReadOnly => cmd.args(["--sandbox", "read-only"]),
+        Permission::Edit => cmd.args(["--sandbox", "workspace-write"]),
         _ => anyhow::bail!("invalid Codex permission"),
     };
-    cmd.args(["exec", "--json", "--sandbox", sandbox, "--model", model]);
+    cmd.args(["--model", model]);
     Ok(())
 }
 
@@ -108,12 +108,16 @@ pub(crate) fn command(config: &Config, job: &Job) -> Result<Command> {
             if let Some(id) = &plan.session_id {
                 cmd.args(["--conversation", id]);
             }
+            // agy implements plan via slash expansion. The delegated message
+            // always begins with Relay's fixed instructions, never user text.
+            if !read {
+                cmd.arg("--disable-slash-commands");
+            }
             cmd.args([
                 "--input-format",
                 "stream-json",
                 "--output-format",
                 "stream-json",
-                "--disable-slash-commands",
                 "--model",
                 &plan.model,
                 "--mode",
@@ -491,18 +495,20 @@ mod tests {
 
     #[test]
     fn codex_full_access_requires_the_matching_native_policy() {
-        for (permission, sandbox) in [
-            (Permission::ReadOnly, "read-only"),
-            (Permission::Edit, "workspace-write"),
-            (Permission::FullAccess, "danger-full-access"),
+        for (permission, policy) in [
+            (Permission::ReadOnly, &["--sandbox", "read-only"][..]),
+            (Permission::Edit, &["--sandbox", "workspace-write"]),
+            (
+                Permission::FullAccess,
+                &["--dangerously-bypass-approvals-and-sandbox"],
+            ),
         ] {
             let mut cmd = Command::new("codex");
             codex_exec(&mut cmd, permission, "model").unwrap();
             let args: Vec<_> = cmd.get_args().filter_map(|s| s.to_str()).collect();
-            assert!(args.windows(2).any(|p| p == ["--sandbox", sandbox]));
             assert_eq!(
-                args.starts_with(&["--ask-for-approval", "never"]),
-                permission == Permission::FullAccess
+                args,
+                [&["exec", "--json"], policy, &["--model", "model"]].concat()
             );
         }
         assert!(codex_exec(&mut Command::new("codex"), Permission::Turbo, "model").is_err());

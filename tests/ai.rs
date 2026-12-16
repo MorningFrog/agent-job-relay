@@ -176,6 +176,7 @@ async fn configured_defaults_are_pinned_and_explicit_scope_wins() {
     assert_eq!(result["command"]["task"]["target"]["model"], "");
     let args = || fs::read_to_string(r.dir.path().join("arguments")).unwrap();
     assert!(args().contains("--sandbox\n--settings\n{\"toolPermission\":\"proceed-in-sandbox\"}"));
+    assert!(args().contains("--disable-slash-commands"));
     assert!(!args().contains("dangerously-skip"));
     let mut review = spec.clone();
     review.idempotency_key = Some("readonly".into());
@@ -188,7 +189,10 @@ async fn configured_defaults_are_pinned_and_explicit_scope_wins() {
         .state(other["job_id"].as_str().unwrap(), &["completed"])
         .await;
     assert!(completed["ai"]["target"]["worktree"].is_string());
-    assert!(args().contains("plan\n") && !args().contains("--sandbox"));
+    let review_args = args();
+    assert!(review_args.contains("--mode\nplan\n"));
+    assert!(!review_args.contains("--disable-slash-commands"));
+    assert!(!review_args.contains("--sandbox"));
     policy.default_permission = ai::Permission::ReadOnly;
     policy.default_effort = Some("high".into());
     ai::configure(&r.config, "agy", policy).unwrap();
