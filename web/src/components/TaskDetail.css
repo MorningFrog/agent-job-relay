@@ -73,3 +73,6 @@
   .execution-info{padding:12px 14px}.execution-info dl{grid-template-columns:1fr;gap:4px}
   .execution-info dd{margin-bottom:7px}
 }
+.ai-text{display:grid;gap:5px;min-width:0;margin:0 0 8px}
+.ai-text .text-action{justify-self:end}
+.ai-text pre{min-width:0;white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.65 ui-monospace,monospace;max-height:46vh;overflow:auto;background:#f7f8fc;border:1px solid #e4e7f0;border-radius:6px;color:#293349;padding:10px;margin:0}

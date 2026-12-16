@@ -213,7 +213,7 @@ def main():
         archive = f"agent-job-relay-marketplace-{version}.zip"
         with zipfile.ZipFile(artifacts / archive, "w", zipfile.ZIP_DEFLATED) as bundle:
             bundle.write(market, market.relative_to(REPO))
-            for name in ["plugin.json", ".codex-plugin/plugin.json", "mcp.json", ".mcp.json", "relay", "relay.cmd", "README.md", "LICENSE", "assets/icon.svg", "skills/background-jobs/SKILL.md"]:
+            for name in ["plugin.json", ".codex-plugin/plugin.json", "mcp.json", ".mcp.json", "relay", "relay.cmd", "README.md", "LICENSE", "assets/icon.svg", "skills/background-jobs/SKILL.md", "skills/ai-delegation/SKILL.md"]:
                 path = plugin / name
                 if not path.is_file() or any(p.is_symlink() for p in [path, *path.parents] if p.is_relative_to(plugin)):
                     parser.error("marketplace files must be regular, unsymlinked allowlisted paths")

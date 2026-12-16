@@ -624,11 +624,32 @@ pub(crate) async fn log_bytes(
     cursor: u64,
     limit: u32,
 ) -> Result<Vec<u8>> {
-    validate_id(&run)?;
     ensure!(
         ["stdout", "stderr"].contains(&stream.as_str()) && (1..=65536).contains(&limit),
         "invalid log stream/limit"
     );
+    read_prefix(config, run, stream, cursor, limit).await
+}
+
+pub(crate) async fn ai_stdout(config: crate::config::Config, run: String) -> Result<Vec<u8>> {
+    read_prefix(
+        config,
+        run,
+        "stdout".into(),
+        0,
+        crate::runner::LOG_CAP as u32 + 1,
+    )
+    .await
+}
+
+async fn read_prefix(
+    config: crate::config::Config,
+    run: String,
+    stream: String,
+    cursor: u64,
+    limit: u32,
+) -> Result<Vec<u8>> {
+    validate_id(&run)?;
     ensure!(
         cursor <= crate::runner::LOG_CAP,
         "cursor is beyond log capacity"

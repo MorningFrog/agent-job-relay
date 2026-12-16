@@ -7,6 +7,10 @@ use serde_json::Value;
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 pub(super) enum Operation {
     List,
+    Transcript {
+        job_id: String,
+        run_id: String,
+    },
     Models {
         tool: String,
         instance: String,
@@ -28,6 +32,9 @@ async fn perform(store: &Store, op: Operation) -> Result<Value> {
     let config = &store.config;
     match op {
         Operation::List => ai::discover(config, Default::default(), false).await,
+        Operation::Transcript { job_id, run_id } => {
+            ai::transcript(store, job_id, Some(run_id), false, None).await
+        }
         Operation::Models {
             tool,
             instance,

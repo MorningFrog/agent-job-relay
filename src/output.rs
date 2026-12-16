@@ -384,7 +384,7 @@ fn inspection(value: Value) -> Value {
     }));
     result["deliveries_after"] = value["deliveries"]["next_cursor"].clone();
     result["next_step"] = json!(if record["ai"].is_object() && terminal {
-        "Review the AI answer and workspace audit separately. Wait for all shared read-only tasks to finish before writing files."
+        "Use ai_transcript for the full answer. Review the workspace audit separately. Wait for all shared read-only tasks to finish before writing files."
     } else if terminal {
         "Summarize this outcome; use job_logs, job_events or full=true only for missing evidence."
     } else {

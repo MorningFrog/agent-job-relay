@@ -20,3 +20,18 @@ test("preferences cannot silently discard a line or overwrite a task", () => {
     assert.throws(() => parsePreferences(text), LocalizedError);
   }
 });
+
+test("task defaults are scoped to the tool, model and workspace", async () => {
+  const { taskChoices, emptyAiDraft } = await import("./ai.js");
+  const row = { instance:"cli-1", settings:{ default_model:"neon", default_effort:"high", default_permission:"turbo" } };
+  const draft = emptyAiDraft();
+  assert.deepEqual(taskChoices(row, draft), {
+    model:"neon", effort:"high", permission:"turbo", readOnly:false, elevated:true, mode:"workspace-edit",
+  });
+  const review = { ...draft, isolated:true, permission:"read-only", models:{ "cli-1":"other" } };
+  assert.deepEqual(taskChoices(row, review), {
+    model:"other", effort:"", permission:"read-only", readOnly:true, elevated:false, mode:"isolated-read-only",
+  });
+  assert.equal(taskChoices(row, { ...draft, effort:"" }).effort, "");
+  assert.equal(taskChoices(row, { ...draft, effort:"low" }).effort, "low");
+});

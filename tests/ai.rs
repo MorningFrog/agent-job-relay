@@ -52,6 +52,11 @@ echo '{"event":"result","result":{"status":"SUCCESS","response":"","denied_actio
 *false-receipt*) echo '{"event":"result","result":{"status":"SUCCESS","response":"ok","conversation_id":"wrong"}}'; exit;;
 *simulate-delay*) sleep 40;;
 *bad*) echo '{"event":"result","result":{"status":"ERROR","error":"denied"}}'; exit;;
+*long-answer*) echo bad > unexpected
+echo '{"event":"step_update","step_update":{"tool_info":{"output":"private"}}}'
+printf '{"event":"result","result":{"status":"SUCCESS","response":"'
+printf '%030000d' 0 | sed 's/0/文/g'
+printf '最后"}}\n'; exit;;
 *unexpected-file*) echo bad > unexpected;;
 esac
 echo '{"event":"result","result":{"status":"SUCCESS","response":"done","conversation_id":"00000000-0000-4000-8000-000000000123","usage":{"output_tokens":3}}}'
@@ -322,4 +327,42 @@ async fn turbo_is_a_per_task_grant_even_when_preselected() {
     task(&mut spec).target = Target::default();
     task(&mut spec).permission = None;
     rejected(&r, &spec, "permission must match").await;
+}
+
+#[tokio::test]
+async fn transcript_recovers_a_long_answer_across_pages_after_a_failed_audit() {
+    let (r, mut spec) = fixture().await;
+    task(&mut spec).prompt = "long-answer".into();
+    task(&mut spec).context = Some("input context".into());
+    let job = start(&r, &spec).await;
+    let id = job["job_id"].as_str().unwrap();
+    let result = r.state(id, &["failed"]).await;
+    assert_eq!(result["ai"]["result"]["summary_truncated"], true);
+    let store = agent_job_relay::storage::Store::readonly(r.config.clone());
+    let read = |run, input, cursor| ai::transcript(&store, id.into(), run, input, cursor);
+    assert!(read(Some("another-run".into()), false, None).await.is_err());
+    let page = read(None, true, None).await.unwrap();
+    assert_eq!(page["input"]["context"], "input context");
+    assert!(page["audit_error"].is_string());
+    let answer = "文".repeat(30000) + "最后";
+    assert_eq!(page["response"], answer);
+    assert!(!page.to_string().contains("private"));
+    let mut text = String::new();
+    loop {
+        let page = read(None, false, Some(text.len())).await.unwrap();
+        assert!(page.get("input").is_none());
+        text.push_str(page["response"].as_str().unwrap());
+        if page["next_cursor"].is_null() {
+            break;
+        }
+        assert_eq!(text.len(), page["next_cursor"].as_u64().unwrap() as usize);
+    }
+    assert_eq!(answer, text);
+    let path = r
+        .config
+        .run_dir(job["run_id"].as_str().unwrap())
+        .join("stdout.log");
+    let raw = fs::read_to_string(&path).unwrap();
+    fs::write(path, raw.replace("最后", "改写")).unwrap();
+    assert!(read(None, true, None).await.is_err());
 }

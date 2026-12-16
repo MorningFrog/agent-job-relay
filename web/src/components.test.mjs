@@ -469,3 +469,22 @@ test("delegation evidence stays in Output and long answers remain available on d
   assert.equal(output.split("same-revision").length - 1, 1);
   assert.doesNotMatch(render("events"), /final line|same-revision|Open AI task delegation/);
 });
+
+test("a failed AI audit keeps handoff text escaped and distinguishes a preview from the final answer", async () => {
+  const { AiResult } = await server.ssrLoadModule("/src/components/AiResult.jsx");
+  const job = { job_id: "id", status: "failed", command:{ task:{
+    prompt:"<img src=x>", context:"context here", files:["strings.xml"], write_paths:["docs/file.md"],
+  } }, ai:{ target:{ binary:{tool:"agy"}, model:"gemini", mode:"isolated", permission:"turbo" },
+    result:{ audit_error:"changes outside authorized file list", summary:"draft", summary_truncated:true } } };
+  const html = renderToStaticMarkup(React.createElement(AiResult,{job}), "en");
+  assert.match(html, /&lt;img src=x&gt;/);
+  for (const text of ["context here", "strings.xml", "docs/file.md", "Turbo", "Task input", "Final answer", "available for review"]) {
+    assert.ok(html.includes(text), text);
+  }
+  assert.equal(html.split("draft").length-1, 1);
+  job.ai.result = undefined;
+  job.status = "running";
+  const live = renderToStaticMarkup(React.createElement(AiResult,{job}), "en");
+  assert.match(live,/Task input/);
+  assert.doesNotMatch(live,/Final answer/);
+});

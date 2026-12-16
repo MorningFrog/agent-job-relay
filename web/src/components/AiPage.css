@@ -153,3 +153,5 @@
   .ai-provider { grid-column: 2; text-align: left; color: #68748c; }
   .ai-provider small { display: inline; margin-left: 8px; }
 }
+.ai-form .ai-warning { color: #894014; background: #fff6e8; border: 1px solid #f3d6ad; border-radius: 7px; padding: 10px 12px; }
+.ai-options select { max-width: 100%; text-overflow: ellipsis; }

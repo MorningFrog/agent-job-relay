@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useLocale } from "../LocaleProvider.jsx";
-import { emptyAiDraft, filterModels, lines, parsePreferences } from "../ai.js";
+import { emptyAiDraft, filterModels, lines, parsePreferences, permissionName, taskChoices } from "../ai.js";
 import { LocalizedError } from "../i18n.js";
 import { postJson } from "../transport.js";
 import { Icon } from "./Icons.jsx";
@@ -53,7 +53,7 @@ export function AiPage({ token, openJob, draft, setDraft, idempotencyKey, recent
         aria-pressed={current === row} onClick={() => {
           if (current === row) return;
           setNotice("");
-          setDraft(prev => ({ ...prev, selected: id(row), filter: "" }));
+          setDraft(prev => ({ ...prev, selected: id(row), filter: "", effort: null, permission: null }));
         }}>
         <span className="ai-label"><strong>{toolName(row.tool, t)}</strong>
           <small className={`ai-state ${row.status}`}>{status(row, t)}</small>
@@ -81,7 +81,9 @@ function AiForm({ token, row, onProbe, openJob, reload, busy, setBusy, draft, se
   const [preferences, setPreferences] = useState(Object.entries(policy.preferences).map(pair => pair.join("=")).join("\n"));
   const { instance, tool, settings: { disabled } } = row;
   const rowId = id(row);
-  const model = draft.models[rowId] ?? "";
+  const { model, permission, effort, mode, readOnly, elevated } = taskChoices(row, draft);
+  const permissionOptions = row.permissions.map(level =>
+    <option key={level} value={level}>{permissionName(tool, level, t)}</option>);
   const active = useRef(false);
   useEffect(() => {
     active.current = true;
@@ -106,8 +108,9 @@ function AiForm({ token, row, onProbe, openJob, reload, busy, setBusy, draft, se
   const matches = filterModels(allModels, draft.filter);
   const allowed = m => !row.settings.allow.length || row.settings.allow.includes(m.id);
   const chosen = matches.find(m => m.id === model && allowed(m));
-  const effectiveEffort = chosen?.efforts.includes(draft.effort) ? draft.effort : "";
-  const hasDraftInput = Boolean(draft.cwd || draft.prompt || draft.paths || draft.effort || draft.mode !== "read-only" || draft.seconds !== "1800");
+  const defaultChoice = allModels.find(m => m.id === policy.default_model);
+  const staleEffort = Boolean(effort && chosen && !chosen.efforts.includes(effort));
+  const hasDraftInput = Boolean(draft.cwd || draft.prompt || draft.paths || draft.effort != null || draft.permission || draft.isolated || draft.seconds !== "1800");
   function editDraft(patch) {
     authorize(null);
     setError(null);
@@ -140,8 +143,8 @@ function AiForm({ token, row, onProbe, openJob, reload, busy, setBusy, draft, se
     event.preventDefault();
     if (hint) return;
     const f = new FormData(event.currentTarget);
-    const task = { user_authorized: f.has("consent"), prompt: f.get("prompt"), mode: f.get("mode"),
-      write_paths: draft.mode === "read-only" ? [] : lines(f.get("paths") ?? ""),
+    const task = { user_authorized: f.has("consent"), prompt: f.get("prompt"), mode, permission,
+      write_paths: readOnly ? [] : lines(f.get("paths") ?? ""),
       target: { tool, instance, model: chosen.id, effort: f.get("effort") || null } };
     const payload = { op: "delegate", cwd: f.get("cwd"), seconds: Number(f.get("seconds")), task };
     const text = JSON.stringify(payload);
@@ -161,8 +164,11 @@ function AiForm({ token, row, onProbe, openJob, reload, busy, setBusy, draft, se
     if (loading) return t("Waiting for models to finish loading…");
     if (probeError) return t("Resolve the model loading error before authorizing.");
     if (!chosen) return t("Select a model above before authorizing.");
+    if (!row.permissions.includes(permission)) return t("Select a supported permission.");
+    if (staleEffort) return t("Choose a reasoning effort supported by this model.");
     if (!draft.cwd.trim()) return t("Enter the Git project directory.");
     if (!draft.prompt.trim()) return t("Describe the task to delegate.");
+    if (new TextEncoder().encode(draft.prompt).length > 32768) return t("Task instructions exceed 32 KiB. Reference files by path.");
     if (!consent) return t("Check authorization to enable delegation.");
     return "";
   }
@@ -201,6 +207,25 @@ function AiForm({ token, row, onProbe, openJob, reload, busy, setBusy, draft, se
             {instance && tool !== "custom" && <label className="checkbox"><input type="checkbox" checked={policy.path === row.path}
               onChange={e => setPolicy({ ...policy, path: e.target.checked ? row.path : null })} />{t("Use this installation as default")}</label>}
           </div>
+          <div className="ai-options">
+            <label>{t("Default model")}<select value={policy.default_model ?? ""}
+              onChange={e => setPolicy({ ...policy, default_model: e.target.value || null, default_effort: null })}>
+              <option value="">{t("Choose each time")}</option>
+              {policy.default_model && !defaultChoice && <option value={policy.default_model}>{policy.default_model}</option>}
+              {allModels.map(m => <option value={m.id} key={m.id}>{m.name}</option>)}
+            </select></label>
+            <label>{t("Default reasoning effort")}<select value={policy.default_effort ?? ""} disabled={!defaultChoice}
+              onChange={e => setPolicy({ ...policy, default_effort: e.target.value || null })}>
+              <option value="">{t("Model default")}</option>
+              {policy.default_effort && !defaultChoice?.efforts.includes(policy.default_effort) &&
+                <option disabled value={policy.default_effort}>{policy.default_effort}</option>}
+              {defaultChoice?.efforts.map(e => <option key={e}>{e}</option>)}
+            </select></label>
+            <label>{t("Default permission")}<select value={policy.default_permission}
+              onChange={e => setPolicy({ ...policy, default_permission: e.target.value })}>{permissionOptions}</select></label>
+          </div>
+          <p className="field-hint">{t("Defaults apply to new tasks for this tool. Each task still needs authorization.")}</p>
+          {["full-access", "turbo"].includes(policy.default_permission) && <PermissionWarning />}
           <label className="ai-concurrency">{t("Concurrent jobs")}<input type="number" required min="1" max="8" value={policy.concurrency ?? 2}
             onChange={e => setPolicy({ ...policy, concurrency: Number(e.target.value) })} /></label>
           <label>{t("Allowed model IDs")}<span className="field-hint">{t("One model ID per line. Leave blank to allow all.")}</span><textarea rows="3" value={allow} onChange={e => setAllow(e.target.value)} /></label>
@@ -223,7 +248,7 @@ function AiForm({ token, row, onProbe, openJob, reload, busy, setBusy, draft, se
         </div>
         <div className="ai-models">{matches.map(m =>
           <button type="button" key={m.id} aria-pressed={chosen === m} disabled={busy || !allowed(m)}
-            onClick={() => editDraft(prev => ({ models: { ...prev.models, [rowId]: m.id } }))}>
+            onClick={() => editDraft(prev => ({ models: { ...prev.models, [rowId]: m.id }, effort: null }))}>
             <span className="ai-tick">{chosen === m && <Icon name="check" size={12} />}</span>
             <span><strong>{m.name}</strong>{m.name !== m.id && <code>{m.id}</code>}</span>
             <span className="ai-provider">{m.provider}{m.efforts.length > 0 && <small>{m.efforts.join(" / ")}</small>}</span>
@@ -242,26 +267,35 @@ function AiForm({ token, row, onProbe, openJob, reload, busy, setBusy, draft, se
             value={draft.cwd} onChange={e => editDraft({ cwd: e.target.value })} placeholder={t("Absolute path to a Git repository")} /></label>
           {recentWorkspaces.length > 0 && <datalist id="ai-workspaces">{recentWorkspaces.map(cwd => <option key={cwd} value={cwd} />)}</datalist>}
           <div className="ai-options">
-            <label>{t("Reasoning effort")}<select name="effort" key={chosen?.id} value={effectiveEffort}
+            <label>{t("Reasoning effort")}<select name="effort" key={chosen?.id} value={effort}
               onChange={e => editDraft({ effort: e.target.value })}>
               <option value="">{t("Model default")}</option>
+              {staleEffort && <option disabled value={effort}>{effort}</option>}
               {chosen?.efforts.map(e => <option key={e} value={e}>{e}</option>)}</select></label>
             <label>{t("Timeout (seconds)")}<input name="seconds" type="number" min="1" max="604800" value={draft.seconds}
               onChange={e => editDraft({ seconds: e.target.value })} required /></label>
-            <label>{t("Workspace mode")}<select name="mode" value={draft.mode} onChange={e => editDraft({ mode: e.target.value })}>
-            <option value="read-only">{t("Read only")}</option><option value="isolated">{t("Separate Git worktree")}</option>
-            <option value="workspace-edit">{t("Edit current workspace")}</option></select></label>
+            <label>{t("Permission")}<select name="permission" value={permission}
+              onChange={e => editDraft({ permission: e.target.value })}>{permissionOptions}</select></label>
           </div>
-          <div hidden={draft.mode === "read-only"}>
-            <label>{t("Allowed files")}<span className="field-hint">{t("One relative path per line. Leave blank to allow edits anywhere in the workspace.")}</span>
-              <textarea rows="3" name="paths" disabled={draft.mode === "read-only"} value={draft.paths} onChange={e => editDraft({ paths: e.target.value })} /></label>
+          {elevated ? <PermissionWarning /> : tool === "agy" && <p className="field-hint">
+            {permission === "sandbox-edit"
+              ? t("Requests automatic approval for sandboxed commands. Commands needing review may still be denied.")
+              : t("Gemini will be asked to use file tools. This background task cannot answer permission prompts.")}
+          </p>}
+          <label className="checkbox"><input type="checkbox" checked={draft.isolated}
+            onChange={e => editDraft({ isolated: e.target.checked })} />{t("Use a separate Git worktree")}</label>
+          <p className="field-hint">{draft.isolated ? t("Starts from the last commit. Review and remove the worktree when finished.")
+            : t("Keep this workspace unchanged until all shared reviews finish.")}</p>
+          <div hidden={readOnly}>
+            <label>{t("Allowed files")}<span className="field-hint">{t("One exact file path per line, relative to the project. Leave blank to allow edits throughout the workspace.")}</span>
+              <textarea rows="3" name="paths" disabled={readOnly} value={draft.paths} onChange={e => editDraft({ paths: e.target.value })} /></label>
           </div>
           <label>{t("Task instructions")}<textarea rows="4" name="prompt" required maxLength="32768"
             value={draft.prompt} onChange={e => editDraft({ prompt: e.target.value })} placeholder={t("Describe the task, constraints, and expected output")} /></label>
           <p className="ai-boundary">{t("Running this task may send project content to the model provider and incur usage or cost. Git changes are checked after execution.")}</p>
           <div className="ai-label ai-delegate-submit">
             <label className="checkbox"><input type="checkbox" name="consent" required checked={consent}
-              disabled={!chosen || busy || loading || !!probeError} onChange={e => authorize(e.target.checked ? draft : null)} />{t("I authorize this task and model.")}</label>
+              disabled={!chosen || busy || loading || !!probeError} onChange={e => authorize(e.target.checked ? draft : null)} />{t("I authorize this task and model with {permission} permission.", { permission: permissionName(tool, permission, t) })}</label>
             <button className="button primary" disabled={Boolean(hint)}>{t("Start delegation")}</button>
           </div>
           {hint && <p className="ai-readiness" aria-live="polite">{hint}</p>}
@@ -269,4 +303,9 @@ function AiForm({ token, row, onProbe, openJob, reload, busy, setBusy, draft, se
       </>}
     </div>
   </section>;
+}
+
+function PermissionWarning() {
+  const { t } = useLocale();
+  return <p className="ai-warning" role="alert">{t("This permission removes sandbox protection and skips approval prompts. Commands may affect files outside the project. A Git worktree does not prevent this.")}</p>;
 }

@@ -9,8 +9,8 @@ export function FeedbackHeading({ icon, title, status, tone }) {
   </div>;
 }
 
-export function FeedbackDisclosure({ title, count, children }) {
-  return <details className="feedback-disclosure">
+export function FeedbackDisclosure({ title, count, children, onToggle }) {
+  return <details className="feedback-disclosure" onToggle={onToggle}>
     <summary><Icon name="arrow" size={14} />{title}
       {count != null && <span className="feedback-count">{count}</span>}
     </summary>

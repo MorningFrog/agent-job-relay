@@ -4,6 +4,10 @@ use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 
 pub(super) fn parse(plan: &Plan, bytes: &[u8]) -> Result<Value> {
+    decode(plan, bytes).map(|(receipt, _)| receipt)
+}
+
+pub(super) fn decode(plan: &Plan, bytes: &[u8]) -> Result<(Value, String)> {
     let mut output = json!({"success":false,"requires_review":true});
     let mut done = false;
     let mut failed = false;
@@ -168,6 +172,7 @@ pub(super) fn parse(plan: &Plan, bytes: &[u8]) -> Result<Value> {
     }
     output["summary"] = json!(summary.chars().take(900).collect::<String>());
     output["summary_truncated"] = json!(summary.chars().count() > 900);
+    output["response_sha256"] = json!(crate::deployment::digest(summary.as_bytes()));
     output["session_id"] = json!(session.filter(|s| super::allowed_name(s).is_ok()));
     output["reported_model"] = json!(reported.filter(|s| super::allowed_name(s).is_ok()));
     for key in [
@@ -182,7 +187,7 @@ pub(super) fn parse(plan: &Plan, bytes: &[u8]) -> Result<Value> {
             output["usage"][key] = json!(count);
         }
     }
-    Ok(output)
+    Ok((output, summary))
 }
 
 #[cfg(test)]

@@ -21,6 +21,8 @@ pub(super) struct Filter {
 }
 #[derive(Subcommand)]
 pub(super) enum Action {
+    /// Read a task's submitted input and retained final answer, including failed audits
+    Transcript { job_id: String },
     /// Submit an authorized task, optionally waiting for its terminal result
     Delegate(Box<Delegate>),
     /// Send an authorized follow-up to the exact session of --previous-job
@@ -60,6 +62,12 @@ pub(super) async fn run(config: &Config, command: Action) -> Result<()> {
     let refresh = matches!(command, Action::Refresh(_) | Action::Doctor(_));
     let models = matches!(command, Action::Models(_));
     let value = match command {
+        Action::Transcript { job_id } => {
+            let store = agent_job_relay::storage::Store::readonly(config.clone());
+            let data = ai::transcript(&store, job_id, None, true, None).await?;
+            println!("{data}");
+            return Ok(());
+        }
         Action::Delegate(d) => {
             anyhow::ensure!(d.previous_job.is_none(), "use ai continue");
             delegate(config, *d).await?

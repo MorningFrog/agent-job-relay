@@ -17,7 +17,7 @@ export function TerminalOutput({ job, observation, streamName, setStreamName, to
     if (follow && output.current) output.current.scrollTop = output.current.scrollHeight;
   }, [text, follow, streamName]);
   return <div className="output-view">
-    {job.ai && <AiResult job={job} onOpenAi={onOpenAi} />}
+    {job.ai && <AiResult key={job.run_id} job={job} token={token} onOpenAi={onOpenAi} />}
     <div className={`terminal-frame${job.ai?.result && !active ? " ai-complete" : ""}`}>
       <div className="output-toolbar">
         <div className="stream-picker" role="group" aria-label={t("Output stream")}>
