@@ -42,7 +42,16 @@ pub async fn run(config: Config, j: String, nonce: String) -> Result<()> {
 pub async fn windows_workload(config: Config, job: String, name: String) -> Result<()> {
     crate::platform::join_workload(&name)?;
     crate::core::validate_id(&job)?;
-    let store = Store::new(config);
+    let store = Store::new(config.clone());
+    let record = store.status(job.clone()).await?;
+    if record.ai.is_some() {
+        ensure!(
+            record.status == JobState::Running && !record.cancel_requested,
+            "AI job no longer running"
+        );
+        let status = crate::ai::execution::command(&config, &record)?.status()?;
+        std::process::exit(status.code().unwrap_or(1));
+    }
     let spec: StartSpec = store
         .call(move |db| {
             let raw: String = db.query_row(

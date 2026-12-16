@@ -683,6 +683,7 @@ pub fn human(value: &Value) -> String {
 pub(crate) fn summary(job: Job) -> Value {
     let preview = job.command.display_text();
     let command_kind = match &job.command {
+        CommandSpec::Agent { .. } => "agent",
         CommandSpec::Exec { .. } => "exec",
         CommandSpec::Shell { .. } => "shell",
         CommandSpec::Remote { .. } => "remote",

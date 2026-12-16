@@ -24,6 +24,7 @@ fn job(value: &Value) -> Value {
             "signal",
             "cancel_requested",
             "detail",
+            "ai",
             "stop_outcome",
             "goal_wait",
         ],

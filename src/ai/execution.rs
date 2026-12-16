@@ -1,0 +1,331 @@
+//! Build a fixed argv. The prompt crosses only the supervised child's stdin.
+use super::{delegation::pinned, *};
+use crate::{
+    config::Config,
+    core::{CommandSpec, Job, JobState},
+    storage::Store,
+};
+use serde_json::{Value, json};
+use std::{
+    path::Path,
+    process::{Command, Stdio},
+};
+use tokio::io::AsyncReadExt;
+
+fn task(job: &Job) -> Result<&Task> {
+    let CommandSpec::Agent { task } = &job.command else {
+        anyhow::bail!("expected AI task")
+    };
+    Ok(task)
+}
+
+fn prompt(t: &Task) -> String {
+    format!(
+        "Complete only the following delegated task. Never delegate, push, publish, or change configuration. Respect project instructions. Mode: {:?}. {} Return a short summary, including any failure or incomplete work.\nHandoff: {}\nTask: {}",
+        t.mode,
+        if t.git_commit {
+            "A local commit is authorized."
+        } else {
+            "Do not commit."
+        },
+        json!({"context":t.context,"files":t.files,"only_write_these_files_if_nonempty":t.write_paths,"base_commit":t.base_commit}),
+        t.prompt
+    )
+}
+pub(crate) fn input(job: &Job) -> Result<Vec<u8>> {
+    let text = prompt(task(job)?);
+    let data = if pinned(job)?.binary.tool == "agy" {
+        json!({"event":"user","message":{"content":text}}).to_string()
+    } else {
+        text
+    };
+    Ok(format!("{data}\n").into_bytes())
+}
+
+pub(crate) fn command(config: &Config, job: &Job) -> Result<Command> {
+    let plan = pinned(job)?;
+    plan.verify(config)?;
+    let read = plan.mode == Mode::ReadOnly;
+    let mut cmd = Command::new(&plan.binary.path);
+    let tool = plan.binary.tool.as_str();
+    cmd.env_clear();
+    for (key, value) in std::env::vars_os() {
+        let k = key.to_string_lossy().to_ascii_uppercase();
+        let common = matches!(
+            k.as_str(),
+            "PATH"
+                | "PATHEXT"
+                | "SHELL"
+                | "HOME"
+                | "USER"
+                | "LOGNAME"
+                | "USERPROFILE"
+                | "APPDATA"
+                | "LOCALAPPDATA"
+                | "PROGRAMDATA"
+                | "PROGRAMFILES"
+                | "SYSTEMROOT"
+                | "WINDIR"
+                | "COMSPEC"
+                | "TEMP"
+                | "TMP"
+                | "TMPDIR"
+                | "LANG"
+                | "LC_ALL"
+                | "HTTPS_PROXY"
+                | "HTTP_PROXY"
+                | "NO_PROXY"
+                | "ALL_PROXY"
+                | "SSL_CERT_FILE"
+                | "SSL_CERT_DIR"
+                | "NODE_EXTRA_CA_CERTS"
+                | "XDG_CONFIG_HOME"
+                | "XDG_DATA_HOME"
+                | "XDG_CACHE_HOME"
+                | "XDG_RUNTIME_DIR"
+                | "XDG_STATE_HOME"
+        );
+        let native = match tool {
+            "codex" => matches!(
+                k.as_str(),
+                "CODEX_HOME" | "OPENAI_API_KEY" | "CODEX_API_KEY" | "OPENAI_BASE_URL"
+            ),
+            "agy" => matches!(
+                k.as_str(),
+                "GEMINI_CLI_HOME"
+                    | "ANTIGRAVITY_CLI_HOME"
+                    | "GEMINI_API_KEY"
+                    | "GOOGLE_API_KEY"
+                    | "GOOGLE_APPLICATION_CREDENTIALS"
+            ),
+            "claude" => matches!(
+                k.as_str(),
+                "CLAUDE_CONFIG_DIR"
+                    | "ANTHROPIC_API_KEY"
+                    | "ANTHROPIC_AUTH_TOKEN"
+                    | "ANTHROPIC_BASE_URL"
+                    | "CLAUDE_CODE_OAUTH_TOKEN"
+            ),
+            "opencode" => matches!(k.as_str(), "OPENCODE_CONFIG" | "OPENCODE_CONFIG_DIR"),
+            _ => false,
+        };
+        if common || native {
+            cmd.env(key, value);
+        }
+    }
+    cmd.env("AJR_AI_CHILD", "1");
+    match tool {
+        "codex" => {
+            cmd.args([
+                "exec",
+                "--json",
+                "--sandbox",
+                if read { "read-only" } else { "workspace-write" },
+                "--model",
+                &plan.model,
+            ]);
+            if let Some(e) = &plan.effort {
+                cmd.args(["-c", &format!("model_reasoning_effort=\"{e}\"")]);
+            }
+            cmd.arg("-");
+        }
+        "agy" => {
+            cmd.args([
+                "--input-format",
+                "stream-json",
+                "--output-format",
+                "stream-json",
+                "--disable-slash-commands",
+                "--model",
+                &plan.model,
+                "--mode",
+                if read { "plan" } else { "accept-edits" },
+            ]);
+        }
+        "claude" => {
+            cmd.args([
+                "-p",
+                "--output-format",
+                "json",
+                "--model",
+                &plan.model,
+                "--permission-mode",
+                if read { "plan" } else { "acceptEdits" },
+                "--disable-slash-commands",
+                "--disallowedTools",
+                "mcp__*",
+                "Agent",
+            ]);
+            if let Some(e) = &plan.effort {
+                cmd.args(["--effort", e]);
+            }
+        }
+        _ => anyhow::bail!("unsupported AI execution adapter"),
+    }
+    cmd.current_dir(&job.cwd);
+    Ok(cmd)
+}
+
+async fn git(cwd: &Path, args: &[&str]) -> Result<String> {
+    let mut cmd = tokio::process::Command::new("git");
+    cmd.args(["--no-optional-locks", "-c", "core.fsmonitor=false"])
+        .args(args)
+        .current_dir(cwd)
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .stdout(Stdio::piped())
+        .kill_on_drop(true);
+    for var in [
+        "GIT_DIR",
+        "GIT_WORK_TREE",
+        "GIT_INDEX_FILE",
+        "GIT_COMMON_DIR",
+    ] {
+        cmd.env_remove(var);
+    }
+    tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        let mut child = cmd.spawn()?;
+        let mut bytes = vec![];
+        child
+            .stdout
+            .take()
+            .unwrap()
+            .take(65537)
+            .read_to_end(&mut bytes)
+            .await?;
+        ensure!(
+            bytes.len() <= 65536 && child.wait().await?.success(),
+            "Git check failed or too large; use a committed repository root"
+        );
+        Ok::<_, anyhow::Error>(String::from_utf8(bytes)?)
+    })
+    .await?
+}
+async fn head(cwd: &Path) -> Result<String> {
+    Ok(git(cwd, &["rev-parse", "--verify", "HEAD"])
+        .await?
+        .trim()
+        .to_owned())
+}
+async fn changes(cwd: &Path, base: &str) -> Result<Vec<String>> {
+    let mut changed = Vec::new();
+    for args in [
+        vec![
+            "diff",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--no-renames",
+            "--name-only",
+            "-z",
+            base,
+            "--",
+        ],
+        vec!["ls-files", "--others", "--exclude-standard", "-z"],
+    ] {
+        changed.extend(
+            git(cwd, &args)
+                .await?
+                .split_terminator('\0')
+                .map(String::from),
+        );
+    }
+    Ok(changed)
+}
+pub(crate) async fn before(job: &Job) -> Result<String> {
+    let t = task(job)?;
+    ensure!(t.mode != Mode::Isolated, "isolated worktrees unavailable");
+    let cwd = &job.cwd;
+    ensure!(
+        git(cwd, &["rev-parse", "--show-prefix"])
+            .await?
+            .trim()
+            .is_empty(),
+        "use the repository root"
+    );
+    let base = head(cwd).await?;
+    ensure!(
+        t.base_commit.as_ref().is_none_or(|b| *b == base),
+        "Git base changed"
+    );
+    ensure!(
+        changes(cwd, &base).await?.is_empty(),
+        "delegate from a clean Git workspace"
+    );
+    Ok(base)
+}
+async fn audit(job: &Job, base: &str, result: &mut Value) -> Result<()> {
+    let t = task(job)?;
+    let after = head(&job.cwd).await?;
+    let paths = changes(&job.cwd, base).await?;
+    result["base_commit"] = json!(base);
+    result["head"] = json!(after);
+    result["changed_files"] = json!(
+        paths
+            .iter()
+            .take(32)
+            .map(|p| p.chars().take(128).collect::<String>())
+            .collect::<Vec<_>>()
+    );
+    result["changed_count"] = json!(paths.len());
+    ensure!(
+        after == base || t.git_commit,
+        "unauthorized Git HEAD change"
+    );
+    ensure!(
+        paths.is_empty() || t.mode != Mode::ReadOnly,
+        "read-only task modified workspace"
+    );
+    ensure!(
+        t.write_paths.is_empty() || paths.iter().all(|p| t.write_paths.contains(p)),
+        "changes outside authorized file list"
+    );
+    Ok(())
+}
+
+pub(crate) async fn finish(
+    store: &Store,
+    job: &Job,
+    base: &str,
+    mut state: JobState,
+    exit: std::process::ExitStatus,
+    mut detail: String,
+) -> Result<()> {
+    let plan = pinned(job)?;
+    let path = store.config.run_dir(&job.run_id).join("stdout.log");
+    let parsed = async {
+        let bytes = tokio::fs::read(path).await?;
+        super::result::parse(&plan, &bytes)
+    }
+    .await;
+    let mut result = parsed.unwrap_or_else(|e| json!({"success":false,"error":e.to_string()}));
+    if let Err(e) = audit(job, base, &mut result).await {
+        result["audit_error"] = json!(e.to_string());
+        result["success"] = json!(false);
+    }
+    if state == JobState::Completed && result["success"] != true {
+        state = JobState::Failed;
+        detail = "AI result or workspace audit failed; inspect ai.result".into();
+    }
+    if serde_json::to_vec(&result)?.len() > 8000 {
+        result["changed_files"] = Value::Null;
+    }
+    let (id, run) = (job.job_id.clone(), job.run_id.clone());
+    store
+        .call(move |db| {
+            let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+            if !crate::storage::read_job(&tx, &id)?.status.is_terminal() {
+                crate::storage::insert_event(&tx, &id, &run, "ai_result", result)?;
+                crate::storage::finish_tx(
+                    &tx,
+                    &id,
+                    state,
+                    exit.code(),
+                    crate::platform::exit_signal(&exit),
+                    &detail,
+                )?;
+            }
+            tx.commit()?;
+            Ok(())
+        })
+        .await
+}

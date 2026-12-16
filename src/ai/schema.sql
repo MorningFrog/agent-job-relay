@@ -1,0 +1,8 @@
+BEGIN IMMEDIATE;
+CREATE TABLE IF NOT EXISTS ai_requests (
+    id TEXT PRIMARY KEY,
+    scope TEXT NOT NULL,
+    used INTEGER NOT NULL CHECK(used > 0)
+);
+PRAGMA user_version=17;
+COMMIT;

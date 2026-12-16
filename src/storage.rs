@@ -42,7 +42,7 @@ impl Store {
     }
     pub fn readonly(config: Config) -> Self {
         let mut store = Self::new(config);
-        store.readonly_min_schema = Some(16);
+        store.readonly_min_schema = Some(17);
         store
     }
     /// Receipt preview reads only the Goal/outbox tables shared by 0.1.29 and
@@ -118,8 +118,8 @@ impl Store {
                         let version =
                             db.pragma_query_value::<i64, _>(None, "user_version", |r| r.get(0))?;
                         ensure!(
-                            (min_schema..=16).contains(&version),
-                            "database schema {version} does not match runtime {} (requires schema 16); use the matching AgentJobRelay runtime",
+                            (min_schema..=17).contains(&version),
+                            "database schema {version} does not match runtime {} (requires schema 17); use the matching AgentJobRelay runtime",
                             env!("CARGO_PKG_VERSION")
                         );
                     }
@@ -161,7 +161,7 @@ impl Store {
             .await?;
         // Older daemons allocate rowids independently of the archive high-water
         // marks. Never migrate underneath one or an older in-flight runner.
-        let _migration_lock = if version < 16 {
+        let _migration_lock = if version < 17 {
             Some(
                 self.config
                     .daemon_lock()
@@ -173,10 +173,10 @@ impl Store {
         self.call(|db| {
             let v: i64 = db.pragma_query_value(None, "user_version", |r| r.get(0))?;
             ensure!(
-                v <= 16,
+                v <= 17,
                 "database schema is newer than this executable; downgrade refused"
             );
-            if v > 0 && v < 16 {
+            if v > 0 && v < 17 {
                 let running:bool=db.query_row("SELECT EXISTS(SELECT 1 FROM jobs WHERE status IN ('launching','running'))",[],|r|r.get(0))?;
                 ensure!(!running,"finish active runs with the previous runtime before upgrading the data schema");
             }
@@ -236,6 +236,7 @@ impl Store {
             if v < 14 { crate::scheduling::migrate_defaults(db)?; }
             if v < 15 { db.execute_batch(include_str!("codex_sessions.sql"))?; }
             if v < 16 { db.execute_batch(include_str!("codex_sessions_v16.sql"))?; }
+            if v < 17 { db.execute_batch(include_str!("ai/schema.sql"))?; }
             Ok(())
         })
         .await
@@ -250,6 +251,7 @@ impl Store {
     ) -> Result<Job> {
         spec.validate()?;
         let raw = serde_json::to_string(&spec)?;
+        let plan = crate::ai::prepare(self, &spec).await;
         let disk_root = self.config.root.clone();
         self.call(move |db|{
             let tx=db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
@@ -262,8 +264,8 @@ impl Store {
                 ensure!(hash==crate::archive::hash(raw.as_bytes()),"idempotency key already used with a different specification");crate::goal_wait::check_retry(&tx, &id, goal_wait.as_deref())?;return read_job(&tx,&id);
             }
             crate::maintenance::admit_disk(&tx, &disk_root)?;
-            ensure!(tx.pragma_query_value::<i64, _>(None, "user_version", |r| r.get(0))? == 16,
-                "default queuing requires schema 16; finish older runs and upgrade this profile first");
+            ensure!(tx.pragma_query_value::<i64, _>(None, "user_version", |r| r.get(0))? == 17,
+                "default queuing requires schema 17; finish older runs and upgrade this profile first");
             let queue_timeout = spec.queue_timeout_seconds.unwrap_or(crate::scheduling::DEFAULT_QUEUE_TIMEOUT_SECONDS);
             if goal_wait.is_none() && let Some(session)=&spec.session {
                 ensure!(!tx.query_row("SELECT EXISTS(SELECT 1 FROM goal_consents WHERE session_key=? AND status IN ('pending','asking','approved') AND expires>? AND (job_limit=0 OR used<job_limit))",params![session,now()],|r|r.get::<_,bool>(0))?,"this request needs its approved goal-wait binding; ordinary submission cannot bypass pause consent");
@@ -281,6 +283,7 @@ impl Store {
             let sequence=next_sequence(&tx,"jobs")?;
             tx.execute("INSERT INTO jobs(rowid,id,run_id,spec,idem,status,created,updated,queue_timeout_seconds) VALUES(?,?,?,?,?,'queued',?,?,?)",params![sequence,j,r,raw,spec.idempotency_key,t,t,(queue_timeout > 0).then_some(queue_timeout as u32)])?;
             tx.execute("INSERT INTO runs(id,job_id,attempt,nonce) VALUES(?,?,1,?)",params![r,j,nonce])?;
+            crate::ai::admit(&tx,&spec,plan?,&j,&r)?;
             if let Some(wait) = &goal_wait { crate::goal_wait::attach(&tx, wait, &j, &r, &spec)?; }
             if let Some(key)=&spec.session {crate::session::add_target(&tx,&j,key)?;}
             for rule in &spec.monitor_rules { crate::monitor::add_rule(&tx, &j, rule)?; }
@@ -451,6 +454,11 @@ pub fn read_job(db: &Connection, j: &str) -> Result<Job> {
             position: queue_position,
         });
     Ok(Job {
+        ai: if matches!(spec.command, CommandSpec::Agent { .. }) {
+            Some(crate::ai::record(db, &run_id)?)
+        } else {
+            None
+        },
         queue,
         title: spec.title,
         run,

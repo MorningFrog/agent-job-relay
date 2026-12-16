@@ -28,6 +28,9 @@ pub fn terminal(s: &str) -> bool {
 #[derive(Clone, Debug, Serialize, Deserialize, rmcp::schemars::JsonSchema, PartialEq)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum CommandSpec {
+    Agent {
+        task: Box<crate::ai::Task>,
+    },
     Exec {
         program: String,
         #[serde(default)]
@@ -56,6 +59,7 @@ impl CommandSpec {
     /// Submitted workload text for display/search, never a command to execute.
     pub(crate) fn display_text(&self) -> String {
         match self {
+            Self::Agent { task } => format!("AI {} {}", task.target.tool, task.target.model),
             Self::Exec { program, args } => std::iter::once(program.as_str())
                 .chain(args.iter().map(String::as_str))
                 .collect::<Vec<_>>()
@@ -171,6 +175,10 @@ impl StartSpec {
             self.command.validate_rule(rule)?;
         }
         let strings = match &self.command {
+            CommandSpec::Agent { task } => {
+                task.validate(self)?;
+                vec![]
+            }
             CommandSpec::Exec { program, args } => {
                 ensure!(!program.is_empty(), "program is required");
                 #[cfg(windows)]
@@ -263,6 +271,8 @@ pub struct Run {
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Job {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ai: Option<serde_json::Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub queue: Option<QueueInfo>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

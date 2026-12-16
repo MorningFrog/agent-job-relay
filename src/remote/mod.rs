@@ -83,7 +83,8 @@ impl RemoteSpec {
 }
 pub(crate) fn validate_launch(spec: &StartSpec) -> Result<()> {
     ensure!(
-        !spec.command.is_external(),
+        !spec.command.is_external()
+            && !matches!(spec.command, crate::core::CommandSpec::Agent { .. }),
         "nested external execution is unsupported"
     );
     ensure!(

@@ -174,6 +174,15 @@ fn prune_definitions(schema: &mut Value) {
         schema["$defs"] = Value::Object(selected);
     }
 }
+#[derive(serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct AiSubmission {
+    task: crate::ai::Task,
+    cwd: Option<std::path::PathBuf>,
+    idempotency_key: String,
+    timeout_seconds: Option<u64>,
+    binding: Option<Binding>,
+}
 pub fn tools() -> Vec<Tool> {
     let full = serde_json::to_value(rmcp::schemars::schema_for!(Request))
         .expect("serializable request schema");
@@ -244,6 +253,9 @@ pub fn tools() -> Vec<Tool> {
         Tool::new(format!("job_{op}"),description,schema.as_object().unwrap().clone())
     }).collect::<Vec<_>>();
     tools.push(Tool::new("job_connect_session","Bind dedicated per-session MCP inherited Desktop context. Shared hosts must use their actual caller binding instead.",json!({"type":"object","properties":{"full":{"type":"boolean","default":false}},"additionalProperties":false}).as_object().unwrap().clone()));
+    let mut ai = serde_json::to_value(schemars::schema_for!(AiSubmission)).unwrap();
+    ai.as_object_mut().unwrap().remove("$schema");
+    tools.push(Tool::new("ai_delegate","Start an explicitly user-authorized AI task. Use the actual caller binding and preserve the idempotency key. Inspect the exact job before accepting edits.",ai.as_object().unwrap().clone()));
     let mut query = serde_json::to_value(schemars::schema_for!(crate::ai::Query)).unwrap();
     query.as_object_mut().unwrap().remove("$schema");
     for (name, desc) in [
@@ -370,7 +382,12 @@ impl ServerHandler for Relay {
             );
         }
 
-        let operation = r.name.strip_prefix("job_").unwrap_or("").to_owned();
+        let operation = if r.name == "ai_delegate" {
+            "start"
+        } else {
+            r.name.strip_prefix("job_").unwrap_or("")
+        }
+        .to_owned();
         let mut full = false;
         let result = async {
             anyhow::ensure!(self.tools.iter().any(|t| t.name == r.name), "unknown tool");
@@ -379,6 +396,19 @@ impl ServerHandler for Relay {
                 let data=crate::ai::discover(&self.config,query,r.name=="ai_models").await?;
                 anyhow::ensure!(serde_json::to_vec(&data)?.len()<96000,"model directory too large; filter by tool, instance or model");
                 return Ok(data);
+            }
+            if r.name=="ai_delegate"{
+                let mut args=Value::Object(r.arguments.unwrap_or_default());
+                let submit:AiSubmission=serde_json::from_value(args.clone())?;
+                anyhow::ensure!(!self.shared_host || submit.binding.is_some(),"shared MCP requires the actual caller binding");
+                let cwd=submit.cwd.or_else(||submit.binding.as_ref().map(|b|b.cwd.clone())).ok_or_else(||anyhow::anyhow!("cwd or binding required"))?;
+                let spec=submit.task.spec(cwd,submit.idempotency_key,submit.timeout_seconds.unwrap_or(1800));
+                let mut request=json!({"op":"start","spec":spec});
+                if let Some(binding)=args.as_object_mut().unwrap().remove("binding"){
+                    request["binding"]=binding;
+                    apply_binding(&mut request,"start")?;
+                }
+                return crate::client::call(&self.config,serde_json::from_value(request)?).await;
             }
             let op = r
                 .name

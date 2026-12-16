@@ -84,7 +84,7 @@ pub fn configure(config: &Config, tool: &str, mut policy: Settings) -> Result<Se
     )?;
     Ok(policy)
 }
-fn instances(tool: &str, policy: &Settings) -> Result<Vec<Instance>> {
+pub(super) fn instances(tool: &str, policy: &Settings) -> Result<Vec<Instance>> {
     let mut paths = Vec::new();
     if let Some(path) = &policy.path {
         paths.push(path.clone())
@@ -174,7 +174,7 @@ fn cached(config: &Config, binary: &Instance) -> Result<Option<Listing>> {
     Ok(listing.filter(|l| l.binary == *binary))
 }
 
-async fn fetch(config: &Config, binary: &Instance, refresh: bool) -> Result<Listing> {
+pub(super) async fn fetch(config: &Config, binary: &Instance, refresh: bool) -> Result<Listing> {
     if !refresh
         && let Some(entry) = cached(config, binary)?
         && (0..900_000).contains(&(now() - entry.checked_at))

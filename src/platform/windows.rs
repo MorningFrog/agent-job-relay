@@ -606,7 +606,11 @@ pub fn spawn_workload(
         .arg(&job.job_id)
         .arg(&name)
         .current_dir(&job.cwd)
-        .stdin(std::process::Stdio::null())
+        .stdin(if job.ai.is_some() {
+            std::process::Stdio::piped()
+        } else {
+            std::process::Stdio::null()
+        })
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
         .creation_flags(CREATE_NEW_PROCESS_GROUP);

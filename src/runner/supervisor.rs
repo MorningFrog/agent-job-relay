@@ -29,9 +29,28 @@ pub(super) async fn execute(
             )
             .await;
     }
+    let ai = if job.ai.is_some() {
+        let base = crate::ai::execution::before(job).await?;
+        let data = crate::ai::execution::input(job)?;
+        if store.cancel_requested(job.job_id.clone()).await? {
+            return store
+                .finish(
+                    job.job_id.clone(),
+                    "cancelled",
+                    None,
+                    None,
+                    "cancelled before AI launch".into(),
+                )
+                .await;
+        }
+        Some((base, data))
+    } else {
+        None
+    };
     #[cfg(not(windows))]
     let (mut child, mut group_guard) = {
         let mut command = match &spec.command {
+            CommandSpec::Agent { .. } => crate::ai::execution::command(config, job)?,
             CommandSpec::Exec { program, args } => {
                 let mut c = std::process::Command::new(program);
                 c.args(args);
@@ -47,10 +66,15 @@ pub(super) async fn execute(
             }
             _ => unreachable!("external execution uses the observer"),
         };
+        if ai.is_none() {
+            command.current_dir(&spec.cwd).envs(&spec.env);
+        }
         command
-            .current_dir(&spec.cwd)
-            .envs(&spec.env)
-            .stdin(Stdio::null())
+            .stdin(if ai.is_some() {
+                Stdio::piped()
+            } else {
+                Stdio::null()
+            })
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
         crate::platform::workload(&mut command)?;
@@ -83,12 +107,24 @@ pub(super) async fn execute(
             child.stderr.take().context("stderr not piped")?,
             config.run_dir(&job.run_id), errors, live.clone(),
         ));
+        let mut input=if let Some((_,bytes))=&ai{
+            let mut pipe=child.stdin.take().context("missing AI input pipe")?;
+            Some(Box::pin(async move{
+                use tokio::io::AsyncWriteExt;
+                pipe.write_all(bytes).await?;
+                pipe.shutdown().await
+            }))
+        }else{None};
         let started = tokio::time::Instant::now();
         let mut tick = tokio::time::interval(Duration::from_millis(100));
         let mut observation_at = tokio::time::Instant::now();
         let exit = loop {
             tokio::select! {
                 biased;
+                written=async{input.as_mut().unwrap().await},if input.is_some()=>{
+                    written.context("cannot send AI prompt")?;
+                    input=None;
+                },
                 result=child.wait()=>{break result?;},
                 Some(error)=output_errors.recv()=>{
                     capture_error=Some(error);forced=Some(JobState::Failed);
@@ -171,6 +207,9 @@ pub(super) async fn execute(
             stop.reason,
             phase.as_str()
         );
+    }
+    if let Some((base, _)) = ai {
+        return crate::ai::execution::finish(store, job, &base, state, exit, detail).await;
     }
     store
         .finish(

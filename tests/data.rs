@@ -1091,7 +1091,7 @@ async fn schema_ten_upgrade_preserves_existing_history_and_adds_empty_consent_st
             .read(|db| Ok(db.pragma_query_value::<i64, _>(None, "user_version", |r| r.get(0))?))
             .await
             .unwrap(),
-        16
+        17
     );
     assert_eq!(f.count("goal_consents").await, 0);
     assert_eq!(f.count("goal_consent_audits").await, 0);
@@ -1115,7 +1115,7 @@ async fn schema_eleven_upgrade_preserves_jobs_and_initializes_feedback_without_r
         .read(|db| Ok(db.pragma_query_value::<i64, _>(None, "user_version", |r| r.get(0))?))
         .await
         .unwrap();
-    assert_eq!(version, 16);
+    assert_eq!(version, 17);
     let to = f.dir.path().join("schema-eleven-restored");
     maintenance::restore(PathBuf::from(backup["path"].as_str().unwrap()), to.clone())
         .await
@@ -1167,7 +1167,7 @@ async fn schema_twelve_queue_contract_migrates_only_after_original_runs_finish()
             .await
             .unwrap_err()
             .to_string()
-            .contains("requires schema 16")
+            .contains("requires schema 17")
     );
     f.store
         .finish(
@@ -1190,6 +1190,6 @@ async fn schema_twelve_queue_contract_migrates_only_after_original_runs_finish()
             .read(|db| Ok(db.pragma_query_value::<i64, _>(None, "user_version", |r| r.get(0))?))
             .await
             .unwrap(),
-        16
+        17
     );
 }

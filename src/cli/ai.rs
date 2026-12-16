@@ -21,6 +21,8 @@ pub(super) struct Filter {
 }
 #[derive(Subcommand)]
 pub(super) enum Action {
+    /// Submit an authorized task, optionally waiting for its terminal result
+    Delegate(Box<Delegate>),
     /// List detected installations without starting them
     List(Filter),
     /// List model IDs and supported reasoning efforts
@@ -47,6 +49,7 @@ pub(super) async fn run(config: &Config, command: Action) -> Result<()> {
     let refresh = matches!(command, Action::Refresh(_) | Action::Doctor(_));
     let models = matches!(command, Action::Models(_));
     let value = match command {
+        Action::Delegate(d) => delegate(config, *d).await?,
         Action::Configure {
             tool,
             path,
@@ -80,5 +83,114 @@ pub(super) async fn run(config: &Config, command: Action) -> Result<()> {
         }
     };
     println!("{value}");
+    anyhow::ensure!(
+        !value["status"]
+            .as_str()
+            .is_some_and(|s| agent_job_relay::core::terminal(s) && s != "completed"),
+        "AI task did not complete successfully"
+    );
     Ok(())
+}
+
+#[derive(Args)]
+pub(super) struct Delegate {
+    #[arg(long)]
+    tool: String,
+    #[arg(long)]
+    instance: Option<String>,
+    #[arg(long)]
+    model: String,
+    #[arg(long)]
+    effort: Option<String>,
+    /// Use - to read from stdin
+    #[arg(long)]
+    prompt: String,
+    #[arg(long)]
+    context: Option<String>,
+    #[arg(long)]
+    base_commit: Option<String>,
+    #[arg(long)]
+    file: Vec<String>,
+    #[arg(long)]
+    write_path: Vec<String>,
+    #[arg(long)]
+    git_commit: bool,
+    #[arg(long, value_enum, default_value = "read-only")]
+    mode: ai::Mode,
+    #[arg(long)]
+    cwd: Option<PathBuf>,
+    #[arg(long)]
+    key: Option<String>,
+    #[arg(long)]
+    request_id: Option<String>,
+    #[arg(long)]
+    job_limit: Option<u32>,
+    #[arg(long, default_value_t = 1800)]
+    timeout_seconds: u64,
+    #[arg(long, conflicts_with = "wait")]
+    wake: bool,
+    #[arg(long)]
+    wait: bool,
+}
+
+async fn delegate(config: &Config, d: Delegate) -> Result<serde_json::Value> {
+    use agent_job_relay::{
+        client, core,
+        ipc::{self, Request},
+    };
+    let prompt = if d.prompt == "-" {
+        use std::io::Read;
+        let mut input = String::new();
+        std::io::stdin().take(32769).read_to_string(&mut input)?;
+        input
+    } else {
+        d.prompt
+    };
+    let task = ai::Task {
+        user_authorized: true,
+        target: ai::Target {
+            tool: d.tool,
+            model: d.model,
+            instance: d.instance,
+            effort: d.effort,
+        },
+        prompt,
+        context: d.context,
+        mode: d.mode,
+        files: d.file,
+        write_paths: d.write_path,
+        base_commit: d.base_commit,
+        git_commit: d.git_commit,
+        request_id: d.request_id,
+        job_limit: d.job_limit,
+    };
+    let spec = task.spec(
+        d.cwd.unwrap_or(std::env::current_dir()?),
+        d.key.unwrap_or_else(core::id),
+        d.timeout_seconds,
+    );
+    let receipt = client::start(config, spec, d.wake).await?;
+    if !d.wait {
+        return Ok(receipt);
+    }
+    let Some(id) = receipt["job"]["job_id"].as_str() else {
+        return Ok(receipt);
+    };
+    eprintln!("Waiting for job {id}");
+    let mut after = 0;
+    loop {
+        let result = ipc::call(
+            config,
+            Request::Wait {
+                job_id: id.into(),
+                after,
+                seconds: 25,
+            },
+        )
+        .await?;
+        if result["job"]["status"].as_str().is_some_and(core::terminal) {
+            return Ok(result["job"].clone());
+        }
+        after = result["next_cursor"].as_i64().unwrap_or(after);
+    }
 }

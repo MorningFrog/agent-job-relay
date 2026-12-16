@@ -1,0 +1,149 @@
+#![cfg(target_os = "linux")]
+mod common;
+use agent_job_relay::{
+    ai::{self, Mode, Target, Task},
+    core::*,
+    ipc::{self, Request},
+};
+use common::runtime::Rig;
+use serde_json::Value;
+use std::{fs, os::unix::fs::PermissionsExt, process::Command};
+
+async fn fixture() -> (Rig, StartSpec) {
+    let r = Rig::new().await;
+    let cwd = r.dir.path().join("repo");
+    fs::create_dir(&cwd).unwrap();
+    for args in [
+        vec!["init", "-q"],
+        vec![
+            "-c",
+            "user.name=Fixture",
+            "-c",
+            "user.email=test@example.invalid",
+            "commit",
+            "--allow-empty",
+            "-m",
+            "test: start",
+        ],
+    ] {
+        assert!(
+            Command::new("git")
+                .args(args)
+                .current_dir(&cwd)
+                .output()
+                .unwrap()
+                .status
+                .success()
+        );
+    }
+    let cli = r.dir.path().join("agy");
+    fs::write(&cli,r#"#!/bin/sh
+case "$1" in
+--version) echo fixture; exit;;
+models) printf 'tiny-low\tTiny (Low)\n'; exit;;
+esac
+test "$AJR_AI_CHILD" = 1 && test -z "$CODEX_THREAD_ID" || exit 23
+echo 1 >> ../launches
+IFS= read -r data
+case "$data" in
+*simulate-delay*) sleep 40;;
+*bad*) echo '{"event":"result","result":{"status":"ERROR","error":"denied"}}'; exit;;
+*unexpected-file*) echo bad > unexpected;;
+esac
+echo '{"event":"result","result":{"status":"SUCCESS","response":"done","conversation_id":"sample","usage":{"output_tokens":3}}}'
+"#).unwrap();
+    fs::set_permissions(&cli, fs::Permissions::from_mode(0o700)).unwrap();
+    ai::configure(
+        &r.config,
+        "agy",
+        ai::Settings {
+            path: Some(cli),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let task = Task {
+        target: Target {
+            tool: "agy".into(),
+            model: "tiny-low".into(),
+            ..Default::default()
+        },
+        user_authorized: true,
+        prompt: "hello $(touch leak)".into(),
+        ..Default::default()
+    };
+    (r, task.spec(cwd, "one".into(), 10))
+}
+fn task(spec: &mut StartSpec) -> &mut Task {
+    let CommandSpec::Agent { task } = &mut spec.command else {
+        panic!()
+    };
+    task
+}
+async fn start(r: &Rig, spec: &StartSpec) -> Value {
+    r.call(Request::Start { spec: spec.clone() }).await["job"].clone()
+}
+async fn rejected(r: &Rig, spec: &StartSpec, reason: &str) {
+    let err = ipc::call(&r.config, Request::Start { spec: spec.clone() })
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains(reason), "{err}");
+}
+#[tokio::test]
+async fn authorized_stdin_exact_model_and_budget_survive_daemon_loss() {
+    let (mut r, mut spec) = fixture().await;
+    task(&mut spec).user_authorized = false;
+    rejected(&r, &spec, "authorization").await;
+    task(&mut spec).user_authorized = true;
+    task(&mut spec).target.effort = Some("high".into());
+    rejected(&r, &spec, "model").await;
+    task(&mut spec).target.effort = Some("low".into());
+    task(&mut spec).request_id = Some("request".into());
+    let job = start(&r, &spec).await;
+    let id = job["job_id"].as_str().unwrap();
+    let result = r.state(id, &["completed"]).await;
+    assert_eq!(result["ai"]["result"]["usage"]["output_tokens"], 3);
+    r.crash();
+    r.boot().await;
+    assert_eq!(start(&r, &spec).await["run_id"], job["run_id"]);
+    spec.idempotency_key = Some("two".into());
+    rejected(&r, &spec, "budget").await;
+    assert_eq!(
+        fs::read_to_string(r.dir.path().join("launches")).unwrap(),
+        "1\n"
+    );
+    assert!(!spec.cwd.join("leak").exists());
+}
+#[tokio::test]
+async fn zero_exit_business_failure_and_unexpected_changes_fail_closed() {
+    let (r, mut spec) = fixture().await;
+    task(&mut spec).prompt = "bad".into();
+    let job = start(&r, &spec).await;
+    let result = r.state(job["job_id"].as_str().unwrap(), &["failed"]).await;
+    assert_eq!(result["exit_code"], 0);
+    assert_eq!(result["ai"]["result"]["summary"], "denied");
+    task(&mut spec).prompt = "unexpected-file".into();
+    spec.idempotency_key = Some("write".into());
+    let job = start(&r, &spec).await;
+    let result = r.state(job["job_id"].as_str().unwrap(), &["failed"]).await;
+    assert_eq!(result["ai"]["result"]["changed_files"][0], "unexpected");
+}
+#[tokio::test]
+async fn conflicting_edits_are_rejected_and_stop_terminates_the_tree() {
+    let (r, mut spec) = fixture().await;
+    task(&mut spec).prompt = "simulate-delay".into();
+    task(&mut spec).mode = Mode::WorkspaceEdit;
+    let job = start(&r, &spec).await;
+    let id = job["job_id"].as_str().unwrap();
+    r.state(id, &["running"]).await;
+    spec.idempotency_key = Some("other".into());
+    rejected(&r, &spec, "overlapping").await;
+    r.call(Request::Stop {
+        job_id: id.into(),
+        grace_seconds: 0,
+        wait_seconds: 1,
+    })
+    .await;
+    r.state(id, &["cancelled"]).await;
+}
