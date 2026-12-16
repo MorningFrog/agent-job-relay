@@ -94,6 +94,8 @@ function AiForm({ token, initial, openJob, reload, busy, setBusy }) {
     <div className="ai-body">
       <code>{row.path ?? t("Install the CLI or configure its executable using ajr ai configure.")}</code>
       <p>{status(row,t)} · {row.checked_at ? date(row.checked_at) : "—"} · {t("Listing does not verify access or remaining quota.")}</p>
+      {Array.isArray(row.quota) && <details><summary>{t("Remaining quota")}</summary>
+        {row.quota.map((q,i) => <p key={i}>{q.label} · {q.remaining_percent}%</p>)}</details>}
       {(error || row.error) && <div role="alert" className="error">{error ? formatError(error) : row.error}</div>}
       <details><summary>{t("Tool settings")}</summary>
         <form onSubmit={save}>
@@ -156,7 +158,8 @@ export function AiResult({ job }) {
       [t("Git revision"), result && [result.base_commit, result.head].join(" → ")],
       [t("Token usage"), result?.usage && Object.entries(result.usage).map(([k,v]) => k+" "+v).join(" · ")],
       [t("Cost (USD)"),result?.cost_usd],
-      [t("Result summary"),result?.summary || result?.error],
+      [t("Result summary"),result?.summary],
+      [t("CLI error"),result?.error],
       [t("Workspace audit"),result?.audit_error],
     ].map(([label,value]) => <div key={label}><dt>{label}</dt><dd>{value ?? "—"}</dd></div>)}</dl>
   </details>;

@@ -188,6 +188,10 @@ pub(super) async fn execute(
     snapshot["monitor_health"] = serde_json::json!("finished");
     store.observe(job.job_id.clone(), snapshot, applied).await?;
     let (state, mut detail) = match outputs {
+        Ok((true, _)) if ai.is_some() => (
+            forced.unwrap_or(JobState::Failed),
+            "AI protocol output exceeded the complete capture limit".to_owned(),
+        ),
         Ok((a, b)) => (
             forced.unwrap_or(if exit.success() {
                 JobState::Completed

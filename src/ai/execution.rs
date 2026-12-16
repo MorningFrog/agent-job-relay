@@ -196,6 +196,17 @@ async fn changes(cwd: &Path, base: &str) -> Result<Vec<String>> {
             base,
             "--",
         ],
+        vec![
+            "diff",
+            "--cached",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--no-renames",
+            "--name-only",
+            "-z",
+            base,
+            "--",
+        ],
         vec!["ls-files", "--others", "--exclude-standard", "-z"],
     ] {
         changed.extend(
@@ -205,6 +216,8 @@ async fn changes(cwd: &Path, base: &str) -> Result<Vec<String>> {
                 .map(String::from),
         );
     }
+    changed.sort();
+    changed.dedup();
     Ok(changed)
 }
 pub(crate) async fn before(job: &Job) -> Result<String> {
@@ -311,6 +324,9 @@ pub(crate) async fn finish(
     }
     .await;
     let mut result = parsed.unwrap_or_else(|e| json!({"success":false,"error":e.to_string()}));
+    if state != JobState::Completed {
+        result["success"] = json!(false);
+    }
     if let Err(e) = audit(job, base, &mut result).await {
         result["audit_error"] = json!(e.to_string());
         result["success"] = json!(false);

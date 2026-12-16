@@ -1,5 +1,7 @@
 // English source messages are the fallback. Keep named placeholders in each translation.
 export default {
+  "Remaining quota": "剩余额度",
+  "CLI error": "CLI 错误",
   "AI tools": "AI 工具",
   "Absolute Git project directory": "Git 项目绝对路径",
   "Allowed edits, one relative file per line (optional)": "允许编辑的文件（可选，每行一个相对路径）",

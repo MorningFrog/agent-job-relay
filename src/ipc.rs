@@ -799,6 +799,18 @@ pub(crate) async fn start_result(store: &Store, mut job: Job) -> Value {
     json!({"job":job,"wake":wake,"feedback":feedback,"storage":storage})
 }
 pub async fn call(config: &Config, request: Request) -> Result<Value> {
+    if std::env::var_os("AJR_AI_CHILD").is_some() {
+        let nested = match &request {
+            Request::Start { spec } | Request::StartGoal { spec, .. } => {
+                matches!(spec.command, CommandSpec::Agent { .. })
+            }
+            Request::StartBatch { specs } | Request::StartGoalBatch { specs, .. } => specs
+                .iter()
+                .any(|s| matches!(s.command, CommandSpec::Agent { .. })),
+            _ => false,
+        };
+        ensure!(!nested, "nested AI delegation is disabled");
+    }
     Ok(exchange(config, request, None).await?.0)
 }
 pub(crate) type Peer = (u32, String);

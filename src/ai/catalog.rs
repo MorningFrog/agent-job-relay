@@ -183,6 +183,9 @@ pub(super) async fn fetch(config: &Config, binary: &Instance, refresh: bool) -> 
     {
         return Ok(entry);
     }
+    if refresh {
+        database(config)?.execute("DELETE FROM cache WHERE instance=?", [&binary.instance])?;
+    }
     let entry = tokio::time::timeout(
         std::time::Duration::from_secs(32),
         super::probe::list(binary, &config.root),
@@ -228,6 +231,15 @@ pub async fn discover(config: &Config, q: Query, models: bool) -> Result<Value> 
                     json!(idx == 0 && policy.path.as_ref().is_none_or(|p| p == &binary.path));
                 row["account"] = json!("unknown");
                 row["quota"] = json!("unknown");
+                let (input,output,review)=match tool{
+                    "codex"=>("text","jsonl","sandbox"),
+                    "claude"=>("text","json","tools"),
+                    "agy"=>("stream-json","stream-json","plan"),
+                    "opencode"=>("text","jsonl","plan"),
+                    _=>("text","json","adapter")
+                };
+                row["adapter"]=json!({"stdin":input,"stdout":output,"review":review,"exact_session":true,"strict_path_isolation":false});
+
                 row["status"] = json!(if policy.disabled {
                     "disabled"
                 } else {
@@ -236,7 +248,15 @@ pub async fn discover(config: &Config, q: Query, models: bool) -> Result<Value> 
                 let listing = if policy.disabled || !(models || q.refresh) {
                     cached(&config, &binary)
                 } else {
-                    fetch(&config, &binary, q.refresh).await.map(Some)
+                    let (listing,usage)=tokio::join!(fetch(&config,&binary,q.refresh),async{
+                        if !q.refresh{return None}
+                        tokio::time::timeout(std::time::Duration::from_secs(25),super::probe::usage(&binary,&config.root)).await.ok()?.ok()
+                    });
+                    if let Some((account,quota))=usage{
+                        row["account"]=json!(account);
+                        row["quota"]=quota;
+                    }
+                    listing.map(Some)
                 };
                 match listing {
                     Ok(Some(mut l)) => {
