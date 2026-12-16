@@ -184,7 +184,7 @@ export default function App() {
   }
   function choose(id) {
     setSelected(id);
-    setDetail(null);
+    if (id !== selected) setDetail(null);
     setForm(null);
     setTab(page === "alerts" ? "events" : "output");
   }
@@ -405,7 +405,8 @@ export default function App() {
         )}
         {page === "ai" ? (
           <AiPage key={token} token={token} draft={aiDraft} setDraft={setAiDraft} idempotencyKey={aiKeyRef}
-            recentWorkspaces={recentWorkspaces} openJob={id => { navigate("tasks"); choose(id); clearFilters(); }} />
+            recentWorkspaces={recentWorkspaces} jobs={jobs}
+            openJob={id => { navigate("tasks"); choose(id); clearFilters(); window.scrollTo(0, 0); }} />
         ) : page === "sessions" ? (
           <SessionsPage token={token} onConnection={setSessionsConnection} />
         ) : page === "runtime" ? (

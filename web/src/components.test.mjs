@@ -488,3 +488,16 @@ test("a failed AI audit keeps handoff text escaped and distinguishes a preview f
   assert.match(live,/Task input/);
   assert.doesNotMatch(live,/Final answer/);
 });
+
+test("AI shortcuts show only delegated jobs from overview or detail without exposing task prompts", async () => {
+  const { AiPage } = await server.ssrLoadModule("/src/components/AiPage.jsx");
+  const { emptyAiDraft } = await server.ssrLoadModule("/src/ai.js");
+  const html = renderToStaticMarkup(React.createElement(AiPage, { draft: emptyAiDraft(), jobs: [
+    { job_id: "1", command_kind: "agent", status: "completed", title: "First review" },
+    { job_id: "2", command: { kind: "agent", task: { prompt: "private" } }, status: "failed", title: "Second review" },
+    { job_id: "3", command_kind: "shell", title: "Unrelated shell" },
+  ] }));
+  assert.match(html, /First review/);
+  assert.match(html, /Second review/);
+  assert.doesNotMatch(html, /private|Unrelated shell/);
+});

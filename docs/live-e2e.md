@@ -12,7 +12,7 @@ Gemini 4 Hydrogen Low edited only the two authorized READMEs in an isolated repo
 
 Codex CLI 0.178.0 loaded both skills from the development marketplace source through `plugin/read`. An isolated offline installation exposed 40 MCP tools. Neither check establishes automatic skill selection by a model.
 
-The Linux development build passed a Chromium test with a simulated agy executable. It saved model, effort and Turbo defaults, cleared consent on a read-only override, and displayed the submitted input and an 80,004-character answer after a failed audit at 360 and 1380 px. The CLI and three MCP pages returned the same answer. Native Full access and Turbo flags were checked without running unrestricted inference.
+The Linux development build passed a Chromium test with a simulated agy executable. It saved model, effort and Turbo defaults, cleared consent on a read-only override, rejected oversized Chinese context, and reopened the job from recent delegations. The submitted input, reference paths and an 80,004-character answer were visible after a failed audit at 360 and 1380 px. The CLI and three MCP pages returned the same answer. Native Full access and Turbo flags were checked without running unrestricted inference.
 
 Chromium verified bilingual model search, preference validation, draft retention without authorization, filter reset and keyboard navigation. An offline CLI fixture exercised read-only submission at 360 px, stop, business failure and out-of-scope edit warnings. A delayed reply preserved newer edits. Concurrent duplicates and a browser retry after a lost reply returned the original Job and Run IDs. A simulated session stream verified selection changes and list layout at widths from 360 to 1920 px.
 

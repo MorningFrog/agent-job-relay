@@ -7,6 +7,7 @@ All notable changes to AgentJobRelay are documented in this file. The format fol
 ### Added
 
 - Choose per-tool model, reasoning effort and permission defaults. Each task can override them. Codex Full access and Antigravity Turbo require explicit authorization for each task.
+- Add file references and context to Web tasks with UTF-8 size checks. Reopen recent delegations directly from the AI panel.
 - Inspect delegated inputs and retained answers in the Web UI, `ajr ai transcript` and MCP `ai_transcript`, including answers from runs that failed workspace checks.
 - Run read-only reviews in separate Git worktrees with `isolated-read-only`. The ChatGPT Desktop/Codex marketplace plugin exposes a dedicated AI delegation skill.
 

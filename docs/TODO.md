@@ -17,7 +17,7 @@ This is the sole project backlog. Current functionality, completed acceptance an
 - [x] **3. Management** — localized Web discovery, configuration, preferences, manual dispatch, worktree isolation, task details, token/cost reporting and controls.
 - [x] **4. Collaboration** — pinned follow-ups, parallel reviews, explicit ordered candidates, task preferences, OpenCode and additional CLI extension points.
 - [x] **Local acceptance** — Linux delivery gates, a two-commit handoff, pinned follow-up and OpenCode source plugin checks. See [live verification](live-e2e.md#local-ai-delegation).
-- [x] **Delegation controls** — tool defaults, per-task native permissions, separate read-only worktrees, tool denials and on-demand answers after a failed audit.
+- [x] **Delegation controls** — tool defaults, per-task native permissions, separate read-only worktrees, tool denials, Web handoff limits and file references, recent AI tasks and on-demand answers after a failed audit.
 - [ ] **Further qualification** — verify installed skill selection from a model-only request, real native permission receipts in isolated environments, Claude Code and OpenCode with real provider accounts, installed Desktop Goal pause and same-chat continuation for AI jobs, and Windows/macOS AI delegation.
 
 ## CI/CD

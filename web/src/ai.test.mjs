@@ -35,3 +35,23 @@ test("task defaults are scoped to the tool, model and workspace", async () => {
   assert.equal(taskChoices(row, { ...draft, effort:"" }).effort, "");
   assert.equal(taskChoices(row, { ...draft, effort:"low" }).effort, "low");
 });
+
+test("handoff limits use UTF-8 bytes and exclude hidden edit paths from read-only tasks", async () => {
+  const { taskInput, emptyAiDraft } = await import("./ai.js");
+  const draft = { ...emptyAiDraft(), prompt: "🧭".repeat(8192), context: "文".repeat(5461) + "a",
+    files: Array.from({length: 64}, (_, i) => `docs/${i}.md`).join("\n"), paths: "  README.md \n\n" };
+  const review = taskInput(draft, true);
+  assert.equal(review.error, undefined);
+  assert.equal(review.promptBytes, 32768);
+  assert.equal(review.contextBytes, 16384);
+  assert.equal(review.input.context, draft.context);
+  assert.equal(review.input.files.length, 64);
+  assert.deepEqual(review.input.write_paths, []);
+  assert.ok(taskInput(draft, false).error instanceof LocalizedError);
+  assert.ok(taskInput({ ...draft, prompt: draft.prompt + "a" }, true).error instanceof LocalizedError);
+  assert.ok(taskInput({ ...draft, context: draft.context + "a" }, true).error instanceof LocalizedError);
+  const edit = taskInput({ ...draft, files: "  src/home.js\n\n" }, false);
+  assert.equal(edit.error, undefined);
+  assert.deepEqual(edit.input.files, ["src/home.js"]);
+  assert.deepEqual(edit.input.write_paths, ["README.md"]);
+});

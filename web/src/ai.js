@@ -10,10 +10,30 @@ export const emptyAiDraft = () => ({
   permission: null,
   isolated: false,
   paths: "",
+  files: "",
+  context: "",
   prompt: "",
 });
 
 export const lines = text => text.split("\n").map(s => s.trim()).filter(Boolean);
+
+export function taskInput(draft, readOnly) {
+  const input = {
+    prompt: draft.prompt,
+    context: draft.context || null,
+    files: lines(draft.files),
+    write_paths: readOnly ? [] : lines(draft.paths),
+  };
+  const encoder = new TextEncoder();
+  const promptBytes = encoder.encode(input.prompt).length;
+  const contextBytes = encoder.encode(input.context ?? "").length;
+  const pathCount = input.files.length + input.write_paths.length;
+  let error;
+  if (promptBytes > 32768) error = new LocalizedError("Task instructions exceed 32 KiB. Reference files by path.");
+  else if (contextBytes > 16384) error = new LocalizedError("Context exceeds 16 KiB. Reference files by path.");
+  else if (pathCount > 64) error = new LocalizedError("Use at most 64 reference and editable file paths combined.");
+  return { input, promptBytes, contextBytes, pathCount, error };
+}
 
 // Antigravity displays "(XHigh)" and publishes "-xhigh" for Extra High.
 const normalize = text => text.toLowerCase().replace(/extra[\s-]+high/g, "xhigh")
