@@ -2,11 +2,13 @@
 
 ## Decision
 
-A delegation is a native local job. Preserve the caller's StartSpec and stable key. Resolve a tool and model outside the write transaction, then record the selected installation, configuration environment fingerprint, model, effort and worktree as an immutable `ai_target` event at admission. Key checks take precedence over resolution errors. Schema 17 adds per-request accounting. The normal Job/Run, archived event and Goal membership transactions retain their existing lifetimes.
+A delegation is a native local job. Preserve the caller's StartSpec and stable key. Resolve a tool and model outside the write transaction, then record the selected installation, configuration environment fingerprint, model, effort, permission and worktree as an immutable `ai_target` event at admission. Key checks take precedence over resolution errors. Schema 17 adds per-request accounting. The normal Job/Run, archived event and Goal membership transactions retain their existing lifetimes.
 
-Consider only approved alternatives before admission. Once the workload may have started, even a missing answer can mean billable inference or modified files. Reuse the accepted job on retry. A further turn requires a new key, an explicit previous job, the same origin, matching workspace and mode, and an exact session ID returned by the CLI. Reject a changed installation, concurrent use of that target or a different returned session. A provider account switch within the same configuration environment cannot be ruled out by the fingerprint.
+Consider only approved alternatives before admission. Once the workload may have started, even a missing answer can mean billable inference or modified files. Reuse the accepted job on retry. A further turn requires a new key, an explicit previous job, the same origin, matching workspace, mode and permission, and an exact session ID returned by the CLI. Reject a changed installation, concurrent use of that target or a different returned session. A provider account switch within the same configuration environment cannot be ruled out by the fingerprint.
 
 Feed one bounded prompt over stdin while the runner supervises output, deadlines and cancellation. On Windows the workload helper inherits the AI input pipe after joining its Job Object. Keep tool configuration, reported model and evidence of a successful turn distinct. Persist the bounded `ai_result` with the terminal event and delivery outbox. Host acknowledgement and observed continuation remain separate. Model text never selects the caller or authorizes control.
+
+Workspace placement is independent of read-only intent. A concurrent writer can change a shared checkout between the two Git observations. Retain a failed audit without attributing those writes to the model, and offer an isolated read-only checkout for concurrent work. Retain the bounded preview and digest separately from the full response in the ordinary log. Reparse only the pinned CLI format on demand and compare its record before showing the answer. An answer never reverses a failed audit.
 
 ## Trust and acceptance
 

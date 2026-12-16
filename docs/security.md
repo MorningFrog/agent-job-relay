@@ -8,6 +8,8 @@ AgentJobRelay follows a **trusted single-local-user** model. Commands execute wi
 
 Only authorize work for trusted programs, accounts, plugins and repositories. CLI discovery runs installed programs and may query provider metadata. Inference can send prompts, files or other project context to external services. The trusted originating caller attests the user's permission. Environment filtering and a nested-delegation guard reduce accidental disclosure or recursion. They cannot constrain arbitrary software with the user's OS permissions. Git checks and separate worktrees do not enforce a security boundary. Review every diff before committing. The selected profile and CLI histories may retain prompts, output and session IDs. See [AI delegation](ai-delegation.md) for data and account limits.
 
+Codex Full access and Antigravity Turbo remove sandbox protection and bypass normal approval prompts. Use only in trusted, externally isolated environments. A saved selection alone cannot authorize either permission. The trusted caller must explicitly attest the selected permission for each task. Git path lists and worktrees do not contain these commands. The input and retained answer are private task data accessible through local inspection and the authenticated panel.
+
 ## State, permissions, and private data
 
 - **Filesystem & IPC:** Linux requires owner-only directories (`0700`), `0600` Unix sockets, `umask 077`, peer UID verification, and `O_NOFOLLOW`/`O_CLOEXEC` (symlinks for databases, configs, and receipts are rejected). Windows enforces owner-only SID/DACL permissions, rejects reparse points/junctions, and verifies peer token SIDs and process creation times. Keep state directories on a local filesystem outside shared or untrusted trees.

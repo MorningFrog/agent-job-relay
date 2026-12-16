@@ -12,7 +12,7 @@ One package and executable; CLI, stdio MCP, daemon and runner modes.
 | CLI syntax and dispatch | `src/cli/args.rs`, `src/cli/mod.rs` (binary-private) |
 | MCP tools and client convenience | `src/mcp.rs`, `src/mcp_runtime.rs`, `src/client.rs`, `src/diagnostics.rs`, `src/output.rs`, `src/feedback.rs`, `src/notifications.rs`, `src/monitor.rs`, `src/progress.rs` |
 | Bounded hot/cold and log search | `src/search.rs`, `src/log_retention.rs`; read-only CLI/MCP/Web queries, original cursors/gaps |
-| Local AI delegation | `src/ai/{catalog,probe,delegation,execution,result}.rs`, optional `claude-models.mjs`, `src/cli/ai.rs`, `src/web/ai.rs`, `web/src/components/{AiPage,AiResult}.jsx` |
+| Local AI delegation | `src/ai/{catalog,probe,delegation,execution,result,transcript}.rs`, optional `claude-models.mjs`, `src/cli/ai.rs`, `src/web/ai.rs`, `web/src/components/{AiPage,AiResult}.jsx` |
 | External execution and observation | `src/remote/` (pinned contract/stdio helper, bounded transport, native observer, transactional alert bridge in `feedback.rs` and read-only GitHub Actions adapter) |
 | Bounded batch admission | `src/batch.rs`, shared CLI/MCP client and IPC dispatch; existing per-item storage transactions |
 | Job intent, execution and persistence | `src/core.rs`, `src/core/state.rs`, `src/daemon.rs`, `src/runner.rs`, `src/runner/{supervisor,output}.rs`, `src/log_retention.rs`, `src/storage.rs` |
@@ -57,7 +57,7 @@ Launch intent commits before spawn. Runner takes a per-run OS lock and atomicall
 
 ## Local AI delegation
 
-`CommandSpec::Agent` uses the native scheduler, process containment, output capture and completion transaction. The profile-local catalog caches capability lists separately from execution history. The `ai_target` event pins the chosen plan at admission, and `ai_result` retains bounded untrusted evidence. SQLite schema 17 counts scoped requests atomically. See [ADR 0025](adr/0025-ai-delegation.md) and [usage](ai-delegation.md).
+`CommandSpec::Agent` uses the native scheduler, process containment, output capture and completion transaction. The profile-local catalog caches capability lists separately from execution history. The `ai_target` event pins the selected model, effort, permission and workspace at admission. The `ai_result` event records a bounded preview, response digest and independent CLI and Git evidence. On-demand transcript reads decode the retained stdout prefix of the exact run, including archived logs. SQLite schema 17 counts scoped requests atomically. See [ADR 0025](adr/0025-ai-delegation.md) and [usage](ai-delegation.md).
 
 ## External execution and observation
 

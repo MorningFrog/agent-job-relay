@@ -10,14 +10,15 @@ This is the sole project backlog. Current functionality, completed acceptance an
 
 ## AI task delegation
 
-[Implementation plan and acceptance](ai-delegation.md) · Keep actual host and account evidence separate from simulated tests.
+[Task guide](ai-delegation.md) · Keep actual host and account evidence separate from simulated tests.
 
 - [x] **1. Discovery** — multi-installation Codex, agy and Claude probes, model IDs, effort, cache, status, diagnostics and CLI/MCP lookup.
 - [x] **2. Delegation** — scoped user authorization, context, bounded stdin and results, native jobs, concurrency, timeouts, idempotency, cancellation, Git checks, Goal handoff and runtime instructions.
 - [x] **3. Management** — localized Web discovery, configuration, preferences, manual dispatch, worktree isolation, task details, token/cost reporting and controls.
 - [x] **4. Collaboration** — pinned follow-ups, parallel reviews, explicit ordered candidates, task preferences, OpenCode and additional CLI extension points.
 - [x] **Local acceptance** — Linux delivery gates, a two-commit handoff, pinned follow-up and OpenCode source plugin checks. See [live verification](live-e2e.md#local-ai-delegation).
-- [ ] **Further qualification** — verify Claude Code and OpenCode with real provider accounts, installed Desktop Goal pause and same-chat continuation for AI jobs, and Windows/macOS AI delegation.
+- [x] **Delegation controls** — tool defaults, per-task native permissions, separate read-only worktrees, tool denials and on-demand answers after a failed audit.
+- [ ] **Further qualification** — verify installed skill selection from a model-only request, real native permission receipts in isolated environments, Claude Code and OpenCode with real provider accounts, installed Desktop Goal pause and same-chat continuation for AI jobs, and Windows/macOS AI delegation.
 
 ## CI/CD
 

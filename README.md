@@ -69,6 +69,8 @@ Select **AgentJobRelay** in a local chat and describe what you want in plain lan
 
 > Start a local preview web server for this demo page using AgentJobRelay so we can easily stop it when done.
 
+> Use AgentJobRelay to ask Gemini 4 Neon High for a read-only rewrite of the README and UI text. Wait for all drafts before editing.
+
 > Open AgentJobRelay's task manager so I can watch the running tasks.
 
 The plugin binds the initiating chat, submits the task, opens the task manager beside the chat when supported, and yields without polling. For long tasks, you can ask for milestone updates or specify "only notify at the end." See [example prompts](docs/test-prompts.md) ([简体中文](docs/test-prompts.zh-CN.md)) and the [usage walkthrough](docs/usage.md).

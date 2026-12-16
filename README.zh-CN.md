@@ -69,6 +69,8 @@ ajr ui
 
 > 用 AgentJobRelay 在后台启动一个本地预览 Web 服务器展示这个网页效果，方便之后随时停止。
 
+> 用 AgentJobRelay 让 Gemini 4 Neon High 只读审阅 README 和界面文案并返回改写稿。等全部稿件返回后再修改文件。
+
 > 打开 AgentJobRelay 的任务面板，让我查看正在运行的任务。
 
 插件会自动绑定当前聊天、提交任务，在宿主支持时于聊天旁打开任务面板，然后结束回合等待通知而无需轮询。长任务可要求按里程碑汇报，也可明确指定“仅结束时通知”。见[提示词示例](docs/test-prompts.zh-CN.md)（[English](docs/test-prompts.md)）与[使用指南](docs/usage.md)。
