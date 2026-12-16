@@ -242,8 +242,8 @@ export function RuleForm({ existing, preset, close, save, busy, externalKind }) 
         />
         {t("Also notify the Agent session bound to this task")}
       </label>
-      <p className="muted">{t("The runner applies rules after you save. Text and time rules trigger once per revision. Progress rules and remote alerts can trigger on new sequence numbers within their interval and budget. Remote subscriptions merge backlogged alerts and retain the latest evidence.")}</p>
-      <p className="muted">{t("Stage feedback requires structured progress from the selected source. Elapsed-time checkpoints report runtime only. Tasks without a bound session can still record local alerts. To get only completion notifications, turn off “Also notify” on each rule. Local alerts and stop conditions remain active.")}</p>
+      <p className="muted">{t("The runner applies saved rules. Text and time rules trigger once per revision. New progress and remote alerts can trigger again within their interval and budget. Backlogged remote alerts merge and keep the latest evidence.")}</p>
+      <p className="muted">{t("Stage feedback needs structured progress from the selected source. Time checkpoints report elapsed time only. To receive just the completion notice, turn off “Also notify” on every rule. Local alerts and stop conditions still apply, even without a session.")}</p>
       <div className="form-actions">
         <button type="button" className="button" onClick={close}>{t("Cancel")}</button>
         <button className="button primary" disabled={busy}>{t("Save rule")}</button>

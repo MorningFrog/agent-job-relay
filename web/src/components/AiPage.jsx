@@ -16,7 +16,7 @@ function toolName(tool, t) {
 
 function status(row, t) {
   return ({
-    listed: t("Listed"), disabled: t("Disabled"), detected: t("Detected"),
+    listed: t("Models listed"), disabled: t("Disabled"), detected: t("Detected"),
     not_installed: t("Not installed"), stale: t("Out of date"), probe_failed: t("Discovery failed"),
   })[row.status];
 }
@@ -128,28 +128,34 @@ function AiForm({ token, row, onProbe, openJob, reload, busy, setBusy }) {
       <button className="button" disabled={!instance || busy || loading || disabled}
         onClick={() => { setError(null); setRefresh(n => n + 1); }}>{loading ? t("Loading…") : t("Refresh models")}</button></div>
     <div className="ai-body">
-      {!instance && <p>{t("Install the CLI or configure its executable using ajr ai configure.")}</p>}
-      {instance && <div className="ai-meta">
-        {row.default && <span className="feedback-badge">{t("Default installation")}</span>}
-        {row.checked_at && <span>{t("Last checked {time}", { time: date(row.checked_at) })}</span>}
-        <span>{t("Listing does not verify access or remaining quota.")}</span>
+      {!instance && <p className="ai-note">{t("Install this CLI or set its executable path with ajr ai configure.")}</p>}
+      {instance && <div className="ai-meta-block">
+        {(row.default || row.checked_at) && <div className="ai-meta">
+          {row.default && <span className="feedback-badge">{t("Default installation")}</span>}
+          {row.checked_at && <span>{t("Last checked {time}", { time: date(row.checked_at) })}</span>}
+        </div>}
+        <p className="ai-note">{disabled ? t("This tool is disabled. Enable it in Tool settings to list models and delegate tasks.") : t("Listed models do not guarantee account access or remaining quota.")}</p>
       </div>}
       {(error || probeError || row.error) && <div role="alert" className="error">{formatError(error || probeError || row.error)}</div>}
       <div className="ai-config">
-        {Array.isArray(row.quota) && <FeedbackDisclosure title={t("Remaining quota")}>
-          {row.quota.map((q,i) => <p key={i}>{q.label} · {q.remaining_percent}%</p>)}
+        {Array.isArray(row.quota) && <FeedbackDisclosure title={t("Remaining quota")} count={row.quota.length || undefined}>
+          <ul className="ai-quota-list">
+            {row.quota.map((q, i) => <li key={i}><span>{q.label}</span><strong>{q.remaining_percent}%</strong></li>)}
+          </ul>
         </FeedbackDisclosure>}
         <FeedbackDisclosure title={t("Tool settings")}>
-        {instance && <code>{row.path} · {instance}</code>}
+        {instance && <code className="ai-install-path">{row.path} · {instance}</code>}
         <form onSubmit={save}>
-          <label className="checkbox"><input type="checkbox" checked={!policy.disabled}
-            onChange={e => setPolicy({ ...policy, disabled: !e.target.checked })} />{t("Enable this tool")}</label>
-          {instance && tool !== "custom" && <label className="checkbox"><input type="checkbox" checked={policy.path === row.path}
-            onChange={e => setPolicy({ ...policy, path: e.target.checked ? row.path : null })} />{t("Pin this installation as default")}</label>}
-          <label>{t("Concurrent jobs")}<input type="number" required min="1" max="8" value={policy.concurrency ?? 2}
+          <div className="ai-settings-checks">
+            <label className="checkbox"><input type="checkbox" checked={!policy.disabled}
+              onChange={e => setPolicy({ ...policy, disabled: !e.target.checked })} />{t("Enable this tool")}</label>
+            {instance && tool !== "custom" && <label className="checkbox"><input type="checkbox" checked={policy.path === row.path}
+              onChange={e => setPolicy({ ...policy, path: e.target.checked ? row.path : null })} />{t("Use this installation as default")}</label>}
+          </div>
+          <label className="ai-concurrency">{t("Concurrent jobs")}<input type="number" required min="1" max="8" value={policy.concurrency ?? 2}
             onChange={e => setPolicy({ ...policy, concurrency: Number(e.target.value) })} /></label>
-          <label>{t("Allowed model IDs, one per line. Leave empty to allow all.")}<textarea value={allow} onChange={e => setAllow(e.target.value)} /></label>
-          <label>{t("Task preferences, one task=model pair per line")}<textarea value={preferences} onChange={e => setPreferences(e.target.value)} /></label>
+          <label>{t("Allowed model IDs")}<span className="field-hint">{t("One model ID per line. Leave blank to allow all.")}</span><textarea rows="3" value={allow} onChange={e => setAllow(e.target.value)} /></label>
+          <label>{t("Task preferences")}<span className="field-hint">{t("One task=model pair per line.")}</span><textarea rows="3" value={preferences} onChange={e => setPreferences(e.target.value)} /></label>
           <button className="button" disabled={busy || loading}>{t("Save settings")}</button>
         </form>
         </FeedbackDisclosure>
@@ -172,22 +178,22 @@ function AiForm({ token, row, onProbe, openJob, reload, busy, setBusy }) {
             <h3>{t("Delegate a task")}</h3>
             <output className={chosen ? "feedback-badge" : "feedback-muted"} aria-label={t("Selected model")}>{chosen?.id ?? t("Select a model above")}</output>
           </div>
-          <label>{t("Absolute Git project directory")}<input name="cwd" required /></label>
+          <label>{t("Git project directory")}<input name="cwd" required placeholder={t("Absolute path to a Git repository")} /></label>
           <div className="ai-options">
             <label>{t("Reasoning effort")}<select name="effort" key={chosen?.id} defaultValue="">
               <option value="">{t("Model default")}</option>
               {chosen?.efforts.map(e => <option key={e}>{e}</option>)}</select></label>
-            <label>{t("Timeout in seconds")}<input name="seconds" type="number" min="1" max="604800" defaultValue="1800" required /></label>
+            <label>{t("Timeout (seconds)")}<input name="seconds" type="number" min="1" max="604800" defaultValue="1800" required /></label>
             <label>{t("Workspace mode")}<select name="mode" value={mode} onChange={e => setMode(e.target.value)}>
             <option value="read-only">{t("Read only")}</option><option value="isolated">{t("Separate Git worktree")}</option>
             <option value="workspace-edit">{t("Edit current workspace")}</option></select></label>
           </div>
           <div hidden={mode === "read-only"}>
-            <label>{t("Allowed files, one relative path per line. Leave empty to allow edits throughout the workspace.")}<textarea name="paths" disabled={mode === "read-only"} /></label>
+            <label>{t("Allowed files")}<span className="field-hint">{t("One relative path per line. Leave blank to allow edits anywhere in the workspace.")}</span><textarea rows="3" name="paths" disabled={mode === "read-only"} /></label>
           </div>
-          <label>{t("Task instructions")}<textarea rows="4" name="prompt" required maxLength="32768" /></label>
-          <p>{t("Git changes are checked after execution. The CLI may send project content to its provider.")}</p>
-          <div className="ai-label">
+          <label>{t("Task instructions")}<textarea rows="4" name="prompt" required maxLength="32768" placeholder={t("Describe the task, constraints, and expected output")} /></label>
+          <p className="ai-boundary">{t("Running this task may send project content to the model provider and incur usage or cost. Git changes are checked after execution.")}</p>
+          <div className="ai-label ai-delegate-submit">
           <label className="checkbox"><input type="checkbox" name="consent" required checked={consent}
             disabled={!chosen || busy || loading || !!probeError} onChange={e => setConsent(e.target.checked)} />{t("I authorize this task and model.")}</label>
           <button className="button primary" disabled={!chosen || !consent || busy || loading || !!probeError}>{t("Start delegation")}</button>

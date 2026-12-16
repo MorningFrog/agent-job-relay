@@ -46,7 +46,7 @@
 .session-detail-state{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .session-detail-body h3{margin:4px 0 0;font-size:12px;color:#5c6270}
 .session-facts{margin:0;display:grid;gap:7px}
-.session-facts>div{display:grid;grid-template-columns:86px minmax(0,1fr);gap:10px;font-size:12px}
+.session-facts>div{display:grid;grid-template-columns:minmax(92px,128px) minmax(0,1fr);gap:10px;font-size:12px}
 .session-facts dt{color:#989eac}
 .session-facts dd{margin:0;overflow-wrap:anywhere}
 .session-facts code{font-size:11px;background:#f6f7fa;border-radius:4px;padding:1px 5px}
@@ -81,9 +81,10 @@
   .sessions-settings-body { flex-direction: column; }
 }
 .deferred-body { padding: 0 22px 18px; display: grid; gap: 10px; }
-.deferred-body fieldset { margin: 0; padding: 0; border: 0; display: grid; grid-template-columns: minmax(0, 2fr) minmax(100px, 1fr); gap: 12px; }
+.deferred-body fieldset { margin: 0; padding: 0; border: 0; display: grid; grid-template-columns: minmax(0, 2fr) minmax(100px, 1fr); gap: 12px; align-items: end; }
 .deferred-body label { font-size: 12px; color: #5c6270; }
-.deferred-body input, .deferred-body textarea { min-width: 0; font: inherit; }
+.deferred-body input, .deferred-body select, .deferred-body textarea { min-width: 0; font: inherit; }
+.deferred-body input:not([type=file]), .deferred-body select { min-height: 34px; }
 .deferred-body textarea { border: 1px solid #dce0eb; border-radius: 6px; padding: 9px; resize: vertical; }
 .deferred-body .full { grid-column: 1 / -1; }
 .deferred-submit, .deferred-list li { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }

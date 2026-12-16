@@ -45,7 +45,7 @@ export function RetainedLogs({ job, stream, token }) {
     finally { if(current===generation.current)setBusy(false); }
   }
   return <details className="job-summary"><summary>{t("Browse and export retained logs")}</summary>
-    <p className="muted small">{t("Read by original byte offset. Native tasks retain the first 16 MiB and up to four recent segments. Output that has yet to fill a segment appears in the live tail above. UTF-8 exports mark missing ranges.")}</p>
+    <p className="muted small">{t("Use the original byte offset. Native tasks keep the first 16 MiB and up to four recent segments. The live log above includes newer output. UTF-8 exports mark gaps.")}</p>
     <button className="button" disabled={busy} onClick={()=>read(0)}>{t("Load retained range")}</button>{" "}
     <button className="button" disabled={busy} onClick={download}>{t("Export retained logs")}</button>
     <form className="log-search" onSubmit={e=>{e.preventDefault();void find();}}>
@@ -60,7 +60,7 @@ export function RetainedLogs({ job, stream, token }) {
     </div>}
     {error && <p role="alert">{formatError(error)}</p>}
     {page && <>
-      <p className="small">{t("Retained range:")}{page.retained_ranges?.map((r,i)=><button className="button" disabled={busy} key={i} onClick={()=>read(r.from)}>{r.from}–{r.to}</button>)}</p>
+      <p className="small retained-ranges">{t("Retained range:")}{page.retained_ranges?.map((r,i)=><button className="button" disabled={busy} key={i} onClick={()=>read(r.from)}>{r.from}–{r.to}</button>)}</p>
       {page.skipped && <p className="notice">{t("Original bytes {from}–{to} are outside the retained range.", { from: page.skipped.from, to: page.skipped.to })}</p>}
       <p className="small">{t("Current range: {cursor}–{nextCursor}", { cursor: page.cursor, nextCursor: page.next_cursor })}</p><pre className="log">{page.text || t("No output in this range.")}</pre>
       <button className="button" disabled={busy || page.next_cursor>=page.retained_end} onClick={()=>read(page.next_cursor)}>{t("Next segment")}</button>
