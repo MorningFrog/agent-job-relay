@@ -23,6 +23,9 @@ pub struct Query {
 pub struct Settings {
     pub path: Option<PathBuf>,
     pub disabled: bool,
+    pub default_model: Option<String>,
+    pub default_effort: Option<String>,
+    pub default_permission: Permission,
     pub allow: Vec<String>,
     pub preferences: BTreeMap<String, String>,
     pub concurrency: Option<u32>,
@@ -73,11 +76,28 @@ pub fn configure(config: &Config, tool: &str, mut policy: Settings) -> Result<Se
     for name in policy
         .allow
         .iter()
+        .chain(policy.default_model.iter())
+        .chain(policy.default_effort.iter())
         .chain(policy.preferences.keys())
         .chain(policy.preferences.values())
     {
         allowed_name(name)?;
     }
+    ensure!(
+        policy.default_effort.is_none() || policy.default_model.is_some(),
+        "choose a default model before setting its effort"
+    );
+    ensure!(
+        policy
+            .default_model
+            .as_ref()
+            .is_none_or(|model| policy.allow.is_empty() || policy.allow.contains(model)),
+        "default model is outside the allowed list"
+    );
+    ensure!(
+        Permission::supported(tool).contains(&policy.default_permission),
+        "unsupported default permission for {tool}"
+    );
     database(config)?.execute(
         "INSERT INTO settings VALUES(?,?) ON CONFLICT(tool) DO UPDATE SET data=excluded.data",
         params![tool, serde_json::to_string(&policy)?],
@@ -215,7 +235,7 @@ pub async fn discover(config: &Config, q: Query, models: bool) -> Result<Value> 
         }
         let choices = instances(tool, &policy)?;
         if choices.is_empty() {
-            rows.push(json!({"tool":tool,"status":"not_installed","settings":policy}));
+            rows.push(json!({"tool":tool,"status":"not_installed","settings":policy,"permissions":Permission::supported(tool)}));
         }
         for (idx, binary) in choices.into_iter().enumerate() {
             if q.instance.as_ref().is_some_and(|id| *id != binary.instance) {
@@ -227,6 +247,7 @@ pub async fn discover(config: &Config, q: Query, models: bool) -> Result<Value> 
             pending.spawn(async move {
                 let mut row = serde_json::to_value(&binary)?;
                 row["settings"] = json!(policy);
+                row["permissions"] = json!(Permission::supported(tool));
                 row["default"] =
                     json!(idx == 0 && policy.path.as_ref().is_none_or(|p| p == &binary.path));
                 row["account"] = json!("unknown");

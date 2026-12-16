@@ -150,6 +150,16 @@ fn terminal_run(job: &crate::core::Job, run_id: &str) -> Option<Value> {
     }
     let mut result = json!({"job_id":job.job_id,"run_id":run_id,"status":job.run.status});
     use crate::core::CommandSpec;
+    if let CommandSpec::Agent { .. } = &job.command {
+        result["ai_task"] = json!(true);
+        if job
+            .ai
+            .as_ref()
+            .is_some_and(|ai| ai["target"]["mode"] == "read-only")
+        {
+            result["shared_read_only"] = json!(true);
+        }
+    }
     if matches!(
         &job.command,
         CommandSpec::GithubActions { .. } | CommandSpec::RetiredObservation { .. }
@@ -373,7 +383,9 @@ fn inspection(value: Value) -> Value {
             .collect::<Vec<_>>()
     }));
     result["deliveries_after"] = value["deliveries"]["next_cursor"].clone();
-    result["next_step"] = json!(if terminal {
+    result["next_step"] = json!(if record["ai"].is_object() && terminal {
+        "Review the AI answer and workspace audit separately. Wait for all shared read-only tasks to finish before writing files."
+    } else if terminal {
         "Summarize this outcome; use job_logs, job_events or full=true only for missing evidence."
     } else {
         "Report requested evidence and follow any Goal handoff. Avoid polling."

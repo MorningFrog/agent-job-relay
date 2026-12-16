@@ -341,7 +341,20 @@ pub(crate) fn notification_prompt(event: &Value) -> String {
             prompt.push('.');
         }
     }
-    prompt.push_str(" Summarize the outcome. Use job_inspect only for needed evidence.");
+    let results = event["results"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    if wait.is_none() && results.iter().any(|r| r["shared_read_only"] == true) {
+        prompt.push_str(" Wait for all read-only tasks sharing this workspace to finish before editing or committing. Yield for outstanding notifications.");
+    }
+    if wait.is_none() && results.iter().any(|r| r["ai_task"] == true) {
+        prompt.push_str(
+            " Review the AI response and Git audit with job_inspect before accepting any changes.",
+        );
+    } else {
+        prompt.push_str(" Summarize the outcome. Use job_inspect only for needed evidence.");
+    }
     prompt
 }
 

@@ -17,6 +17,12 @@ pub(super) fn parse(plan: &Plan, bytes: &[u8]) -> Result<Value> {
         match plan.binary.tool.as_str() {
             "agy" => match v["event"].as_str() {
                 Some("init") => {
+                    if let Some(mode) = v["init"]["permission_mode"]
+                        .as_str()
+                        .filter(|s| super::allowed_name(s).is_ok())
+                    {
+                        output["permission_mode"] = json!(mode);
+                    }
                     if let Some(model) = v["init"]["model"].as_str() {
                         ensure!(model == plan.model, "unexpected Antigravity model");
                         output["configured_model"] = json!(model);
@@ -26,6 +32,27 @@ pub(super) fn parse(plan: &Plan, bytes: &[u8]) -> Result<Value> {
                     let result = &v["result"];
                     done = true;
                     failed |= result["status"] != "SUCCESS";
+                    if let Some(denials) = result["denied_actions"]
+                        .as_array()
+                        .filter(|a| !a.is_empty())
+                    {
+                        failed = true;
+                        let names: Vec<_> = denials
+                            .iter()
+                            .take(8)
+                            .map(|a| {
+                                a["display_name"]
+                                    .as_str()
+                                    .or_else(|| a["action"].as_str())
+                                    .filter(|s| super::allowed_name(s).is_ok() && s.len() <= 48)
+                                    .unwrap_or("tool")
+                            })
+                            .collect();
+                        output["denied_actions"] = json!(names);
+                        output["error"] = json!(
+                            "Antigravity denied a tool request. Use built-in file tools or review command permissions."
+                        );
+                    }
                     session = result["conversation_id"].as_str().map(String::from);
                     summary = result["response"]
                         .as_str()
@@ -136,6 +163,9 @@ pub(super) fn parse(plan: &Plan, bytes: &[u8]) -> Result<Value> {
         }
     }
     output["success"] = json!(!failed && !summary.trim().is_empty());
+    if output["error"].is_null() && summary.trim().is_empty() {
+        output["error"] = json!("CLI returned no final answer");
+    }
     output["summary"] = json!(summary.chars().take(900).collect::<String>());
     output["summary_truncated"] = json!(summary.chars().count() > 900);
     output["session_id"] = json!(session.filter(|s| super::allowed_name(s).is_ok()));
@@ -170,6 +200,7 @@ mod tests {
             model: model.into(),
             effort: None,
             mode: crate::ai::Mode::ReadOnly,
+            permission: None,
             version: String::new(),
             session_id: None,
             worktree: None,

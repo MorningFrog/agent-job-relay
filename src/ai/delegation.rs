@@ -27,6 +27,54 @@ pub enum Mode {
     ReadOnly,
     WorkspaceEdit,
     Isolated,
+    IsolatedReadOnly,
+    /// Use the tool's saved permission in the current workspace only when authorized.
+    Configured,
+}
+impl Mode {
+    pub(super) fn read_only(self) -> bool {
+        matches!(self, Self::ReadOnly | Self::IsolatedReadOnly)
+    }
+}
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    Default,
+    Serialize,
+    Deserialize,
+    PartialEq,
+    Eq,
+    clap::ValueEnum,
+    schemars::JsonSchema,
+)]
+#[serde(rename_all = "kebab-case")]
+pub enum Permission {
+    #[default]
+    ReadOnly,
+    Edit,
+    SandboxEdit,
+    FullAccess,
+    Turbo,
+}
+
+impl Permission {
+    pub(super) fn supported(tool: &str) -> &'static [Self] {
+        use Permission::*;
+        match tool {
+            "agy" => &[ReadOnly, Edit, SandboxEdit, Turbo],
+            "codex" => &[ReadOnly, Edit, FullAccess],
+            _ => &[ReadOnly, Edit],
+        }
+    }
+
+    fn for_mode(mode: Mode) -> Self {
+        if mode.read_only() {
+            Self::ReadOnly
+        } else {
+            Self::Edit
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq, schemars::JsonSchema)]
@@ -34,6 +82,7 @@ pub enum Mode {
 pub struct Target {
     pub tool: String,
     pub instance: Option<String>,
+    /// Omit with an explicit tool to use its configured model and effort.
     #[serde(default)]
     pub model: String,
     pub effort: Option<String>,
@@ -54,13 +103,19 @@ pub struct Task {
     /// Use the configured model for this task name instead of specifying a model.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub preference: Option<String>,
+    /// Up to 32768 UTF-8 bytes. Refer to local files by path.
     pub prompt: String,
     #[serde(default)]
     pub mode: Mode,
+    /// Must match mode. Turbo (agy) and full-access (Codex) require explicit user approval and an explicit value on every task.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub permission: Option<Permission>,
+    /// Up to 16384 UTF-8 bytes. Prefer files over pasting document contents.
     pub context: Option<String>,
     pub base_commit: Option<String>,
     #[serde(default)]
     pub files: Vec<String>,
+    /// Exact repository-relative files, not directories. At most 64 entries across files and write_paths.
     #[serde(default)]
     pub write_paths: Vec<String>,
     #[serde(default)]
@@ -90,15 +145,32 @@ impl Task {
             !self.prompt.trim().is_empty()
                 && self.prompt.len() <= 32768
                 && !self.prompt.contains('\0'),
-            "invalid AI prompt"
+            "AI prompt must be nonempty, without NUL, and at most 32768 UTF-8 bytes (received {})",
+            self.prompt.len()
+        );
+        let bytes = self.context.as_ref().map_or(0, String::len);
+        ensure!(
+            bytes <= 16384,
+            "context is {bytes} UTF-8 bytes (limit 16384). Pass repository-relative paths in files instead of pasting contents"
         );
         ensure!(
-            self.context.as_ref().is_none_or(|s| s.len() <= 16384)
-                && self.files.len() + self.write_paths.len() <= 64,
-            "handoff too large"
+            self.files.len() + self.write_paths.len() <= 64,
+            "files and write_paths together allow at most 64 paths"
         );
         ensure!(
-            self.mode != Mode::ReadOnly || (!self.git_commit && self.write_paths.is_empty()),
+            self.mode == Mode::Configured
+                || self
+                    .permission
+                    .is_none_or(|p| (p == Permission::ReadOnly) == self.mode.read_only()),
+            "permission conflicts with workspace mode"
+        );
+        ensure!(
+            self.mode != Mode::Configured
+                || (self.previous_job.is_none() && self.alternatives.is_empty()),
+            "follow-ups and alternatives require explicit permissions"
+        );
+        ensure!(
+            !self.mode.read_only() || (!self.git_commit && self.write_paths.is_empty()),
             "read-only tasks cannot authorize edits"
         );
         ensure!(
@@ -116,8 +188,8 @@ impl Task {
         } else {
             ensure!(
                 !self.target.tool.is_empty()
-                    && (self.preference.is_some() == self.target.model.is_empty()),
-                "specify a tool and either model or preference"
+                    && (self.preference.is_none() || self.target.model.is_empty()),
+                "specify a tool and at most one of model or preference"
             );
         }
         if let Some(id) = &self.request_id {
@@ -172,10 +244,16 @@ pub(crate) struct Plan {
     pub version: String,
     pub concurrency: u32,
     pub mode: Mode,
+    #[serde(default)]
+    pub permission: Option<Permission>,
     pub session_id: Option<String>,
     pub worktree: Option<PathBuf>,
 }
 impl Plan {
+    pub(super) fn permission(&self) -> Permission {
+        self.permission
+            .unwrap_or_else(|| Permission::for_mode(self.mode))
+    }
     pub fn verify(&self, config: &Config) -> Result<()> {
         let policy = catalog::settings(config, &self.binary.tool)?;
         ensure!(
@@ -191,10 +269,50 @@ impl Plan {
         Ok(())
     }
 }
-async fn resolve(config: &Config, target: &Target, mode: Mode) -> Result<Plan> {
+async fn resolve(config: &Config, target: &Target, task: &Task, primary: bool) -> Result<Plan> {
     let policy = catalog::settings(config, &target.tool)?;
     ensure!(!policy.disabled, "tool disabled");
+    let permission = task.permission.unwrap_or_else(|| {
+        if task.mode == Mode::Configured {
+            policy.default_permission
+        } else {
+            Permission::for_mode(task.mode)
+        }
+    });
+    ensure!(
+        Permission::supported(&target.tool).contains(&permission),
+        "unsupported permission for {}",
+        target.tool
+    );
+    ensure!(
+        !matches!(permission, Permission::FullAccess | Permission::Turbo)
+            || task.permission.is_some(),
+        "the saved permission removes sandbox protection. Explicitly authorize this task with permission=full-access (Codex) or permission=turbo (agy), or choose a lower level"
+    );
+    let mode = match task.mode {
+        Mode::Configured if permission == Permission::ReadOnly => Mode::ReadOnly,
+        Mode::Configured => Mode::WorkspaceEdit,
+        mode => mode,
+    };
+    ensure!(
+        !mode.read_only() || (!task.git_commit && task.write_paths.is_empty()),
+        "read-only tasks cannot authorize edits"
+    );
     let installed = catalog::instances(&target.tool, &policy)?;
+    let mut target = target.clone();
+    if primary && let Some(preference) = &task.preference {
+        target.model = policy
+            .preferences
+            .get(preference)
+            .context("unknown task preference")?
+            .clone();
+    } else if target.model.is_empty() {
+        ensure!(primary, "alternatives require an explicit model");
+        target.model = policy
+            .default_model
+            .context("no default model configured. Choose a model from ai_models")?;
+        target.effort = target.effort.or(policy.default_effort);
+    }
     let binary = if let Some(id) = &target.instance {
         installed.into_iter().find(|i| i.instance == *id)
     } else {
@@ -223,6 +341,7 @@ async fn resolve(config: &Config, target: &Target, mode: Mode) -> Result<Plan> {
         version: listing.version,
         concurrency: policy.concurrency.unwrap_or(2),
         mode,
+        permission: Some(permission),
         session_id: None,
         worktree: None,
     };
@@ -248,8 +367,12 @@ pub(crate) async fn prepare(store: &Store, spec: &StartSpec) -> Result<Option<Pl
         );
         let mut plan = pinned(&prev)?;
         ensure!(
-            plan.mode == task.mode,
-            "follow-up workspace mode must match the previous job"
+            plan.mode == task.mode
+                && plan.permission()
+                    == task
+                        .permission
+                        .unwrap_or_else(|| Permission::for_mode(task.mode)),
+            "follow-up workspace mode and command permission must match the previous job"
         );
         let session = prev.ai.as_ref().unwrap()["result"]["session_id"]
             .as_str()
@@ -265,17 +388,12 @@ pub(crate) async fn prepare(store: &Store, spec: &StartSpec) -> Result<Option<Pl
         plan.concurrency = policy.concurrency.unwrap_or(2);
         return Ok(Some(plan));
     }
-    let mut primary = task.target.clone();
-    if let Some(preference) = &task.preference {
-        primary.model = catalog::settings(&store.config, &primary.tool)?
-            .preferences
-            .get(preference)
-            .context("unknown task preference")?
-            .clone();
-    }
     let mut reasons = Vec::new();
-    for target in std::iter::once(&primary).chain(&task.alternatives) {
-        match resolve(&store.config, target, task.mode).await {
+    for (index, target) in std::iter::once(&task.target)
+        .chain(&task.alternatives)
+        .enumerate()
+    {
+        match resolve(&store.config, target, task, index == 0).await {
             Ok(plan) => return Ok(Some(plan)),
             Err(e) => reasons.push(e.to_string()),
         }
@@ -293,7 +411,7 @@ pub(crate) fn admit(
         return Ok(());
     };
     let mut plan = plan.context("missing pinned AI plan")?;
-    if task.mode == Mode::Isolated && plan.worktree.is_none() {
+    if matches!(plan.mode, Mode::Isolated | Mode::IsolatedReadOnly) && plan.worktree.is_none() {
         plan.worktree = Some(
             spec.cwd
                 .parent()
@@ -325,7 +443,7 @@ pub(crate) fn admit(
         let cwd = plan.worktree.as_ref().unwrap_or(&spec.cwd);
         let other_cwd = other.worktree.as_ref().unwrap_or(&active.cwd);
         if (cwd.starts_with(other_cwd) || other_cwd.starts_with(cwd))
-            && (task.mode != Mode::ReadOnly || other.mode != Mode::ReadOnly)
+            && (!plan.mode.read_only() || !other.mode.read_only())
         {
             bail!("overlapping workspace has an active AI task; use separate worktrees or wait");
         }

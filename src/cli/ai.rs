@@ -42,6 +42,12 @@ pub(super) enum Action {
         #[arg(long)]
         disabled: bool,
         #[arg(long)]
+        default_model: Option<String>,
+        #[arg(long, requires = "default_model")]
+        default_effort: Option<String>,
+        #[arg(long, value_enum, default_value = "read-only")]
+        default_permission: ai::Permission,
+        #[arg(long)]
         allow: Vec<String>,
         #[arg(long)]
         concurrency: Option<u32>,
@@ -66,6 +72,9 @@ pub(super) async fn run(config: &Config, command: Action) -> Result<()> {
             tool,
             path,
             disabled,
+            default_model,
+            default_effort,
+            default_permission,
             allow,
             concurrency,
             prefer,
@@ -75,6 +84,9 @@ pub(super) async fn run(config: &Config, command: Action) -> Result<()> {
             ai::Settings {
                 path,
                 disabled,
+                default_model,
+                default_effort,
+                default_permission,
                 allow,
                 concurrency,
                 preferences: prefer
@@ -142,8 +154,12 @@ pub(super) struct Delegate {
     write_path: Vec<String>,
     #[arg(long)]
     git_commit: bool,
-    #[arg(long, value_enum, default_value = "read-only")]
-    mode: ai::Mode,
+    /// New tasks use the saved permission (initially read-only). Specify the original mode on follow-ups.
+    #[arg(long, value_enum)]
+    mode: Option<ai::Mode>,
+    /// Authorize a specific permission for this task. Turbo and full-access bypass sandbox protection.
+    #[arg(long, value_enum)]
+    permission: Option<ai::Permission>,
     #[arg(long)]
     cwd: Option<PathBuf>,
     #[arg(long)]
@@ -173,6 +189,13 @@ async fn delegate(config: &Config, d: Delegate) -> Result<serde_json::Value> {
     } else {
         d.prompt
     };
+    let mode = d
+        .mode
+        .unwrap_or(if d.previous_job.is_some() || !d.alternative.is_empty() {
+            ai::Mode::ReadOnly
+        } else {
+            ai::Mode::Configured
+        });
     let task = ai::Task {
         user_authorized: true,
         previous_job: d.previous_job,
@@ -190,7 +213,8 @@ async fn delegate(config: &Config, d: Delegate) -> Result<serde_json::Value> {
         },
         prompt,
         context: d.context,
-        mode: d.mode,
+        mode,
+        permission: d.permission,
         files: d.file,
         write_paths: d.write_path,
         base_commit: d.base_commit,

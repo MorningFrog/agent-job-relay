@@ -53,5 +53,5 @@ pub(crate) fn allowed_name(name: &str) -> Result<()> {
 mod delegation;
 pub(crate) mod execution;
 mod result;
-pub use delegation::{Mode, Target, Task};
+pub use delegation::{Mode, Permission, Target, Task};
 pub(crate) use delegation::{admit, prepare, record};

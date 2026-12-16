@@ -44,8 +44,11 @@ models) printf 'tiny-low\tTiny (Low)\n'; exit;;
 esac
 test "$AJR_AI_CHILD" = 1 && test -z "$CODEX_THREAD_ID" || exit 23
 echo 1 >> ../launches
+printf '%s\n' "$@" > ../arguments
 IFS= read -r data
 case "$data" in
+*tool-denied*) echo '{"event":"init","init":{"permission_mode":"request-review"}}'
+echo '{"event":"result","result":{"status":"SUCCESS","response":"","denied_actions":[{"action":"command","display_name":"Bash"}]}}'; exit;;
 *false-receipt*) echo '{"event":"result","result":{"status":"SUCCESS","response":"ok","conversation_id":"wrong"}}'; exit;;
 *simulate-delay*) sleep 40;;
 *bad*) echo '{"event":"result","result":{"status":"ERROR","error":"denied"}}'; exit;;
@@ -119,6 +122,16 @@ async fn authorized_stdin_exact_model_and_budget_survive_daemon_loss() {
 #[tokio::test]
 async fn zero_exit_business_failure_and_unexpected_changes_fail_closed() {
     let (r, mut spec) = fixture().await;
+    task(&mut spec).context = Some("文".repeat(6000));
+    rejected(&r, &spec, "18000 UTF-8 bytes").await;
+    task(&mut spec).context = None;
+    task(&mut spec).prompt = "tool-denied".into();
+    let job = start(&r, &spec).await;
+    let result = r.state(job["job_id"].as_str().unwrap(), &["failed"]).await;
+    assert_eq!(result["ai"]["result"]["denied_actions"][0], "Bash");
+    assert_eq!(result["ai"]["result"]["permission_mode"], "request-review");
+    assert!(result["ai"]["result"]["error"].is_string());
+    spec.idempotency_key = Some("bad".into());
     task(&mut spec).prompt = "bad".into();
     let job = start(&r, &spec).await;
     let result = r.state(job["job_id"].as_str().unwrap(), &["failed"]).await;
@@ -129,6 +142,56 @@ async fn zero_exit_business_failure_and_unexpected_changes_fail_closed() {
     let job = start(&r, &spec).await;
     let result = r.state(job["job_id"].as_str().unwrap(), &["failed"]).await;
     assert_eq!(result["ai"]["result"]["changed_files"][0], "unexpected");
+    assert_eq!(result["ai"]["result"]["cli_success"], true);
+    assert_eq!(result["ai"]["result"]["success"], false);
+}
+
+#[tokio::test]
+async fn configured_defaults_are_pinned_and_explicit_scope_wins() {
+    let (r, mut spec) = fixture().await;
+    let mut policy = ai::Settings {
+        path: Some(r.dir.path().join("agy")),
+        default_model: Some("tiny-low".into()),
+        default_effort: Some("low".into()),
+        default_permission: ai::Permission::SandboxEdit,
+        ..Default::default()
+    };
+    assert!(ai::configure(&r.config, "codex", policy.clone()).is_err());
+    ai::configure(&r.config, "agy", policy.clone()).unwrap();
+    task(&mut spec).mode = Mode::Configured;
+    task(&mut spec).target.model.clear();
+    let job = start(&r, &spec).await;
+    let id = job["job_id"].as_str().unwrap();
+    let result = r.state(id, &["completed"]).await;
+    let plan = &result["ai"]["target"];
+    assert_eq!(plan["mode"], "workspace-edit");
+    assert_eq!(plan["model"], "tiny-low");
+    assert_eq!(plan["effort"], "low");
+    assert_eq!(plan["permission"], "sandbox-edit");
+    assert_eq!(result["command"]["task"]["target"]["model"], "");
+    let args = || fs::read_to_string(r.dir.path().join("arguments")).unwrap();
+    assert!(args().contains("--sandbox\n--settings\n{\"toolPermission\":\"proceed-in-sandbox\"}"));
+    assert!(!args().contains("dangerously-skip"));
+    let mut review = spec.clone();
+    review.idempotency_key = Some("readonly".into());
+    task(&mut review).mode = Mode::IsolatedReadOnly;
+    task(&mut review).permission = Some(ai::Permission::SandboxEdit);
+    rejected(&r, &review, "permission conflicts").await;
+    task(&mut review).permission = None;
+    let other = start(&r, &review).await;
+    let completed = r
+        .state(other["job_id"].as_str().unwrap(), &["completed"])
+        .await;
+    assert!(completed["ai"]["target"]["worktree"].is_string());
+    assert!(args().contains("plan\n") && !args().contains("--sandbox"));
+    policy.default_permission = ai::Permission::ReadOnly;
+    policy.default_effort = Some("high".into());
+    ai::configure(&r.config, "agy", policy).unwrap();
+    assert_eq!(start(&r, &spec).await["ai"]["target"], *plan);
+    spec.idempotency_key = Some("new".into());
+    rejected(&r, &spec, "model/effort").await;
+    task(&mut spec).target.effort = Some("low".into());
+    assert_eq!(start(&r, &spec).await["ai"]["target"]["mode"], "read-only");
 }
 #[tokio::test]
 async fn conflicting_edits_are_rejected_and_stop_terminates_the_tree() {
@@ -231,4 +294,32 @@ async fn parallel_reviews_resolve_only_authorized_candidates_and_keep_pinned_ret
     assert_eq!(start(&r, &spec).await["run_id"], first["run_id"]);
     spec.idempotency_key = Some("next".into());
     rejected(&r, &spec, "disabled").await;
+}
+
+#[tokio::test]
+async fn turbo_is_a_per_task_grant_even_when_preselected() {
+    let (r, mut spec) = fixture().await;
+    let policy = ai::Settings {
+        path: Some(r.dir.path().join("agy")),
+        default_permission: ai::Permission::Turbo,
+        ..Default::default()
+    };
+    ai::configure(&r.config, "agy", policy).unwrap();
+    task(&mut spec).mode = Mode::Configured;
+    rejected(&r, &spec, "Explicitly authorize").await;
+    task(&mut spec).permission = Some(ai::Permission::FullAccess);
+    rejected(&r, &spec, "unsupported permission").await;
+    assert!(!r.dir.path().join("launches").exists());
+    task(&mut spec).permission = Some(ai::Permission::Turbo);
+    let j = start(&r, &spec).await;
+    let id = j["job_id"].as_str().unwrap();
+    r.state(id, &["completed"]).await;
+    let args = fs::read_to_string(r.dir.path().join("arguments")).unwrap();
+    assert!(args.contains("--dangerously-skip-permissions"));
+    spec.idempotency_key = Some("follow".into());
+    task(&mut spec).mode = Mode::WorkspaceEdit;
+    task(&mut spec).previous_job = Some(id.into());
+    task(&mut spec).target = Target::default();
+    task(&mut spec).permission = None;
+    rejected(&r, &spec, "permission must match").await;
 }

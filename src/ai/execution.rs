@@ -19,10 +19,23 @@ fn task(job: &Job) -> Result<&Task> {
     Ok(task)
 }
 
-fn prompt(t: &Task) -> String {
+fn prompt(t: &Task, plan: &super::delegation::Plan) -> String {
+    let scope = if plan.mode.read_only() {
+        "Read only. Do not change any files."
+    } else {
+        "Edit only the authorized files."
+    };
+    let commands = match (plan.binary.tool.as_str(), plan.permission()) {
+        ("agy", Permission::ReadOnly | Permission::Edit) => {
+            "Use built-in file tools only. Do not call run_command, Bash, git or any terminal tool. There is no interactive approval. Return the requested text directly if edits are unavailable."
+        }
+        ("agy", Permission::SandboxEdit) => {
+            "Use only sandboxed commands when necessary. No interactive approval is available."
+        }
+        _ => "",
+    };
     format!(
-        "Complete only the following delegated task. Never delegate, push, publish, or change configuration. Respect project instructions. Mode: {:?}. {} Return a short summary, including any failure or incomplete work.\nHandoff: {}\nTask: {}",
-        t.mode,
+        "Complete only the following delegated task. Never delegate, push, publish, or change configuration. Respect project instructions. {scope} {commands} {} Return the requested deliverable in the specified format. Report any failure or incomplete work.\nHandoff: {}\nTask: {}",
         if t.git_commit {
             "A local commit is authorized."
         } else {
@@ -33,8 +46,9 @@ fn prompt(t: &Task) -> String {
     )
 }
 pub(crate) fn input(job: &Job) -> Result<Vec<u8>> {
-    let text = prompt(task(job)?);
-    let data = if pinned(job)?.binary.tool == "agy" {
+    let plan = pinned(job)?;
+    let text = prompt(task(job)?, &plan);
+    let data = if plan.binary.tool == "agy" {
         json!({"event":"user","message":{"content":text}}).to_string()
     } else {
         text
@@ -42,23 +56,36 @@ pub(crate) fn input(job: &Job) -> Result<Vec<u8>> {
     Ok(format!("{data}\n").into_bytes())
 }
 
+fn codex_exec(cmd: &mut Command, permission: Permission, model: &str) -> Result<()> {
+    let sandbox = match permission {
+        Permission::FullAccess => {
+            cmd.args(["--ask-for-approval", "never"]);
+            "danger-full-access"
+        }
+        Permission::ReadOnly => "read-only",
+        Permission::Edit => "workspace-write",
+        _ => anyhow::bail!("invalid Codex permission"),
+    };
+    cmd.args(["exec", "--json", "--sandbox", sandbox, "--model", model]);
+    Ok(())
+}
+
 pub(crate) fn command(config: &Config, job: &Job) -> Result<Command> {
     let plan = pinned(job)?;
     plan.verify(config)?;
-    let read = plan.mode == Mode::ReadOnly;
+    let read = plan.mode.read_only();
+    ensure!(
+        Permission::supported(&plan.binary.tool).contains(&plan.permission())
+            && read == (plan.permission() == Permission::ReadOnly)
+            && plan.mode != Mode::Configured,
+        "invalid pinned permission"
+    );
     let mut cmd = Command::new(&plan.binary.path);
     let tool = plan.binary.tool.as_str();
     environment(&mut cmd, tool);
     match tool {
         "codex" => {
-            cmd.args([
-                "exec",
-                "--json",
-                "--sandbox",
-                if read { "read-only" } else { "workspace-write" },
-                "--model",
-                &plan.model,
-            ]);
+            codex_exec(&mut cmd, plan.permission(), &plan.model)?;
             if let Some(e) = &plan.effort {
                 cmd.args(["-c", &format!("model_reasoning_effort=\"{e}\"")]);
             }
@@ -68,6 +95,16 @@ pub(crate) fn command(config: &Config, job: &Job) -> Result<Command> {
             cmd.arg("-");
         }
         "agy" => {
+            if plan.permission() == Permission::Turbo {
+                cmd.arg("--dangerously-skip-permissions");
+            } else if plan.permission() == Permission::SandboxEdit {
+                ensure!(!read, "sandbox command approval requires edit mode");
+                cmd.args([
+                    "--sandbox",
+                    "--settings",
+                    r#"{"toolPermission":"proceed-in-sandbox"}"#,
+                ]);
+            }
             if let Some(id) = &plan.session_id {
                 cmd.args(["--conversation", id]);
             }
@@ -223,6 +260,18 @@ async fn changes(cwd: &Path, base: &str) -> Result<Vec<String>> {
 pub(crate) async fn before(job: &Job) -> Result<String> {
     let t = task(job)?;
     let plan = pinned(job)?;
+    for path in &t.write_paths {
+        ensure!(
+            !plan
+                .worktree
+                .as_ref()
+                .filter(|_| plan.session_id.is_some())
+                .unwrap_or(&job.cwd)
+                .join(path)
+                .is_dir(),
+            "write_paths needs exact file names, not directories. List the files to edit."
+        );
+    }
     if let Some(path) = &plan.worktree
         && plan.session_id.is_some()
     {
@@ -298,8 +347,8 @@ async fn audit(job: &Job, base: &str, result: &mut Value) -> Result<()> {
         "unauthorized Git HEAD change"
     );
     ensure!(
-        paths.is_empty() || t.mode != Mode::ReadOnly,
-        "read-only task modified workspace"
+        paths.is_empty() || !plan.mode.read_only(),
+        "Workspace changed during read-only execution. Git cannot identify the writer. Review the diff before using the response."
     );
     ensure!(
         t.write_paths.is_empty() || paths.iter().all(|p| t.write_paths.contains(p)),
@@ -324,6 +373,7 @@ pub(crate) async fn finish(
     }
     .await;
     let mut result = parsed.unwrap_or_else(|e| json!({"success":false,"error":e.to_string()}));
+    result["cli_success"] = json!(result["success"] == true);
     if state != JobState::Completed {
         result["success"] = json!(false);
     }
@@ -433,4 +483,28 @@ pub(crate) fn environment(cmd: &mut Command, tool: &str) {
         }
     }
     cmd.env("AJR_AI_CHILD", "1");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn codex_full_access_requires_the_matching_native_policy() {
+        for (permission, sandbox) in [
+            (Permission::ReadOnly, "read-only"),
+            (Permission::Edit, "workspace-write"),
+            (Permission::FullAccess, "danger-full-access"),
+        ] {
+            let mut cmd = Command::new("codex");
+            codex_exec(&mut cmd, permission, "model").unwrap();
+            let args: Vec<_> = cmd.get_args().filter_map(|s| s.to_str()).collect();
+            assert!(args.windows(2).any(|p| p == ["--sandbox", sandbox]));
+            assert_eq!(
+                args.starts_with(&["--ask-for-approval", "never"]),
+                permission == Permission::FullAccess
+            );
+        }
+        assert!(codex_exec(&mut Command::new("codex"), Permission::Turbo, "model").is_err());
+    }
 }
