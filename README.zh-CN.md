@@ -20,7 +20,7 @@ AgentJobRelay 让耗时命令和常驻后台服务独立于 AI 聊天连接运�
 - **内置 Web UI 与 CLI 任务面板：** 在终端或随包 Web 面板（支持英文与简体中文）中实时查看输出、搜索历史任务与保留日志、配置持久输出／静默／时长规则以及停止任务。见[监控与 Web UI](docs/runtime-monitoring.md)。
 - **远程任务与 CI 观察：** 通过 SSH/stdio 在固定身份的远端运行时启动或附加命令、将远端告警直接回传原聊天，或只读观察固定的 GitHub Actions attempt。见[远程任务](docs/remote-execution.md)。
 - **Codex 会话恢复（实验性）：** 账户额度恢复后自动续接已启用的聊天，或在额度耗尽时预先排队新的普通／Goal 聊天文本与图片。见 [Codex 会话管理](docs/codex-sessions.md)。
-- **[本地 AI 任务委托](docs/ai-delegation.md)（未发布）：** 查询 Codex、Antigravity、Claude Code 和 OpenCode 提供的模型。经用户授权，可将任务交给独立 CLI 会话并检查结果。Claude 模型发现需要可选的 Agent SDK。Git 变更在执行后核查。
+- **[本地 AI 任务委托](docs/ai-delegation.md)（需 0.1.34 或更高版本）：** 查询 Codex、Antigravity、Claude Code 和 OpenCode 提供的模型。经用户授权，可将任务交给独立 CLI 会话并检查结果。Claude 模型发现需要可选的 Agent SDK。Git 变更在执行后核查。
 - **自动数据维护：** 自动归档已完成历史、滚动保留校验备份并监控磁盘余量，同时保护活动任务与既有记录。见[数据维护](docs/data-maintenance.md)。
 
 ## 快速开始

@@ -4,13 +4,17 @@ All notable changes to AgentJobRelay are documented in this file. The format fol
 
 ## [Unreleased]
 
+## [0.1.34] - 2026-12-16
+
 ### Added
 
-- Delegate authorized work to local Codex, Antigravity, Claude Code, OpenCode or a configured CLI adapter. Discover models and effort levels, choose approved alternatives, inspect results and continue a pinned target session through the CLI and MCP. The bilingual Web UI manages tools, keeps task drafts in memory, requests authorization for each delegation and displays results in Output. SQLite schema 17 requires older runs to finish before migration.
+- Delegate tasks to Codex, Antigravity CLI, Claude Code, OpenCode or a custom CLI with explicit authorization. The CLI and MCP can discover models and reasoning levels, select approved alternatives before launch and continue the same target session.
+- Use **AI task delegation** in the Web UI to configure tools, choose a model and authorize each task. Drafts stay in memory when switching pages. Review the result, Git changes and available usage details in **Output**.
 
 ### Changed
 
 - Task and session lists show match counts, offer a single reset action and restore keyboard focus when closing details. Session columns adapt to the space beside the details panel.
+- SQLite storage moves to schema 17. Let active jobs finish before upgrading. Older versions cannot reopen a migrated database.
 
 ## [0.1.33] - 2026-12-15
 

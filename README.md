@@ -20,7 +20,7 @@ AgentJobRelay runs long-running commands and persistent background services inde
 - **Built-in Web UI & CLI task manager:** Inspect live terminal output, search task history and retained logs, configure persistent output/silence/elapsed rules, and stop jobs from CLI or the bundled Web UI (English and Simplified Chinese). See [monitoring and Web UI](docs/runtime-monitoring.md).
 - **Remote tasks & CI observation:** Launch or attach to commands on a pinned remote runtime over SSH/stdio, forward remote alerts to your chat, or observe an existing GitHub Actions attempt read-only. See [remote execution](docs/remote-execution.md).
 - **Codex session recovery (experimental):** Automatically continue opted-in chats after account quota resets, or queue prompts and images for new ordinary or Goal chats while quota is exhausted. See [Codex sessions](docs/codex-sessions.md).
-- **[Local AI delegation](docs/ai-delegation.md) (unreleased):** Discover models in Codex, Antigravity, Claude Code and OpenCode. With user authorization, hand off work to an independent CLI session and inspect the result. Claude discovery requires the optional Agent SDK. Git checks run after execution.
+- **[Local AI delegation](docs/ai-delegation.md) (requires 0.1.34 or later):** Discover models in Codex, Antigravity, Claude Code and OpenCode. With user authorization, hand off work to an independent CLI session and inspect the result. Claude discovery requires the optional Agent SDK. Git checks run after execution.
 - **Automatic data maintenance:** Archives completed history, rotates verified local backups, and guards against low disk space while preserving history and active work. See [data maintenance](docs/data-maintenance.md).
 
 ## Quick start

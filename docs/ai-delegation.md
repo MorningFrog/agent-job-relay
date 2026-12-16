@@ -30,7 +30,7 @@ CLI、MCP 和 Web 共用委托请求和权限校验。将工具实例、模型�
 
 ## 查询本地模型
 
-以下命令使用开发版 `ajr`。从源码试用时，先完成[源码构建](source-install.md)，将命令中的 `ajr` 换成 `./target/release/agent-job-relay --state-dir "$PWD/.tmp/ai-demo"`，并在同一目录运行。独立状态目录可避免升级日常使用的任务库。开发版使用 SQLite v17，已发布的 0.1.33 无法打开升级后的库。
+以下命令需要 `ajr` 0.1.34 或更高版本。从源码试用时，先完成[源码构建](source-install.md)，将命令中的 `ajr` 换成 `./target/release/agent-job-relay --state-dir "$PWD/.tmp/ai-demo"`，并在同一目录运行。独立状态目录可避免升级日常使用的任务库。0.1.34 使用 SQLite v17，0.1.33 无法打开升级后的库。
 
 运行 `ajr ai list` 查看安装实例，`ajr ai models --tool agy --model "Gemini 4 Neon Extra High"` 查询指定型号，`ajr ai doctor` 强制刷新诊断。可使用 `--instance` 固定安装。MCP 对应 `ai_tools`、`ai_models`。目录按实例和配置环境缓存 15 分钟，切换账号后请加 `--refresh`。显式刷新还会尝试读取 Codex 和 agy 额度窗口，缺少可靠数据时显示未知。配置文件由各 CLI 管理，配置环境指纹无法证明账户身份。
 
