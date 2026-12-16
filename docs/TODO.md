@@ -8,6 +8,16 @@ Distribute one Rust/MCP runtime through ChatGPT Desktop/Codex, Claude Code and O
 
 This is the sole project backlog. Current functionality, completed acceptance and version-specific evidence are maintained in [implementation status](IMPLEMENTATION_STATUS.md) and [live verification](live-e2e.md); changes by version are in [CHANGELOG](../CHANGELOG.md). Keep future work and explicit deferrals here.
 
+## AI task delegation
+
+[Implementation plan and acceptance](ai-delegation.md) · Keep actual host and account evidence separate from simulated tests.
+
+- [ ] **1. Discovery** — multi-installation Codex, agy and Claude probes, model IDs, effort, cache, status, diagnostics and CLI/MCP lookup.
+- [ ] **2. Delegation** — scoped user authorization, context, bounded stdin and results, native jobs, concurrency, timeouts, idempotency, cancellation, Git checks, Goal handoff and runtime instructions.
+- [ ] **3. Management** — localized Web discovery, configuration, preferences, manual dispatch, worktree isolation, task details, token/cost reporting and controls.
+- [ ] **4. Collaboration** — pinned follow-ups, parallel reviews, explicit ordered candidates, task preferences, OpenCode and additional CLI extension points.
+- [ ] **Acceptance** — isolated regression suites and delivery gates, actual low-cost CLI execution and two-commit handoff, separate host continuation and platform qualification.
+
 ## CI/CD
 
 - [x] Restore GitHub Actions as the repository's CI/CD provider. Keep Linux/Windows native and installed-package checks, separate minimum Rust compilation and macOS ARM64 compilation.
