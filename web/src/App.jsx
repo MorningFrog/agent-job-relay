@@ -23,6 +23,7 @@ import { Icon, Badge } from "./components/Icons.jsx";
 import { TaskDetail } from "./components/TaskDetail.jsx";
 import { PageHeader } from "./components/PageHeader.jsx";
 import { RuntimeStatus, StorageNotice } from "./components/RuntimeStatus.jsx";
+import { AiPage } from "./components/AiPage.jsx";
 import { SessionsPage } from "./components/SessionsPage.jsx";
 const initialNavigation = consumePanelNavigation();
 const compactLayout = matchMedia("(max-width: 1250px)");
@@ -294,6 +295,10 @@ export default function App() {
             <Icon name="chat" />
             <span className="nav-label">{t("Codex sessions")}</span>
           </button>
+          <button aria-label={t("AI tools")} aria-current={page === "ai" ? "page" : undefined}
+            className={page === "ai" ? "selected" : ""} onClick={() => navigate("ai")}>
+            <Icon name="terminal" /><span className="nav-label">{t("AI tools")}</span>
+          </button>
           <button
             aria-label={t("Runtime status")}
             aria-current={page === "runtime" ? "page" : undefined}
@@ -354,7 +359,9 @@ export default function App() {
         {!token && (
           <div className="error">{t("Run the ui command in your terminal to open the local panel with access credentials.")}</div>
         )}
-        {page === "sessions" ? (
+        {page === "ai" ? (
+          <AiPage key={token} token={token} openJob={id => { navigate("tasks"); choose(id); setFilter(""); setProject(""); setCreatedBefore(""); setCreatedAfter(""); setStatus("all"); }} />
+        ) : page === "sessions" ? (
           <SessionsPage token={token} onConnection={setSessionsConnection} />
         ) : page === "runtime" ? (
           <RuntimeStatus connection={connection} overview={overview} />

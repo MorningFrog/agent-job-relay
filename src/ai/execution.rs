@@ -162,7 +162,7 @@ pub(crate) fn command(config: &Config, job: &Job) -> Result<Command> {
         }
         _ => anyhow::bail!("unsupported AI execution adapter"),
     }
-    cmd.current_dir(&job.cwd);
+    cmd.current_dir(plan.worktree.as_ref().unwrap_or(&job.cwd));
     Ok(cmd)
 }
 
@@ -233,7 +233,7 @@ async fn changes(cwd: &Path, base: &str) -> Result<Vec<String>> {
 }
 pub(crate) async fn before(job: &Job) -> Result<String> {
     let t = task(job)?;
-    ensure!(t.mode != Mode::Isolated, "isolated worktrees unavailable");
+    let plan = pinned(job)?;
     let cwd = &job.cwd;
     ensure!(
         git(cwd, &["rev-parse", "--show-prefix"])
@@ -247,6 +247,15 @@ pub(crate) async fn before(job: &Job) -> Result<String> {
         t.base_commit.as_ref().is_none_or(|b| *b == base),
         "Git base changed"
     );
+    if let Some(path) = plan.worktree {
+        ensure!(!path.try_exists()?, "worktree path already exists");
+        let name = path
+            .to_str()
+            .ok_or_else(|| anyhow::anyhow!("invalid worktree path"))?;
+        git(cwd, &["worktree", "add", "--detach", name, &base]).await?;
+        ensure!(head(&path).await? == base, "worktree base changed");
+        return Ok(base);
+    }
     ensure!(
         changes(cwd, &base).await?.is_empty(),
         "delegate from a clean Git workspace"
@@ -255,8 +264,10 @@ pub(crate) async fn before(job: &Job) -> Result<String> {
 }
 async fn audit(job: &Job, base: &str, result: &mut Value) -> Result<()> {
     let t = task(job)?;
-    let after = head(&job.cwd).await?;
-    let paths = changes(&job.cwd, base).await?;
+    let plan = pinned(job)?;
+    let cwd = plan.worktree.as_ref().unwrap_or(&job.cwd);
+    let after = head(cwd).await?;
+    let paths = changes(cwd, base).await?;
     result["base_commit"] = json!(base);
     result["head"] = json!(after);
     result["changed_files"] = json!(

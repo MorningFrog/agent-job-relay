@@ -45,6 +45,7 @@ const commandText = (spec) => spec?.kind === "shell" ? spec.script :
 export const isWorkflow = (kind) => kind === "github_actions" || kind === "retired_observation";
 export const command = (job, t = english) => {
   const spec = job?.command;
+  if (spec?.kind === "agent") return [job.ai?.target?.binary?.tool, job.ai?.target?.model, job.ai?.target?.effort].filter(Boolean).join(" · ");
   if (spec?.kind === "remote") {
     return spec.remote?.intent?.kind === "launch"
       ? commandText(spec.remote.intent.spec.command)

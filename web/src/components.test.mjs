@@ -423,3 +423,16 @@ test("the Web header and task detail render in either language with original tas
     assert.match(html, /<pre class="execution-command">echo 原文<\/pre>/);
   }
 });
+
+test("AI handoff preserves selected and reported model evidence and escapes untrusted output", async () => {
+  const { AiResult } = await server.ssrLoadModule("/src/components/AiPage.jsx");
+  const html = renderToStaticMarkup(React.createElement(AiResult, {job: {
+    command: { task: { target: { model: "requested" } } },
+    ai: {target: { binary: {tool: "agy"}, model: "native-id" },
+      result: { summary: "<script>fake</script>", reported_model: "receipt-id", cost_usd: 0 }},
+  }}));
+  assert.match(html, /native-id/);
+  assert.match(html, /receipt-id/);
+  assert.match(html, /&lt;script&gt;/);
+  assert.match(html, /<dd>0<\/dd>/);
+});

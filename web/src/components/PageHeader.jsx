@@ -4,6 +4,7 @@ import { useLocale } from "../LocaleProvider.jsx";
 export function PageHeader({ page, overview, connection }) {
   const { t, locale, selectLocale } = useLocale();
   const runtime = page === "runtime";
+  const ai = page === "ai";
   const sessions = page === "sessions";
   const active = overview?.active_jobs;
   const running = active?.filter((job) =>
@@ -12,12 +13,12 @@ export function PageHeader({ page, overview, connection }) {
   const queued = active?.filter((job) => job.status === "queued").length;
 
   return (
-    <header className={runtime || sessions ? "page-header" : "page-header overview-header"}>
-      <div className={runtime || sessions ? undefined : "overview-heading"}>
+    <header className={runtime || sessions || ai ? "page-header" : "page-header overview-header"}>
+      <div className={runtime || sessions || ai ? undefined : "overview-heading"}>
         {runtime && <div className="eyebrow">{t("Workspace / Runtime")}</div>}
         {sessions && <div className="eyebrow">{t("Workspace / Codex")}</div>}
-        <h1>{runtime ? t("Runtime status") : sessions ? t("Codex sessions") : page === "alerts" ? t("Alerts and events") : t("Task overview")}</h1>
-        {runtime ? (
+        <h1>{ai ? t("AI tools") : runtime ? t("Runtime status") : sessions ? t("Codex sessions") : page === "alerts" ? t("Alerts and events") : t("Task overview")}</h1>
+        {ai ? <p>{t("Manage local models and delegate work to an independent session.")}</p> : runtime ? (
           <p>{t("View progress, configure rules and stop tasks as needed.")}</p>
         ) : sessions ? (
           <p>{t("Discover local Codex sessions and configure auto-resume after quota exhaustion.")}</p>

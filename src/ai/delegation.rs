@@ -143,6 +143,7 @@ pub(crate) struct Plan {
     pub concurrency: u32,
     pub mode: Mode,
     pub session_id: Option<String>,
+    pub worktree: Option<PathBuf>,
 }
 impl Plan {
     pub fn verify(&self, config: &Config) -> Result<()> {
@@ -193,6 +194,7 @@ async fn resolve(config: &Config, target: &Target, mode: Mode) -> Result<Plan> {
         concurrency: policy.concurrency.unwrap_or(2),
         mode,
         session_id: None,
+        worktree: None,
     };
     plan.verify(config)?;
     Ok(plan)
@@ -218,7 +220,15 @@ pub(crate) fn admit(
     let CommandSpec::Agent { task } = &spec.command else {
         return Ok(());
     };
-    let plan = plan.context("missing pinned AI plan")?;
+    let mut plan = plan.context("missing pinned AI plan")?;
+    if task.mode == Mode::Isolated && plan.worktree.is_none() {
+        plan.worktree = Some(
+            spec.cwd
+                .parent()
+                .context("workspace has no parent")?
+                .join(format!("ajr-worktree-{r}")),
+        );
+    }
     if let Some(id) = &task.request_id {
         let limit = task.job_limit.unwrap_or(1);
         let scope = serde_json::to_string(&(&spec.session, &spec.cwd, limit))?;
@@ -234,8 +244,10 @@ pub(crate) fn admit(
         if plan.binary.tool == other.binary.tool {
             count += 1;
         }
-        if (spec.cwd.starts_with(&active.cwd) || active.cwd.starts_with(&spec.cwd))
-            && (task.mode == Mode::WorkspaceEdit || other.mode == Mode::WorkspaceEdit)
+        let cwd = plan.worktree.as_ref().unwrap_or(&spec.cwd);
+        let other_cwd = other.worktree.as_ref().unwrap_or(&active.cwd);
+        if (cwd.starts_with(other_cwd) || other_cwd.starts_with(cwd))
+            && (task.mode != Mode::ReadOnly || other.mode != Mode::ReadOnly)
         {
             bail!("overlapping workspace has an active AI task; use separate worktrees or wait");
         }

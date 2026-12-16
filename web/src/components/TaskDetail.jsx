@@ -1,6 +1,7 @@
 import React from "react";
 import { useLocale } from "../LocaleProvider.jsx";
 import { Icon, Badge } from "./Icons.jsx";
+import { AiResult } from "./AiPage.jsx";
 import { NotificationStatus } from "./NotificationStatus.jsx";
 import { FeedbackStatus } from "./FeedbackStatus.jsx";
 import { RuleForm } from "./RuleForm.jsx";
@@ -62,6 +63,7 @@ export function TaskDetail({ selected, token, detail, busy, tab, streamName, for
           </button>
         </div>}
       </div>
+      {job.ai && <AiResult job={job} />}
       {job.queue && job.status === "timeout" && !job.run?.started_at && <p className="sample-warning">{t("The queue deadline expired before the task started.")}</p>}
       {((hint && tab !== "feedback") || stale || external?.evidence_stale) && <div className="detail-signals">
         {hint && tab !== "feedback" && <button className={`detail-feedback-link ${hint.attention ? "needs-attention" : ""}`} onClick={() => setTab("feedback")}>

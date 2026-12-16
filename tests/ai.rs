@@ -147,3 +147,18 @@ async fn conflicting_edits_are_rejected_and_stop_terminates_the_tree() {
     .await;
     r.state(id, &["cancelled"]).await;
 }
+
+#[tokio::test]
+async fn isolated_edits_remain_in_the_pinned_worktree() {
+    let (r, mut spec) = fixture().await;
+    task(&mut spec).mode = Mode::Isolated;
+    task(&mut spec).prompt = "unexpected-file".into();
+    task(&mut spec).write_paths = vec!["unexpected".into()];
+    let job = start(&r, &spec).await;
+    let result = r
+        .state(job["job_id"].as_str().unwrap(), &["completed"])
+        .await;
+    let path = std::path::Path::new(result["ai"]["target"]["worktree"].as_str().unwrap());
+    assert!(path.join("unexpected").exists());
+    assert!(!spec.cwd.join("unexpected").exists());
+}

@@ -19,6 +19,7 @@ use serde_json::json;
 use std::{convert::Infallible, sync::Arc, time::Duration};
 use tokio::sync::{Mutex, Semaphore, mpsc, watch};
 use tokio_stream::wrappers::ReceiverStream;
+mod ai;
 mod sampling;
 include!(concat!(env!("OUT_DIR"), "/web_assets.rs"));
 #[derive(Clone)]
@@ -66,6 +67,10 @@ pub(crate) async fn start(
             post(queue_message).layer(DefaultBodyLimit::max(messages::MAX_BODY)),
         )
         .route("/api/codex/messages/{id}/cancel", post(cancel_message))
+        .route(
+            "/api/ai",
+            post(ai::handle).layer(DefaultBodyLimit::max(131072)),
+        )
         .route("/api/request", post(request))
         .route("/api/events", get(events))
         .fallback(asset)
