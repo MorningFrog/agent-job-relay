@@ -256,6 +256,7 @@ pub fn tools() -> Vec<Tool> {
     let mut ai = serde_json::to_value(schemars::schema_for!(AiSubmission)).unwrap();
     ai.as_object_mut().unwrap().remove("$schema");
     tools.push(Tool::new("ai_delegate","Start an explicitly user-authorized AI task. Use the actual caller binding and preserve the idempotency key. Inspect the exact job before accepting edits.",ai.as_object().unwrap().clone()));
+    tools.push(Tool::new("ai_continue","Continue an authorized completed AI job. Set task.previous_job, omit target, preserve the original caller binding, directory and mode, and supply a new key.",ai.as_object().unwrap().clone()));
     let mut query = serde_json::to_value(schemars::schema_for!(crate::ai::Query)).unwrap();
     query.as_object_mut().unwrap().remove("$schema");
     for (name, desc) in [
@@ -382,7 +383,7 @@ impl ServerHandler for Relay {
             );
         }
 
-        let operation = if r.name == "ai_delegate" {
+        let operation = if matches!(r.name.as_ref(), "ai_delegate" | "ai_continue") {
             "start"
         } else {
             r.name.strip_prefix("job_").unwrap_or("")
@@ -397,9 +398,10 @@ impl ServerHandler for Relay {
                 anyhow::ensure!(serde_json::to_vec(&data)?.len()<96000,"model directory too large; filter by tool, instance or model");
                 return Ok(data);
             }
-            if r.name=="ai_delegate"{
+            if matches!(r.name.as_ref(),"ai_delegate"|"ai_continue"){
                 let mut args=Value::Object(r.arguments.unwrap_or_default());
                 let submit:AiSubmission=serde_json::from_value(args.clone())?;
+                anyhow::ensure!(submit.task.previous_job.is_some()==(r.name=="ai_continue"),"use ai_continue with previous_job for a pinned follow-up");
                 anyhow::ensure!(!self.shared_host || submit.binding.is_some(),"shared MCP requires the actual caller binding");
                 let cwd=submit.cwd.or_else(||submit.binding.as_ref().map(|b|b.cwd.clone())).ok_or_else(||anyhow::anyhow!("cwd or binding required"))?;
                 let spec=submit.task.spec(cwd,submit.idempotency_key,submit.timeout_seconds.unwrap_or(1800));

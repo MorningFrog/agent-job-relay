@@ -34,6 +34,7 @@ pub enum Mode {
 pub struct Target {
     pub tool: String,
     pub instance: Option<String>,
+    #[serde(default)]
     pub model: String,
     pub effort: Option<String>,
 }
@@ -42,7 +43,17 @@ pub struct Target {
 pub struct Task {
     /// Only attest an explicit user request for this target, context and permissions.
     pub user_authorized: bool,
+    #[serde(default)]
     pub target: Target,
+    /// For a pinned follow-up, omit target and provide the previous completed AJR job.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub previous_job: Option<String>,
+    /// Ordered user-approved alternatives, considered only before admission.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub alternatives: Vec<Target>,
+    /// Use the configured model for this task name instead of specifying a model.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preference: Option<String>,
     pub prompt: String,
     #[serde(default)]
     pub mode: Mode,
@@ -90,6 +101,25 @@ impl Task {
             self.mode != Mode::ReadOnly || (!self.git_commit && self.write_paths.is_empty()),
             "read-only tasks cannot authorize edits"
         );
+        ensure!(
+            self.alternatives.len() <= 7,
+            "at most eight authorized candidates"
+        );
+        if let Some(job) = &self.previous_job {
+            crate::core::validate_id(job)?;
+            ensure!(
+                self.target == Target::default()
+                    && self.alternatives.is_empty()
+                    && self.preference.is_none(),
+                "follow-ups cannot replace the target"
+            );
+        } else {
+            ensure!(
+                !self.target.tool.is_empty()
+                    && (self.preference.is_some() == self.target.model.is_empty()),
+                "specify a tool and either model or preference"
+            );
+        }
         if let Some(id) = &self.request_id {
             allowed_name(id)?;
         }
@@ -208,7 +238,49 @@ pub(crate) async fn prepare(store: &Store, spec: &StartSpec) -> Result<Option<Pl
     };
     let key = spec.idempotency_key.clone();
     if store.read(move|db|Ok(db.query_row("SELECT EXISTS(SELECT 1 FROM jobs WHERE idem=?1 UNION ALL SELECT 1 FROM archive_jobs WHERE idem=?1)",[key],|r|r.get::<_,bool>(0))?)).await?{return Ok(None)}
-    Ok(Some(resolve(&store.config, &task.target, task.mode).await?))
+    if let Some(id) = &task.previous_job {
+        let prev = store.status(id.clone()).await?;
+        ensure!(
+            prev.status == crate::core::JobState::Completed
+                && prev.cwd == spec.cwd
+                && prev.session == spec.session,
+            "follow-up requires the same origin and workspace and a completed AI run"
+        );
+        let mut plan = pinned(&prev)?;
+        ensure!(
+            plan.mode == task.mode,
+            "follow-up workspace mode must match the previous job"
+        );
+        let session = prev.ai.as_ref().unwrap()["result"]["session_id"]
+            .as_str()
+            .context("no verified target session")?;
+        validate_session(&plan.binary.tool, session)?;
+        plan.session_id = Some(session.to_owned());
+        plan.verify(&store.config)?;
+        let policy = catalog::settings(&store.config, &plan.binary.tool)?;
+        ensure!(
+            catalog::instances(&plan.binary.tool, &policy)?.contains(&plan.binary),
+            "original CLI installation unavailable"
+        );
+        plan.concurrency = policy.concurrency.unwrap_or(2);
+        return Ok(Some(plan));
+    }
+    let mut primary = task.target.clone();
+    if let Some(preference) = &task.preference {
+        primary.model = catalog::settings(&store.config, &primary.tool)?
+            .preferences
+            .get(preference)
+            .context("unknown task preference")?
+            .clone();
+    }
+    let mut reasons = Vec::new();
+    for target in std::iter::once(&primary).chain(&task.alternatives) {
+        match resolve(&store.config, target, task.mode).await {
+            Ok(plan) => return Ok(Some(plan)),
+            Err(e) => reasons.push(e.to_string()),
+        }
+    }
+    bail!("no authorized candidate available: {}", reasons.join(", "))
 }
 pub(crate) fn admit(
     tx: &Connection,
@@ -241,6 +313,12 @@ pub(crate) fn admit(
         let (raw, p) = row?;
         let active: StartSpec = serde_json::from_str(&raw)?;
         let other: Plan = serde_json::from_str(&p)?;
+        if plan.session_id.is_some()
+            && plan.session_id == other.session_id
+            && plan.binary == other.binary
+        {
+            bail!("target session already has an active continuation");
+        }
         if plan.binary.tool == other.binary.tool {
             count += 1;
         }
@@ -273,4 +351,21 @@ pub(crate) fn pinned(job: &Job) -> Result<Plan> {
     Ok(serde_json::from_value(
         job.ai.as_ref().context("missing AI record")?["target"].clone(),
     )?)
+}
+
+fn validate_session(tool: &str, id: &str) -> Result<()> {
+    if tool == "opencode" {
+        ensure!(
+            id.starts_with("ses_")
+                && id.len() > 4
+                && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_'),
+            "invalid OpenCode session"
+        );
+    } else {
+        ensure!(
+            uuid::Uuid::parse_str(id)?.to_string() == id,
+            "expected a canonical session UUID"
+        );
+    }
+    Ok(())
 }

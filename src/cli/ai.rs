@@ -23,6 +23,8 @@ pub(super) struct Filter {
 pub(super) enum Action {
     /// Submit an authorized task, optionally waiting for its terminal result
     Delegate(Box<Delegate>),
+    /// Send an authorized follow-up to the exact session of --previous-job
+    Continue(Box<Delegate>),
     /// List detected installations without starting them
     List(Filter),
     /// List model IDs and supported reasoning efforts
@@ -43,19 +45,30 @@ pub(super) enum Action {
         allow: Vec<String>,
         #[arg(long)]
         concurrency: Option<u32>,
+        /// Task name and preferred model ID as task=model (repeatable)
+        #[arg(long)]
+        prefer: Vec<String>,
     },
 }
 pub(super) async fn run(config: &Config, command: Action) -> Result<()> {
     let refresh = matches!(command, Action::Refresh(_) | Action::Doctor(_));
     let models = matches!(command, Action::Models(_));
     let value = match command {
-        Action::Delegate(d) => delegate(config, *d).await?,
+        Action::Delegate(d) => {
+            anyhow::ensure!(d.previous_job.is_none(), "use ai continue");
+            delegate(config, *d).await?
+        }
+        Action::Continue(d) => {
+            anyhow::ensure!(d.previous_job.is_some(), "--previous-job is required");
+            delegate(config, *d).await?
+        }
         Action::Configure {
             tool,
             path,
             disabled,
             allow,
             concurrency,
+            prefer,
         } => serde_json::to_value(ai::configure(
             config,
             &tool,
@@ -64,7 +77,14 @@ pub(super) async fn run(config: &Config, command: Action) -> Result<()> {
                 disabled,
                 allow,
                 concurrency,
-                ..Default::default()
+                preferences: prefer
+                    .iter()
+                    .map(|p| {
+                        p.split_once('=')
+                            .map(|(k, v)| (k.into(), v.into()))
+                            .ok_or_else(|| anyhow::anyhow!("use task=model"))
+                    })
+                    .collect::<Result<_>>()?,
             },
         )?)?,
         Action::List(f) | Action::Models(f) | Action::Refresh(f) | Action::Doctor(f) => {
@@ -95,10 +115,17 @@ pub(super) async fn run(config: &Config, command: Action) -> Result<()> {
 #[derive(Args)]
 pub(super) struct Delegate {
     #[arg(long)]
+    previous_job: Option<String>,
+    #[arg(long)]
+    preference: Option<String>,
+    /// Ordered alternative Target in JSON (repeatable)
+    #[arg(long)]
+    alternative: Vec<String>,
+    #[arg(long, default_value = "")]
     tool: String,
     #[arg(long)]
     instance: Option<String>,
-    #[arg(long)]
+    #[arg(long, default_value = "")]
     model: String,
     #[arg(long)]
     effort: Option<String>,
@@ -148,6 +175,13 @@ async fn delegate(config: &Config, d: Delegate) -> Result<serde_json::Value> {
     };
     let task = ai::Task {
         user_authorized: true,
+        previous_job: d.previous_job,
+        alternatives: d
+            .alternative
+            .iter()
+            .map(|s| serde_json::from_str(s))
+            .collect::<serde_json::Result<_>>()?,
+        preference: d.preference,
         target: ai::Target {
             tool: d.tool,
             model: d.model,

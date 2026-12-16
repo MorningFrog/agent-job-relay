@@ -4,7 +4,8 @@ use serde_json::{Value, json};
 use std::{path::Path, process::Stdio, time::Duration};
 use tokio::{io::AsyncReadExt, process::Command};
 
-async fn output(mut cmd: Command, root: &Path) -> Result<String> {
+async fn output(mut cmd: Command, root: &Path, tool: &str) -> Result<String> {
+    super::execution::environment(cmd.as_std_mut(), tool);
     cmd.current_dir(root)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -68,8 +69,8 @@ fn parse_lines(tool: &str, text: &str) -> Vec<Model> {
         })
         .collect()
 }
-async fn codex(binary: &Instance) -> Result<Vec<Model>> {
-    let client = crate::codex_sessions::client::Client::connect(&binary.path).await?;
+async fn codex(binary: &Instance, root: &Path) -> Result<Vec<Model>> {
+    let client = crate::codex_sessions::client::Client::model_probe(&binary.path, root).await?;
     let mut models = Vec::new();
     let mut cursor = Value::Null;
     for _ in 0..16 {
@@ -109,7 +110,7 @@ async fn claude(binary: &Instance, root: &Path) -> Result<Vec<Model>> {
         include_str!("claude-models.mjs"),
     ])
     .arg(&binary.path);
-    let raw = output(cmd, root)
+    let raw = output(cmd, root, &binary.tool)
         .await
         .context("Claude discovery needs Node and @anthropic-ai/claude-agent-sdk in the profile")?;
     let values: Vec<Value> = serde_json::from_str(&raw)?;
@@ -128,14 +129,30 @@ async fn claude(binary: &Instance, root: &Path) -> Result<Vec<Model>> {
 pub(super) async fn list(binary: &Instance, root: &Path) -> Result<Listing> {
     let mut cmd = Command::new(&binary.path);
     cmd.arg("--version");
-    let version = output(cmd, root).await?.trim().chars().take(128).collect();
+    let version = output(cmd, root, &binary.tool)
+        .await?
+        .trim()
+        .chars()
+        .take(128)
+        .collect();
     let (models, source) = match binary.tool.as_str() {
-        "codex" => (codex(binary).await?, "model/list"),
+        "codex" => (codex(binary, root).await?, "model/list"),
+        "custom" => {
+            let mut cmd = Command::new(&binary.path);
+            cmd.args(["models", "--json"]);
+            (
+                serde_json::from_str(&output(cmd, root, "custom").await?)?,
+                "models --json",
+            )
+        }
         "claude" => (claude(binary, root).await?, "supportedModels"),
         tool => {
             let mut cmd = Command::new(&binary.path);
             cmd.arg("models");
-            (parse_lines(tool, &output(cmd, root).await?), "models")
+            (
+                parse_lines(tool, &output(cmd, root, &binary.tool).await?),
+                "models",
+            )
         }
     };
     ensure!(

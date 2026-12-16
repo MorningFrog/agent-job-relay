@@ -13,6 +13,10 @@ export const AgentJobRelay = async ({ client, directory }, options = {}) => {
       config.mcp.agent_job_relay = { type: "local", command: [executable, "--state-dir", stateDir, "mcp", "--shared-host"], enabled: true };
     },
     "tool.execute.before": async (input, output) => {
+      if (["agent_job_relay_ai_delegate", "agent_job_relay_ai_continue"].includes(input.tool)) {
+        output.args.binding = { session_key: await bridge.bind(input.sessionID), cwd: directory };
+        return;
+      }
       if (!["agent_job_relay_job_start", "agent_job_relay_job_start_batch"].includes(input.tool)) return;
       const specs = input.tool === "agent_job_relay_job_start_batch" ? output.args?.specs : [output.args?.spec];
       if (!Array.isArray(specs) || specs.length < 1 || specs.length > 16 || specs.some(spec => !spec || typeof spec !== "object" || Array.isArray(spec))) throw new Error("AgentJobRelay requires explicit start specifications (batch: 1..16)");

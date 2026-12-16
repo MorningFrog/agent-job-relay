@@ -55,6 +55,45 @@ pub(super) fn parse(plan: &Plan, bytes: &[u8]) -> Result<Value> {
                 }
                 _ => {}
             },
+            "custom" => {
+                done = true;
+                reported = v["model"].as_str().map(String::from);
+                ensure!(
+                    reported.as_ref() == Some(&plan.model),
+                    "custom model receipt mismatch"
+                );
+                failed = v["success"] != true;
+                session = v["session_id"].as_str().map(String::from);
+                summary = v["summary"].as_str().unwrap_or_default().into();
+                usage = v["usage"].clone();
+                if let Some(cost) = v["cost_usd"].as_f64() {
+                    output["cost_usd"] = json!(cost);
+                }
+            }
+            "opencode" => {
+                if let Some(id) = v["sessionID"].as_str() {
+                    ensure!(
+                        session.as_deref().is_none_or(|s| s == id),
+                        "multiple target sessions"
+                    );
+                    session = Some(id.to_owned());
+                }
+                match v["type"].as_str() {
+                    Some("error") => {
+                        failed = true;
+                        done = true;
+                    }
+                    Some("text") => {
+                        summary.push_str(v["part"]["text"].as_str().unwrap_or_default())
+                    }
+                    Some("step_finish") if v["part"]["reason"] == "stop" => {
+                        done = true;
+                        let tokens = &v["part"]["tokens"];
+                        usage = json!({"input_tokens":tokens["input"],"output_tokens":tokens["output"],"thinking_tokens":tokens["reasoning"]});
+                    }
+                    _ => {}
+                }
+            }
             "claude" if v["type"] == "result" => {
                 done = true;
                 failed = v["is_error"] != false
@@ -76,6 +115,26 @@ pub(super) fn parse(plan: &Plan, bytes: &[u8]) -> Result<Value> {
         }
     }
     ensure!(done, "missing final AI result");
+    if let Some(expected) = &plan.session_id {
+        ensure!(
+            session.as_ref() == Some(expected),
+            "target session receipt mismatch"
+        );
+    }
+    if let Some(actual) = &reported {
+        let alias = plan.binary.tool == "claude"
+            && match plan.model.as_str() {
+                "default" => true,
+                "haiku" | "sonnet" | "opus" | "fable" => {
+                    actual.starts_with(&format!("claude-{}-", plan.model))
+                }
+                _ => false,
+            };
+        if !alias && *actual != plan.model {
+            failed = true;
+            output["error"] = json!("CLI reported a different model");
+        }
+    }
     output["success"] = json!(!failed && !summary.trim().is_empty());
     output["summary"] = json!(summary.chars().take(900).collect::<String>());
     output["summary_truncated"] = json!(summary.chars().count() > 900);
@@ -94,4 +153,58 @@ pub(super) fn parse(plan: &Plan, bytes: &[u8]) -> Result<Value> {
         }
     }
     Ok(output)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn plan(tool: &str, model: &str) -> Plan {
+        Plan {
+            binary: crate::ai::Instance {
+                tool: tool.into(),
+                instance: String::new(),
+                path: Default::default(),
+                profile: String::new(),
+                stamp: String::new(),
+            },
+            model: model.into(),
+            effort: None,
+            mode: crate::ai::Mode::ReadOnly,
+            version: String::new(),
+            session_id: None,
+            worktree: None,
+            concurrency: 1,
+        }
+    }
+    #[test]
+    fn different_claude_family_and_denied_tools_are_not_successes() {
+        let plan = plan("claude", "haiku");
+        let mut receipt = json!({"type":"result","is_error":false,"subtype":"success","result":"ok","modelUsage":{"claude-sonnet-5-5":{}}});
+        assert_eq!(
+            parse(&plan, &serde_json::to_vec(&receipt).unwrap()).unwrap()["success"],
+            false
+        );
+        receipt["modelUsage"] = json!({"claude-haiku-5-5":{}});
+        assert_eq!(
+            parse(&plan, &serde_json::to_vec(&receipt).unwrap()).unwrap()["success"],
+            true
+        );
+        receipt["permission_denials"] = json!([{"tool_name":"Write"}]);
+        assert_eq!(
+            parse(&plan, &serde_json::to_vec(&receipt).unwrap()).unwrap()["success"],
+            false
+        );
+    }
+    #[test]
+    fn partial_and_conflicting_turns_are_inconclusive() {
+        let plan = plan("codex", "small");
+        let partial =
+            br#"{"type":"item.completed","item":{"type":"agent_message","text":"completed"}}"#;
+        assert!(parse(&plan, partial).is_err());
+        let mut bytes = partial.to_vec();
+        bytes.extend_from_slice(br#"{"type":"turn.completed","usage":{"output_tokens":10}}"#);
+        assert_eq!(parse(&plan, &bytes).unwrap()["usage"]["output_tokens"], 10);
+        bytes.extend_from_slice(br#"{"type":"turn.failed"}"#);
+        assert!(parse(&plan, &bytes).is_err());
+    }
 }

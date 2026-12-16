@@ -46,11 +46,12 @@ test "$AJR_AI_CHILD" = 1 && test -z "$CODEX_THREAD_ID" || exit 23
 echo 1 >> ../launches
 IFS= read -r data
 case "$data" in
+*false-receipt*) echo '{"event":"result","result":{"status":"SUCCESS","response":"ok","conversation_id":"wrong"}}'; exit;;
 *simulate-delay*) sleep 40;;
 *bad*) echo '{"event":"result","result":{"status":"ERROR","error":"denied"}}'; exit;;
 *unexpected-file*) echo bad > unexpected;;
 esac
-echo '{"event":"result","result":{"status":"SUCCESS","response":"done","conversation_id":"sample","usage":{"output_tokens":3}}}'
+echo '{"event":"result","result":{"status":"SUCCESS","response":"done","conversation_id":"00000000-0000-4000-8000-000000000123","usage":{"output_tokens":3}}}'
 "#).unwrap();
     fs::set_permissions(&cli, fs::Permissions::from_mode(0o700)).unwrap();
     ai::configure(
@@ -161,4 +162,73 @@ async fn isolated_edits_remain_in_the_pinned_worktree() {
     let path = std::path::Path::new(result["ai"]["target"]["worktree"].as_str().unwrap());
     assert!(path.join("unexpected").exists());
     assert!(!spec.cwd.join("unexpected").exists());
+}
+
+#[tokio::test]
+async fn follow_up_pins_the_previous_session_and_rejects_false_receipts() {
+    let (r, mut spec) = fixture().await;
+    let job = start(&r, &spec).await;
+    let id = job["job_id"].as_str().unwrap();
+    r.state(id, &["completed"]).await;
+    task(&mut spec).previous_job = Some(id.to_owned());
+    spec.idempotency_key = Some("follow".into());
+    rejected(&r, &spec, "cannot replace").await;
+    task(&mut spec).target = Default::default();
+    let follow = start(&r, &spec).await;
+    let result = r
+        .state(follow["job_id"].as_str().unwrap(), &["completed"])
+        .await;
+    assert_eq!(
+        result["ai"]["target"]["session_id"],
+        "00000000-0000-4000-8000-000000000123"
+    );
+    spec.idempotency_key = Some("third".into());
+    task(&mut spec).prompt = "false-receipt".into();
+    let follow = start(&r, &spec).await;
+    let failed = r
+        .state(follow["job_id"].as_str().unwrap(), &["failed"])
+        .await;
+    assert_eq!(
+        failed["ai"]["result"]["error"],
+        "target session receipt mismatch"
+    );
+}
+
+#[tokio::test]
+async fn parallel_reviews_resolve_only_authorized_candidates_and_keep_pinned_retries() {
+    let (r, mut spec) = fixture().await;
+    let mut settings = ai::Settings {
+        path: Some(r.dir.path().join("agy")),
+        ..Default::default()
+    };
+    settings
+        .preferences
+        .insert("review".into(), "tiny-low".into());
+    ai::configure(&r.config, "agy", settings.clone()).unwrap();
+    let mut peer = spec.clone();
+    peer.idempotency_key = Some("peer".into());
+    let target = task(&mut peer).target.clone();
+    task(&mut peer).target.model = "unlisted".into();
+    rejected(&r, &peer, "model").await;
+    task(&mut peer).alternatives.push(target);
+    task(&mut peer).prompt = "bad".into();
+    task(&mut spec).preference = Some("review".into());
+    task(&mut spec).target.model.clear();
+    let response = r
+        .call(Request::StartBatch {
+            specs: vec![spec.clone(), peer],
+        })
+        .await;
+    assert_eq!(response["accepted"], 2);
+    let first = &response["results"][0]["result"]["job"];
+    let second = &response["results"][1]["result"]["job"];
+    r.state(first["job_id"].as_str().unwrap(), &["completed"])
+        .await;
+    r.state(second["job_id"].as_str().unwrap(), &["failed"])
+        .await;
+    settings.disabled = true;
+    ai::configure(&r.config, "agy", settings).unwrap();
+    assert_eq!(start(&r, &spec).await["run_id"], first["run_id"]);
+    spec.idempotency_key = Some("next".into());
+    rejected(&r, &spec, "disabled").await;
 }

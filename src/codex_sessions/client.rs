@@ -48,7 +48,18 @@ pub struct Client {
 
 impl Client {
     pub async fn connect(executable: &std::path::Path) -> Result<Self> {
+        Self::open(tokio::process::Command::new(executable)).await
+    }
+    pub(crate) async fn model_probe(
+        executable: &std::path::Path,
+        root: &std::path::Path,
+    ) -> Result<Self> {
         let mut command = tokio::process::Command::new(executable);
+        crate::ai::execution::environment(command.as_std_mut(), "codex");
+        command.current_dir(root);
+        Self::open(command).await
+    }
+    async fn open(mut command: tokio::process::Command) -> Result<Self> {
         command
             .args(["app-server", "--stdio"])
             .env_remove("CODEX_THREAD_ID")

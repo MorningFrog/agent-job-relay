@@ -48,72 +48,7 @@ pub(crate) fn command(config: &Config, job: &Job) -> Result<Command> {
     let read = plan.mode == Mode::ReadOnly;
     let mut cmd = Command::new(&plan.binary.path);
     let tool = plan.binary.tool.as_str();
-    cmd.env_clear();
-    for (key, value) in std::env::vars_os() {
-        let k = key.to_string_lossy().to_ascii_uppercase();
-        let common = matches!(
-            k.as_str(),
-            "PATH"
-                | "PATHEXT"
-                | "SHELL"
-                | "HOME"
-                | "USER"
-                | "LOGNAME"
-                | "USERPROFILE"
-                | "APPDATA"
-                | "LOCALAPPDATA"
-                | "PROGRAMDATA"
-                | "PROGRAMFILES"
-                | "SYSTEMROOT"
-                | "WINDIR"
-                | "COMSPEC"
-                | "TEMP"
-                | "TMP"
-                | "TMPDIR"
-                | "LANG"
-                | "LC_ALL"
-                | "HTTPS_PROXY"
-                | "HTTP_PROXY"
-                | "NO_PROXY"
-                | "ALL_PROXY"
-                | "SSL_CERT_FILE"
-                | "SSL_CERT_DIR"
-                | "NODE_EXTRA_CA_CERTS"
-                | "XDG_CONFIG_HOME"
-                | "XDG_DATA_HOME"
-                | "XDG_CACHE_HOME"
-                | "XDG_RUNTIME_DIR"
-                | "XDG_STATE_HOME"
-        );
-        let native = match tool {
-            "codex" => matches!(
-                k.as_str(),
-                "CODEX_HOME" | "OPENAI_API_KEY" | "CODEX_API_KEY" | "OPENAI_BASE_URL"
-            ),
-            "agy" => matches!(
-                k.as_str(),
-                "GEMINI_CLI_HOME"
-                    | "ANTIGRAVITY_CLI_HOME"
-                    | "GEMINI_API_KEY"
-                    | "GOOGLE_API_KEY"
-                    | "GOOGLE_APPLICATION_CREDENTIALS"
-            ),
-            "claude" => matches!(
-                k.as_str(),
-                "CLAUDE_CONFIG_DIR"
-                    | "ANTHROPIC_API_KEY"
-                    | "ANTHROPIC_AUTH_TOKEN"
-                    | "ANTHROPIC_BASE_URL"
-                    | "CLAUDE_CODE_OAUTH_TOKEN"
-            ),
-            "opencode" => matches!(k.as_str(), "OPENCODE_CONFIG" | "OPENCODE_CONFIG_DIR"),
-            _ => false,
-        };
-        if common || native {
-            cmd.env(key, value);
-        }
-    }
-    cmd.env("AJR_AI_CHILD", "1");
+    environment(&mut cmd, tool);
     match tool {
         "codex" => {
             cmd.args([
@@ -127,9 +62,15 @@ pub(crate) fn command(config: &Config, job: &Job) -> Result<Command> {
             if let Some(e) = &plan.effort {
                 cmd.args(["-c", &format!("model_reasoning_effort=\"{e}\"")]);
             }
+            if let Some(id) = &plan.session_id {
+                cmd.args(["resume", id]);
+            }
             cmd.arg("-");
         }
         "agy" => {
+            if let Some(id) = &plan.session_id {
+                cmd.args(["--conversation", id]);
+            }
             cmd.args([
                 "--input-format",
                 "stream-json",
@@ -142,7 +83,34 @@ pub(crate) fn command(config: &Config, job: &Job) -> Result<Command> {
                 if read { "plan" } else { "accept-edits" },
             ]);
         }
+        "custom" => {
+            cmd.args([
+                "run",
+                "--model",
+                &plan.model,
+                "--mode",
+                if read { "read-only" } else { "workspace-edit" },
+            ]);
+            if let Some(e) = &plan.effort {
+                cmd.args(["--effort", e]);
+            }
+            if let Some(id) = &plan.session_id {
+                cmd.args(["--session", id]);
+            }
+        }
+        "opencode" => {
+            cmd.args(["run", "--pure", "--format", "json", "--model", &plan.model]);
+            if read {
+                cmd.args(["--agent", "plan"]);
+            }
+            if let Some(id) = &plan.session_id {
+                cmd.args(["--session", id]);
+            }
+        }
         "claude" => {
+            if let Some(id) = &plan.session_id {
+                cmd.args(["--resume", id]);
+            }
             cmd.args([
                 "-p",
                 "--output-format",
@@ -150,8 +118,16 @@ pub(crate) fn command(config: &Config, job: &Job) -> Result<Command> {
                 "--model",
                 &plan.model,
                 "--permission-mode",
-                if read { "plan" } else { "acceptEdits" },
+                if read { "dontAsk" } else { "acceptEdits" },
                 "--disable-slash-commands",
+                "--tools",
+                if read {
+                    "Read,Glob,Grep"
+                } else if task(job)?.git_commit {
+                    "Read,Glob,Grep,Write,Edit,Bash"
+                } else {
+                    "Read,Glob,Grep,Write,Edit"
+                },
                 "--disallowedTools",
                 "mcp__*",
                 "Agent",
@@ -234,6 +210,32 @@ async fn changes(cwd: &Path, base: &str) -> Result<Vec<String>> {
 pub(crate) async fn before(job: &Job) -> Result<String> {
     let t = task(job)?;
     let plan = pinned(job)?;
+    if let Some(path) = &plan.worktree
+        && plan.session_id.is_some()
+    {
+        ensure!(
+            crate::platform::normalized_path(path.canonicalize()?) == *path,
+            "worktree identity changed"
+        );
+        let original = git(
+            &job.cwd,
+            &["rev-parse", "--path-format=absolute", "--git-common-dir"],
+        )
+        .await?;
+        let current = git(
+            path,
+            &["rev-parse", "--path-format=absolute", "--git-common-dir"],
+        )
+        .await?;
+        ensure!(original == current, "worktree repository changed");
+        let base = head(path).await?;
+        ensure!(
+            t.base_commit.as_ref().is_none_or(|b| *b == base)
+                && changes(path, &base).await?.is_empty(),
+            "review and commit worktree edits before following up"
+        );
+        return Ok(base);
+    }
     let cwd = &job.cwd;
     ensure!(
         git(cwd, &["rev-parse", "--show-prefix"])
@@ -339,4 +341,80 @@ pub(crate) async fn finish(
             Ok(())
         })
         .await
+}
+
+pub(crate) fn environment(cmd: &mut Command, tool: &str) {
+    cmd.env_clear();
+    for (key, value) in std::env::vars_os() {
+        let k = key.to_string_lossy().to_ascii_uppercase();
+        let common = matches!(
+            k.as_str(),
+            "PATH"
+                | "PATHEXT"
+                | "SHELL"
+                | "HOME"
+                | "USER"
+                | "LOGNAME"
+                | "USERPROFILE"
+                | "APPDATA"
+                | "LOCALAPPDATA"
+                | "PROGRAMDATA"
+                | "PROGRAMFILES"
+                | "SYSTEMROOT"
+                | "WINDIR"
+                | "COMSPEC"
+                | "TEMP"
+                | "TMP"
+                | "TMPDIR"
+                | "LANG"
+                | "LC_ALL"
+                | "HTTPS_PROXY"
+                | "HTTP_PROXY"
+                | "NO_PROXY"
+                | "ALL_PROXY"
+                | "SSL_CERT_FILE"
+                | "SSL_CERT_DIR"
+                | "NODE_EXTRA_CA_CERTS"
+                | "XDG_CONFIG_HOME"
+                | "XDG_DATA_HOME"
+                | "XDG_CACHE_HOME"
+                | "XDG_RUNTIME_DIR"
+                | "XDG_STATE_HOME"
+        );
+        let native = match tool {
+            "codex" => matches!(
+                k.as_str(),
+                "CODEX_HOME" | "OPENAI_API_KEY" | "CODEX_API_KEY" | "OPENAI_BASE_URL"
+            ),
+            "agy" => matches!(
+                k.as_str(),
+                "GEMINI_CLI_HOME"
+                    | "ANTIGRAVITY_CLI_HOME"
+                    | "GEMINI_API_KEY"
+                    | "GOOGLE_API_KEY"
+                    | "GOOGLE_APPLICATION_CREDENTIALS"
+            ),
+            "claude" => matches!(
+                k.as_str(),
+                "CLAUDE_CONFIG_DIR"
+                    | "ANTHROPIC_API_KEY"
+                    | "ANTHROPIC_AUTH_TOKEN"
+                    | "ANTHROPIC_BASE_URL"
+                    | "CLAUDE_CODE_OAUTH_TOKEN"
+            ),
+            "opencode" => matches!(
+                k.as_str(),
+                "OPENCODE_CONFIG"
+                    | "OPENCODE_CONFIG_DIR"
+                    | "OPENCODE_DISABLE_MODELS_FETCH"
+                    | "OPENCODE_DISABLE_DEFAULT_PLUGINS"
+                    | "OPENCODE_DISABLE_SHARE"
+            ),
+            _ => false,
+        };
+        if common || native {
+            cmd.env(key, value);
+        }
+    }
+    cmd.env("AJR_AI_CHILD", "1");
 }

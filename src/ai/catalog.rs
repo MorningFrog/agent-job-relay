@@ -7,7 +7,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
-pub const TOOLS: [&str; 4] = ["codex", "agy", "claude", "opencode"];
+pub const TOOLS: [&str; 5] = ["codex", "agy", "claude", "opencode", "custom"];
 #[derive(Clone, Default, Deserialize, rmcp::schemars::JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct Query {
@@ -90,7 +90,9 @@ pub(super) fn instances(tool: &str, policy: &Settings) -> Result<Vec<Instance>> 
         paths.push(path.clone())
     }
     let exe = format!("{tool}{}", std::env::consts::EXE_SUFFIX);
-    if let Some(path) = std::env::var_os("PATH") {
+    if tool != "custom"
+        && let Some(path) = std::env::var_os("PATH")
+    {
         paths.extend(
             std::env::split_paths(&path)
                 .filter(|p| p.is_absolute())
@@ -205,6 +207,9 @@ pub async fn discover(config: &Config, q: Query, models: bool) -> Result<Value> 
         .filter(|t| q.tool.as_ref().is_none_or(|s| s == t))
     {
         let policy = settings(config, tool)?;
+        if tool == "custom" && policy.path.is_none() && q.tool.is_none() {
+            continue;
+        }
         let choices = instances(tool, &policy)?;
         if choices.is_empty() {
             rows.push(json!({"tool":tool,"status":"not_installed","settings":policy}));

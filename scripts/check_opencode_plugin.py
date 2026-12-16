@@ -34,7 +34,10 @@ def main():
     parser.add_argument("--plugin-spec", help="Install the exact npm name/version through the actual Bun loader")
     parser.add_argument("--registry", help="Loopback unpublished-package registry")
     parser.add_argument("--batch", action="store_true", help="Exercise batch partial admission and caller override through the actual loader")
+    parser.add_argument("--ai", action="store_true", help="Delegate to a local protocol fixture through the real AI caller hook")
     args = parser.parse_args()
+    if args.ai and (args.context_check or args.batch or args.plugin_spec or args.plugin_dir):
+        parser.error("--ai requires a single source-plugin submission")
     use_source_plugin = not args.plugin_dir and not args.plugin_spec
     if args.context_check and (not use_source_plugin or args.batch):
         parser.error("--context-check requires a single source-plugin submission")
@@ -72,6 +75,9 @@ def main():
     fixture_errors = []
     gates = [root / f"probe-{index}" for index in range(2)] if args.batch else [root / "probe"]
     tool_name = "agent_job_relay_job_start_batch" if args.batch else "agent_job_relay_job_start"
+
+    if args.ai:
+        tool_name = "agent_job_relay_ai_delegate"
 
     guidance = shlex.join([str(args.binary.resolve()), "--state-dir", str(state), "instructions"]
                           + (["delegate"] if args.context_check == "topics" else []))
@@ -111,6 +117,11 @@ def main():
                     name = tool_name
                     specs = [{"command": {"kind": "exec", "program": "/usr/bin/python3", "args": [str(REPO / "scripts/check_desktop_restart.py"), "wait", "--directory", str(item), "--timeout", "60"]}, "cwd": str(project), "timeout_seconds": 70} for item in gates]
                     arguments = {"spec": specs[0]}
+                    if args.ai:
+                        arguments = {"task": {"user_authorized": True, "target": {"tool": "custom", "model": "fixture"},
+                                             "prompt": "Run only the isolated AJR test fixture."},
+                                     "idempotency_key": "fixture-ai", "timeout_seconds": 70,
+                                     "binding": {"session_key": "forged", "cwd": "invalid"}}
                     if args.batch:
                         for index, spec in enumerate(specs):
                             spec.update(idempotency_key=f"owned-batch-{index}", session="00000000-0000-0000-0000-000000000000")
@@ -168,6 +179,27 @@ def main():
 
     child = None
     try:
+        if args.ai:
+            runner = root / "fixture"
+            wait = ["/usr/bin/python3", str(REPO / "scripts/check_desktop_restart.py"), "wait",
+                    "--directory", str(gates[0]), "--timeout", "60"]
+            runner.write_text(f"""#!/usr/bin/python3
+import json, subprocess, sys
+if sys.argv[1] == "--version":
+    print("fixture-v1")
+elif sys.argv[1:] == ["models", "--json"]:
+    print(json.dumps([dict(id="fixture", name="Fixture", efforts=[], provider="local")]))
+else:
+    assert sys.argv[1:] == ["run","--model","fixture","--mode","read-only"]
+    assert "isolated AJR test fixture" in sys.stdin.read()
+    subprocess.run({wait!r}, stdout=subprocess.DEVNULL, check=True)
+    print(json.dumps(dict(model="fixture", success=True, summary="fixture complete")))
+""")
+            runner.chmod(0o700)
+            relay("ai", "configure", "--tool", "custom", "--path", str(runner))
+            for args_git in [["init", "-q"], ["add", "opencode.json"],
+                             ["-c", "user.name=Fixture", "-c", "user.email=test@example.invalid", "commit", "-m", "test: configure local provider"]]:
+                subprocess.run(["git", *args_git], cwd=project, env=env, capture_output=True, check=True)
         version = subprocess.run([str(args.opencode.resolve()), "--version"], env=env, capture_output=True, text=True, timeout=10, check=True).stdout.strip()
         with (root / "host.log").open("wb") as log:
             child = subprocess.Popen([str(args.opencode.resolve()), "serve", "--print-logs", "--log-level", "DEBUG", "--hostname", "127.0.0.1", "--port", str(port)], cwd=project, env=env, stdout=log, stderr=log)
@@ -188,7 +220,8 @@ def main():
             print(ready.stdout.strip(), flush=True)
             first = api("/session", {"title": "Relay owner"}, timeout=40)
             second = api("/session", {"title": "Unrelated session"})
-            initial = api(f"/session/{first['id']}/message", {"parts": [{"type": "text", "text": "Use AgentJobRelay to start the explicit fixture job and end the turn."}]}, timeout=40)
+            prompt = "Delegate the test to the local custom fixture model and end the turn." if args.ai else "Use AgentJobRelay to start the explicit fixture job and end the turn."
+            initial = api(f"/session/{first['id']}/message", {"parts": [{"type": "text", "text": prompt}]}, timeout=40)
             (root / "initial-turn.json").write_text(json.dumps(initial, indent=2))
             if fixture_errors:
                 raise RuntimeError(str(fixture_errors))
@@ -219,6 +252,8 @@ def main():
             outcomes = []
             for job in jobs:
                 status = relay("status", job["job_id"])
+                if args.ai and status["ai"]["result"]["summary"] != "fixture complete":
+                    raise RuntimeError("unexpected AI result")
                 if status["status"] != "completed" or status["exit_code"] != 0 or status["run"]["attempt"] != 1:
                     raise RuntimeError("workload outcome mismatch")
                 deadline = time.monotonic() + 10

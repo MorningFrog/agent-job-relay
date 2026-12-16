@@ -53,3 +53,21 @@ git diff -- README.md README.zh-CN.md
 运行 `ajr ui`，打开「AI 工具」。选择安装实例后按需加载目录，在工具设置中启停工具、固定默认实例、设置并发数、模型允许清单和任务偏好。浏览器不能指定任意程序。选择模型后填写绝对 Git 根目录、授权范围、超时和任务，确认后进入任务详情。查看委托详情、日志、通知或停止任务。Web 手动提交没有原聊天唤醒绑定。
 
 `--mode isolated` 在项目同级目录创建以 Run ID 命名的独立 detached worktree，仅包含基准提交；可并行编辑。结果中的 `ai.target.worktree` 是实际路径。保留工作树供人工审查，不自动合并或删除。审查时同时查看未跟踪文件并比较基准提交；确认已保留需要的改动且工作树干净后，用 `git worktree remove <worktree>` 移除。多个 worktree 共享 Git 对象及部分配置，不能作为安全沙箱。
+
+## 多轮、偏好和候选
+
+```bash
+ajr ai continue --previous-job <completed-job-id> --prompt "再次检查先前的结论。" --key review-2 --wait
+ajr ai configure --tool agy --prefer review=gemini-4-hydrogen-low
+ajr ai delegate --tool agy --preference review --prompt "只读审查 README。" --key review-3
+```
+
+追加任务须使用上一轮的原始项目目录、发起会话和模式；编辑模式须再次指定 `--mode`。MCP 用 `ai_continue`，在 task 中指定 `previous_job` 并省略 target。独立工作树必须先审查并提交已有改动。安装实例、可执行文件标识、配置环境或会话回执不匹配时停止。仅使用已成功任务返回的精确目标会话 ID，无法跨 CLI 搬运会话。CLI 可能在相同配置环境中更换账号，需由用户确保原账号和会话仍受信任。
+
+仅当用户授权备用目标时，追加一个或多个 `--alternative '{"tool":"codex","model":"<model-id>","effort":"low"}'`，MCP 对应 `task.alternatives`。按顺序检查目录和策略，只在接收前选择。启动后即使额度耗尽、进程退出或传输失败也不自动改用其他模型。任务偏好通过 `task.preference` 代替主目标的 model。成本与能力排序由用户决定。并行审查用 `job_start_batch` 提交独立只读任务，逐项保存结果和失败原因。
+
+## 新 CLI 接入
+
+内置 Codex、agy、Claude Code 和 OpenCode。OpenCode 使用 `provider/model` 和 `run --pure --format json`，模型目录没有列出推理等级时不接受显式等级。Claude 目录可能只提供别名，安装对应 SDK 后用 `ajr ai doctor --tool claude` 验证。SDK 可在专用状态目录中通过 `npm install --prefix <state-dir> --ignore-scripts --no-audit --no-fund @anthropic-ai/claude-agent-sdk` 安装。若需要全新的状态目录，先用所选 profile 运行 `ajr ai list` 创建私有目录。
+
+可通过 `ajr ai configure --tool custom --path <absolute-executable>` 注册一个受信任的本地适配程序。程序必须支持 `--version` 和 `models --json`，后者输出如 `[{"id":"tiny","name":"Tiny","provider":"local","efforts":["low"]}]`。运行时接收 `run --model <id> --mode read-only|workspace-edit`，可带 `--effort <level>` 和 `--session <uuid>`，从 stdin 读取 UTF-8 任务，完成时以零退出码和单个 JSON 对象返回，例如 `{"success":true,"model":"tiny","summary":"done","usage":{"input_tokens":12,"output_tokens":2}}`。可选字段有 `session_id`（规范 UUID）和 `cost_usd`。工具必须自行实现权限边界。不要注册来自不可信项目的程序。
