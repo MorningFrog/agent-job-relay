@@ -4,6 +4,10 @@
 
 Keep only current applicable acceptance and its limits here. Raw reports/private identifiers stay in ignored repository-local storage; historical runs remain in Git. Automated totals and candidate state belong in [implementation status](IMPLEMENTATION_STATUS.md).
 
+## Quota readings and reminders
+
+Linux development build, 2026-12-17. An isolated Relay profile read real Codex CLI 0.178.0-alpha.5 and Antigravity CLI 1.5.32 quotas. The embedded Web UI displayed the Codex weekly window, Gemini weekly and five-hour windows, and unknown reset times for the other Antigravity group. Temporary reminder thresholds on those live readings produced a combined notification observed on the GNOME session bus and two Web history entries. This verifies submission only. Visible banners, actual resets, account switches and sleep/wake still need qualification.
+
 ## Local AI delegation
 
 Linux development build, 2026-12-16. Codex CLI 0.178.0 with `gpt-6.3-astra` at high effort selected the installed delegation skill from a Chinese request naming Gemini 4 Neon High and the work, without naming Relay or providing project instructions. A standalone `codex exec` used Relay's foreground command. A separate Codex app-server session bound and submitted through shared MCP with the default state directory. Each produced one job, a digest-verified answer and reviewed changes to two documents and five UI strings without changing the JSON keys. Antigravity CLI 1.5.32 reported the configured `gemini-4-neon-high` model. Backend routing was not independently verified.

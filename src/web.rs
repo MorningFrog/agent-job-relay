@@ -29,6 +29,7 @@ struct Web {
     host: String,
     requests: Arc<Semaphore>,
     streams: Arc<Semaphore>,
+    catalog: Arc<crate::ai::WebCatalog>,
     samples: Arc<Mutex<sampling::Sampler>>,
     stopped: watch::Receiver<bool>,
 }
@@ -52,6 +53,7 @@ pub(crate) async fn start(
         .lock()
         .map_err(|_| anyhow::anyhow!("UI state poisoned"))? = json!({"enabled":true,"url":url,"access_url":format!("{url}#token={token}"),"authentication":"ephemeral bearer token"});
     let state = Web {
+        catalog: Arc::default(),
         samples: Arc::new(Mutex::new(sampling::Sampler::new(store.clone()))),
         store,
         token,

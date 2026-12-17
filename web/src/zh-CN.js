@@ -1,5 +1,7 @@
 // English source messages are the fallback. Keep named placeholders in each translation.
 export default {
+  "Refreshing Antigravity quota…": "正在刷新 Antigravity 额度…",
+  "Cached models are searchable while the list refreshes. Delegation requires a current result.": "正在更新模型列表，可先搜索缓存中的模型。更新成功后才能发起委托。",
   "Quota": "额度管理",
   "Compare remaining Codex and Antigravity quota and set weekly reset reminders.": "查看 Codex 和 Antigravity 的剩余额度，设置周额度重置提醒。",
   "{count} weekly quota reminders": "有 {count} 条周额度提醒",

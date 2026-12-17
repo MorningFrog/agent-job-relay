@@ -144,16 +144,18 @@ export function QuotaPage({ token, navigate }) {
     let timer;
     const ctrl = new AbortController();
     async function read() {
+      let delay = 5000;
       try {
         const result = await send(token, { op: "read" }, ctrl.signal);
         if (ctrl.signal.aborted) return;
+        if (result.sources.agy.status === "refreshing") delay = 1000;
         setData(result);
         setNow(Date.now());
         setError(false);
       } catch {
         if (!ctrl.signal.aborted) setError(true);
       }
-      if (!ctrl.signal.aborted) timer = setTimeout(read, 5000);
+      if (!ctrl.signal.aborted) timer = setTimeout(read, delay);
     }
     read();
     return () => { ctrl.abort(); clearTimeout(timer); };

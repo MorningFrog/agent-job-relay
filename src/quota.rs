@@ -158,6 +158,7 @@ impl Monitor {
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 pub(crate) enum Operation {
     Read,
+    AgySnapshot,
     Summary,
     Refresh { provider: Provider },
     Save { settings: Settings },
@@ -180,6 +181,7 @@ pub(crate) async fn handle(store: &Store, op: Operation) -> Result<Value> {
         .ok_or_else(|| anyhow::anyhow!("unavailable"))?;
     let at = now();
     match op {
+        Operation::AgySnapshot => return Ok(json!(m.current(at).agy)),
         Operation::Summary => return Ok(json!({"active":ledger.active(&m.current(at),at)})),
         Operation::Read => {}
         Operation::Refresh { provider } => {
@@ -191,7 +193,13 @@ pub(crate) async fn handle(store: &Store, op: Operation) -> Result<Value> {
                 }
             }
             if matches!(provider, Provider::Agy | Provider::All) {
-                m.agy_refresh.notify_one();
+                let mut sources = m.sources.lock().unwrap();
+                if sources.agy.status != "refreshing"
+                    && sources.agy.attempted.is_none_or(|v| at - v >= 5000)
+                {
+                    sources.agy.status = "refreshing";
+                    m.agy_refresh.notify_one();
+                }
             }
         }
         mutation => {
@@ -236,7 +244,7 @@ async fn monitor_agy(store: &Store) {
             manual = false;
             m.sources.lock().unwrap().agy.status = "refreshing";
             let result =
-                tokio::time::timeout(Duration::from_secs(15), crate::ai::agy_quota(&store.config))
+                tokio::time::timeout(Duration::from_secs(32), crate::ai::agy_quota(&store.config))
                     .await;
             let mut sources = m.sources.lock().unwrap();
             if let Ok(Ok((scope, windows))) = result {
@@ -245,12 +253,13 @@ async fn monitor_agy(store: &Store) {
                     w.minutes == Some(10080)
                         && w.reset.is_some_and(|t| (1..=24 * HOUR).contains(&(t - at)))
                 });
-                due = at + if near { 5 * MINUTE } else { 15 * MINUTE };
+                let completed = now();
+                due = completed + if near { 5 * MINUTE } else { 15 * MINUTE };
                 sources.agy = Snapshot {
                     scope,
                     windows,
-                    observed: Some(at),
-                    attempted: Some(at),
+                    observed: Some(completed),
+                    attempted: Some(completed),
                     status: "ok",
                 };
             } else {

@@ -88,6 +88,33 @@ export function AiPage({ openQuota, token, openJob, draft, setDraft, idempotency
   </div>;
 }
 
+// Default Antigravity uses the same quota worker as the quota page. A slow
+// quota request never holds the model selector open or grants delegation.
+function useAgyQuota(token, instance, refresh) {
+  const [source, setSource] = useState(null);
+  useEffect(() => {
+    if (!instance) return;
+    const ctrl = new AbortController();
+    let timer;
+    async function read(force) {
+      let delay = 30000;
+      try {
+        const result = await postJson("/api/quota", force ? { op: "refresh", provider: "agy" } : { op: "agy_snapshot" }, token, fetch, ctrl.signal);
+        if (ctrl.signal.aborted) return;
+        const snapshot = force ? result.sources.agy : result;
+        if (snapshot.status === "refreshing") delay = 1000;
+        setSource(snapshot);
+      } catch {
+        if (!ctrl.signal.aborted) setSource(null);
+      }
+      if (!ctrl.signal.aborted) timer = setTimeout(() => read(false), delay);
+    }
+    read(refresh > 0);
+    return () => { ctrl.abort(); clearTimeout(timer); };
+  }, [token, instance, refresh]);
+  return source;
+}
+
 function AiForm({ token, row, onProbe, openJob, reload, busy, setBusy, draft, setDraft, keyRef, recentWorkspaces, notice, clearNotice }) {
   const { t, date, formatError } = useLocale();
   const [error, setError] = useState(null), [probeError, setProbeError] = useState(null);
@@ -98,6 +125,13 @@ function AiForm({ token, row, onProbe, openJob, reload, busy, setBusy, draft, se
   const [allow, setAllow] = useState(policy.allow.join("\n"));
   const [preferences, setPreferences] = useState(Object.entries(policy.preferences).map(pair => pair.join("=")).join("\n"));
   const { instance, tool, settings: { disabled } } = row;
+  const shared = tool === "agy" && row.default && !disabled;
+  const snapshot = useAgyQuota(token, shared ? instance : null, refresh);
+  const quota = shared ? (snapshot?.scope === instance && snapshot?.status === "ok" ?
+    snapshot.windows.filter(w => !w.reset || w.reset > Date.now()).map(w => ({
+      label: [w.group, w.label].join(" "),
+      remaining_percent: w.remaining == null ? null : Math.round(w.remaining * 10) / 10,
+    })) : null) : row.quota;
   const rowId = id(row);
   const { model, permission, effort, mode, readOnly, elevated } = taskChoices(row, draft);
   const permissionOptions = row.permissions.map(level =>
@@ -112,7 +146,9 @@ function AiForm({ token, row, onProbe, openJob, reload, busy, setBusy, draft, se
     const ctrl = new AbortController();
     setLoading(true);
     authorize(null);
-    send(token, { op: "models", tool, instance, refresh: refresh > 0 }, ctrl.signal).then(data => {
+    // Leave the bounded agy probe running when switching tools. A returning
+    // viewer can join it, but an obsolete response cannot update this form.
+    send(token, { op: "models", tool, instance, refresh: refresh > 0 }, tool === "agy" ? undefined : ctrl.signal).then(data => {
       if (ctrl.signal.aborted) return;
       const match = data.tools.find(item => item.instance === instance);
       if (!match) throw new LocalizedError("Installation unavailable. Rescan to choose a tool.");
@@ -184,7 +220,7 @@ function AiForm({ token, row, onProbe, openJob, reload, busy, setBusy, draft, se
   function readinessHint() {
     if (busy) return t("Submitting");
     if (loading) return t("Waiting for models to finish loading…");
-    if (probeError) return t("Resolve the model loading error before authorizing.");
+    if (probeError || row.status !== "listed") return t("Resolve the model loading error before authorizing.");
     if (!chosen) return t("Select a model above before authorizing.");
     if (!row.permissions.includes(permission)) return t("Select a supported permission.");
     if (staleEffort) return t("Choose a reasoning effort supported by this model.");
@@ -215,9 +251,10 @@ function AiForm({ token, row, onProbe, openJob, reload, busy, setBusy, draft, se
       </div>}
       {(error || probeError || row.error) && <div role="alert" className="error">{formatError(error || probeError || row.error)}</div>}
       <div className="ai-config">
-        {Array.isArray(row.quota) && <FeedbackDisclosure title={t("Remaining quota")} count={row.quota.length || undefined}>
+        {shared && snapshot?.status === "refreshing" && <p className="ai-note">{t("Refreshing Antigravity quota…")}</p>}
+        {Array.isArray(quota) && quota.length > 0 && <FeedbackDisclosure title={t("Remaining quota")} count={quota.length}>
           <ul className="ai-quota-list">
-            {row.quota.map((q, i) => <li key={i}><span>{q.label}</span><strong>{q.remaining_percent == null ? t("Unknown") : q.remaining_percent + "%"}</strong></li>)}
+            {quota.map((q, i) => <li key={i}><span>{q.label}</span><strong>{q.remaining_percent == null ? t("Unknown") : q.remaining_percent + "%"}</strong></li>)}
           </ul>
         </FeedbackDisclosure>}
         <form onSubmit={save} onChange={() => authorize(null)}>
@@ -259,7 +296,8 @@ function AiForm({ token, row, onProbe, openJob, reload, busy, setBusy, draft, se
           </FeedbackDisclosure>
         </form>
       </div>
-      {row.status === "listed" && row.models && <>
+      {row.models && (row.status === "listed" || row.status === "stale") && <>
+        {tool === "agy" && (loading || row.status === "stale") && <p className="ai-note" role="status">{t("Cached models are searchable while the list refreshes. Delegation requires a current result.")}</p>}
         <div className="ai-label">
           <h3>{t("Model for this task")}</h3>
           {overrides && <button type="button" className="text-action" onClick={() => editDraft({
@@ -340,7 +378,7 @@ function AiForm({ token, row, onProbe, openJob, reload, busy, setBusy, draft, se
           <p className="ai-boundary">{t("Running this task may send project content to the model provider and incur usage or cost. Git changes are checked after execution.")}</p>
           <div className="ai-label ai-delegate-submit">
             <label className="checkbox"><input type="checkbox" name="consent" required checked={consent}
-              disabled={!chosen || busy || loading || !!probeError} onChange={e => authorize(e.target.checked ? draft : null)} />{t("I authorize this task and model with {permission} permission.", { permission: permissionName(tool, permission, t) })}</label>
+              disabled={!chosen || busy || loading || !!probeError || row.status !== "listed"} onChange={e => authorize(e.target.checked ? draft : null)} />{t("I authorize this task and model with {permission} permission.", { permission: permissionName(tool, permission, t) })}</label>
             <button className="button primary" disabled={Boolean(hint)}>{t("Start delegation")}</button>
           </div>
           {inputError ? <p className="ai-warning" role="alert">{formatError(inputError)}</p>

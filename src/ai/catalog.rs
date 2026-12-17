@@ -5,7 +5,11 @@ use anyhow::Context;
 use rmcp::schemars;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
-use std::collections::BTreeMap;
+use std::{
+    collections::BTreeMap,
+    sync::{Arc, Mutex, Weak},
+};
+use tokio::sync::OnceCell;
 
 pub const TOOLS: [&str; 4] = ["codex", "agy", "claude", "custom"];
 #[derive(Clone, Default, Deserialize, rmcp::schemars::JsonSchema)]
@@ -218,7 +222,60 @@ pub(super) async fn fetch(config: &Config, binary: &Instance, refresh: bool) -> 
     Ok(entry)
 }
 
+type InFlight = OnceCell<Result<Listing, String>>;
+
+/// Share only the native model request. Policy, filters and response data stay per caller.
+#[derive(Default)]
+pub(crate) struct WebCatalog {
+    agy: Mutex<BTreeMap<(String, String), Weak<InFlight>>>,
+}
+
+impl WebCatalog {
+    async fn models(&self, config: &Config, binary: &Instance, refresh: bool) -> Result<Listing> {
+        let pending = {
+            let mut map = self.agy.lock().unwrap();
+            map.retain(|_, v| v.strong_count() > 0);
+            let key = (binary.instance.clone(), binary.stamp.clone());
+            let slot = map.entry(key).or_default();
+            if let Some(active) = slot.upgrade().filter(|p| p.get().is_none()) {
+                active
+            } else {
+                let active = Arc::new(OnceCell::new());
+                *slot = Arc::downgrade(&active);
+                active
+            }
+        };
+        pending
+            .get_or_init(|| async {
+                fetch(config, binary, refresh)
+                    .await
+                    .map_err(|e| format!("{e:#}"))
+            })
+            .await
+            .clone()
+            .map_err(anyhow::Error::msg)
+    }
+}
+
 pub async fn discover(config: &Config, q: Query, models: bool) -> Result<Value> {
+    discover_inner(config, q, models, None).await
+}
+
+pub(crate) async fn discover_web(
+    config: &Config,
+    q: Query,
+    models: bool,
+    web: Arc<WebCatalog>,
+) -> Result<Value> {
+    discover_inner(config, q, models, Some(web)).await
+}
+
+async fn discover_inner(
+    config: &Config,
+    q: Query,
+    models: bool,
+    web: Option<Arc<WebCatalog>>,
+) -> Result<Value> {
     if let Some(tool) = q.tool.as_deref() {
         ensure!(TOOLS.contains(&tool), "unknown AI tool")
     }
@@ -243,6 +300,7 @@ pub async fn discover(config: &Config, q: Query, models: bool) -> Result<Value> 
             let config = config.clone();
             let policy = policy.clone();
             let q = q.clone();
+            let web = web.clone();
             pending.spawn(async move {
                 let mut row = serde_json::to_value(&binary)?;
                 row["settings"] = json!(policy);
@@ -267,7 +325,15 @@ pub async fn discover(config: &Config, q: Query, models: bool) -> Result<Value> 
                 let listing = if policy.disabled || !(models || q.refresh) {
                     cached(&config, &binary)
                 } else {
-                    let (listing,usage)=tokio::join!(fetch(&config,&binary,q.refresh),async{
+                    let get_models=async {
+                        if tool=="agy" && let Some(web)=&web{
+                            return web.models(&config,&binary,q.refresh).await;
+                        }
+                        fetch(&config,&binary,q.refresh).await
+                    };
+                    let shared_quota=tool=="agy" && web.is_some() && row["default"]==true;
+                    let (listing,usage)=tokio::join!(get_models,async{
+                        if shared_quota{return None}
                         if !q.refresh{return None}
                         tokio::time::timeout(std::time::Duration::from_secs(25),super::probe::usage(&binary,&config.root)).await.ok()?.ok()
                     });
@@ -287,7 +353,7 @@ pub async fn discover(config: &Config, q: Query, models: bool) -> Result<Value> 
                         if !policy.disabled {
                             row["status"] = json!(if stale { "stale" } else { "listed" });
                         }
-                        if models {
+                        if models || (web.is_some() && tool=="agy" && !policy.disabled) {
                             l.models.retain(|m| {
                                 q.model
                                     .as_deref()
@@ -319,4 +385,67 @@ pub async fn discover(config: &Config, q: Query, models: bool) -> Result<Value> 
         )
     });
     Ok(json!({"tools":rows}))
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::*;
+    use std::{fs, os::unix::fs::PermissionsExt};
+
+    #[tokio::test]
+    async fn web_agy_shares_probes_and_previews_only_matching_cache() -> Result<()> {
+        let root = PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").unwrap()).join("target");
+        let dir = tempfile::tempdir_in(root)?;
+        let config = Config::new(Some(dir.path().join("profile")))?;
+        config.prepare()?;
+        let path = config.root.join("agy");
+        fs::write(
+            &path,
+            r#"#!/bin/sh
+case "$1" in
+--version) echo fixture;;
+models) echo models >> probes; sleep 0.1; printf 'test-high\tTest (High)\n';;
+*) echo unexpected >> probes; exit 1;;
+esac
+"#,
+        )?;
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o700))?;
+        let policy = Settings {
+            path: Some(path.clone()),
+            ..Default::default()
+        };
+        configure(&config, "agy", policy.clone())?;
+        let binary = instances("agy", &policy)?.remove(0);
+        let web = Arc::new(WebCatalog::default());
+        let query = |models, refresh| {
+            discover_web(
+                &config,
+                Query {
+                    tool: Some("agy".into()),
+                    instance: Some(binary.instance.clone()),
+                    refresh,
+                    ..Default::default()
+                },
+                models,
+                web.clone(),
+            )
+        };
+        let (a, b) = tokio::join!(query(true, true), query(true, true));
+        for response in [a?, b?] {
+            assert_eq!(response["tools"][0]["models"][0]["id"], "test-high");
+        }
+        assert_eq!(fs::read_to_string(config.root.join("probes"))?, "models\n");
+        database(&config)?.execute("UPDATE cache SET data=json_set(data,'$.checked_at',0)", [])?;
+        let preview = query(false, false).await?;
+        assert_eq!(preview["tools"][0]["status"], "stale");
+        assert_eq!(preview["tools"][0]["models"][0]["id"], "test-high");
+        assert_eq!(query(true, false).await?["tools"][0]["status"], "listed");
+        assert_eq!(
+            fs::read_to_string(config.root.join("probes"))?,
+            "models\nmodels\n"
+        );
+        fs::write(&path, "#!/bin/sh\nexit 1\n")?;
+        assert!(query(false, false).await?["tools"][0]["models"].is_null());
+        Ok(())
+    }
 }

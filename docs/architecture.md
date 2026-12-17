@@ -58,6 +58,8 @@ Launch intent commits before spawn. Runner takes a per-run OS lock and atomicall
 
 ## Local AI delegation
 
+Web viewers share in-flight Antigravity model probes by installation, configuration environment and executable identity. Each response applies its own policy and filters. The default installation reads the daemon’s quota snapshot independently. Only matching, current listings qualify for execution.
+
 `CommandSpec::Agent` uses the native scheduler, process containment, output capture and completion transaction. The profile-local catalog caches capability lists separately from execution history. The `ai_target` event pins the selected model, effort, permission and workspace at admission. The `ai_result` event records a bounded preview, response digest and independent CLI and Git evidence. On-demand transcript reads decode the retained stdout prefix of the exact run, including archived logs. SQLite schema 17 counts scoped requests atomically. See [ADR 0025](adr/0025-ai-delegation.md) and [usage](ai-delegation.md).
 
 ## External execution and observation

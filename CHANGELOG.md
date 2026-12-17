@@ -7,6 +7,7 @@ All notable changes to AgentJobRelay are documented in this file. The format fol
 ### Added
 
 - Compare Codex and Antigravity quota in the Web UI and set multiple weekly reminders by time remaining and unused percentage, with optional desktop notifications.
+- Search cached Antigravity models during refresh. Web viewers share model queries and the default installation loads quota independently.
 
 ### Removed
 

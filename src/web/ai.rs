@@ -28,10 +28,13 @@ pub(super) enum Operation {
     },
 }
 
-async fn perform(store: &Store, op: Operation) -> Result<Value> {
+async fn perform(state: &Web, op: Operation) -> Result<Value> {
+    let store = &state.store;
     let config = &store.config;
     match op {
-        Operation::List => ai::discover(config, Default::default(), false).await,
+        Operation::List => {
+            ai::discover_web(config, Default::default(), false, state.catalog.clone()).await
+        }
         Operation::Transcript { job_id, run_id } => {
             ai::transcript(store, job_id, Some(run_id), false, None).await
         }
@@ -40,7 +43,7 @@ async fn perform(store: &Store, op: Operation) -> Result<Value> {
             instance,
             refresh,
         } => {
-            ai::discover(
+            ai::discover_web(
                 config,
                 ai::Query {
                     tool: Some(tool),
@@ -49,6 +52,7 @@ async fn perform(store: &Store, op: Operation) -> Result<Value> {
                     ..Default::default()
                 },
                 true,
+                state.catalog.clone(),
             )
             .await
         }
@@ -85,7 +89,7 @@ async fn perform(store: &Store, op: Operation) -> Result<Value> {
     }
 }
 pub(super) async fn handle(State(state): State<Web>, Json(op): Json<Operation>) -> Response {
-    match perform(&state.store, op).await {
+    match perform(&state, op).await {
         Ok(v) => Json(v).into_response(),
         Err(e) => error(StatusCode::BAD_REQUEST, &format!("{e:#}")),
     }
