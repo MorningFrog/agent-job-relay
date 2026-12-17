@@ -4,6 +4,10 @@ All notable changes to AgentJobRelay are documented in this file. The format fol
 
 ## [Unreleased]
 
+### Added
+
+- Compare Codex and Antigravity quota in the Web UI and set multiple weekly reminders by time remaining and unused percentage, with optional desktop notifications.
+
 ### Removed
 
 - Removed the OpenCode host plugin, AI delegation adapter and CLI profile selector. Future npm releases ship only the runtime. Existing task data stays in its original profile.

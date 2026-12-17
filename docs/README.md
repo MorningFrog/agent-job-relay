@@ -31,6 +31,7 @@ Choose a guide by task below. Version-specific verification records and the proj
 | Submit jobs, batches, and queues; inspect results; recover notifications / 提交任务、批量排队与恢复通知 | [Usage walkthrough](usage.md) |
 | Delegate to local AI tools / 委托给本地 AI 工具 | [Agent delegation](ai-delegation.md) |
 | Pause an active Desktop Goal while background jobs run / 后台任务期间暂停 Goal | [Goal waiting](goal-waiting.md) |
+| Check Codex and Antigravity quota and set weekly reminders / 额度管理和周重置提醒 | [Quota](usage.md#weekly-quota-reminders) |
 | Auto-resume quota-limited chats or queue new text/image prompts / 恢复原会话或预排图文消息 | [Codex sessions](codex-sessions.md) (experimental) |
 | Launch/attach remote commands or observe GitHub Actions attempts / 远程任务与 CI 观察 | [Remote execution](remote-execution.md) |
 | Inspect/watch jobs, manage monitor rules, search logs, or use Web UI / 监控、搜索与 Web UI | [Monitoring & Web UI](runtime-monitoring.md) |

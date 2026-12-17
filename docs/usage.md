@@ -90,6 +90,18 @@ Shared-host MCP rejects `wake_me=true` and `job_connect_session` because its pro
 
 When a ChatGPT Desktop chat has an active Goal without pause consent, `ajr connect --request-label "<brief task>"` returns `status=needs_confirmation`. The Agent asks once via `job_goal_consent`; one natural affirmative reply covers remaining rounds of the same request for the lifetime of that Goal. Reconnect with `--request-id <id>` for each round, submit the binding, acknowledge the native Goal pause, and yield. See [Goal waiting](goal-waiting.md).
 
+## Weekly quota reminders
+
+Open **Quota** in `ajr ui`. Codex uses the existing session monitor. For Antigravity, click **Refresh status** for a single check or enable automatic checks and save. The daemon runs [`agy usage --json`](https://antigravity.google/docs/cli/commands/usage/) on the enabled, configured installation or the first discovered installation if none is configured. This requires a supported sign-in and CLI v1.5.22 or later. A Gemini API key alone does not support that command. Automatic checks run every 15 minutes, every 5 minutes during the last 24 hours, with backoff after errors.
+
+1. Under **Monitoring and reminders**, select the providers. Both are selected by default. The initial rule triggers when at most 24 hours remain before weekly reset and at least 50% of quota remains.
+2. Edit the hours, minutes and percentage, or select **Add reminder**. Save 1–32 distinct times from one minute to seven days, each with a threshold of 1–100%. For example, add a second reminder at 3 hours and 15%. When rules overlap, only the most urgent qualifying rule fires. Earlier stages are skipped.
+3. Select **Desktop notifications** if desired, then **Save settings**. The desktop language follows the UI at save time. Keep the daemon running. The navigation badge and **Reminder history** work without desktop notifications. A current reminder can be muted for this cycle or snoozed for one hour if enough time remains.
+
+The daemon checks for due reminders about every 30 seconds and on new readings. Only explicit weekly windows with a remaining percentage and future reset qualify. Failed, stale and incomplete observations cannot trigger alerts. Codex uses a hashed account identifier. Antigravity groups are scoped to the installation and profile because the probe does not establish account identity. Refresh after switching accounts. The same group and reset time on that installation can share a mute or reminder record across accounts.
+
+Settings, cycle deduplication and the latest 256 reminders persist in the local profile's `quota.sqlite3`, outside job backups. Desktop delivery requires an interactive desktop and `notify-send` on Linux, Windows PowerShell with Windows Forms on Windows, or `osascript` on macOS. Submission cannot prove that a banner appeared. An uncertain submission is never retried automatically. No quota reminder runs a job or wakes a chat.
+
 ## Manage Codex sessions (experimental)
 
 Open **Codex sessions** in `ajr ui` to check account quota windows, opt individual chats into automatic resume after quota recovery, or queue prompts and images for new ordinary or Goal chats under **Deferred messages**. See [Codex sessions](codex-sessions.md).

@@ -10,8 +10,7 @@ This is the sole project backlog. Current functionality, completed acceptance an
 
 ## Quota management
 
-- [ ] **P1:** Add a dedicated bilingual Codex and Antigravity quota page with shared snapshots, independent refresh, and links from sessions and AI delegation.
-- [ ] **P1:** Add configurable, durable weekly surplus reminders, Web history and desktop notifications. Test stale data, resets, restart and duplicate suppression without changing Codex execution checks.
+- [ ] **P1:** Verify [weekly reminders](usage.md#weekly-quota-reminders) across real Codex and Antigravity resets and account switches. Check desktop delivery on Linux, Windows and macOS, including sleep and wake.
 
 ## AI task delegation
 

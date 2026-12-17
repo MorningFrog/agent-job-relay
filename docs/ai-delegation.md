@@ -18,6 +18,8 @@
 
 以下命令需要 `ajr` 0.1.34 或更高版本。从源码试用时，先完成[源码构建](source-install.md)，将命令中的 `ajr` 换成 `./target/release/agent-job-relay --state-dir "$PWD/.tmp/ai-demo"`，并在同一目录运行。独立状态目录可避免升级日常使用的任务库。0.1.34 使用 SQLite v17，0.1.33 无法打开升级后的库。
 
+在 Web 的[额度管理](usage.md#weekly-quota-reminders)页可查看 Codex 和 Antigravity 的额度、开启 Antigravity 定时查询并设置多条周重置提醒。默认在重置前 24 小时内、剩余至少 50% 时提醒。各条规则可单独设置小时、分钟和剩余百分比。
+
 运行 `ajr ai list` 查看安装实例，`ajr ai models --tool agy --model "Gemini 4 Neon Extra High"` 查询指定型号，`ajr ai doctor` 强制刷新诊断。可使用 `--instance` 固定安装。MCP 对应 `ai_tools`、`ai_models`。目录按实例和配置环境缓存 15 分钟，切换账号后请加 `--refresh`。显式刷新还会尝试读取 Codex 和 agy 额度窗口，缺少可靠数据时显示未知。配置文件由各 CLI 管理，配置环境指纹无法证明账户身份。
 
 `ajr ai configure --tool agy --path <absolute-executable> --allow gemini-4-neon-xhigh` 整体替换该工具策略，省略的选项复位。仅选择可信程序，Windows 使用原生 exe。策略和目录位于所选状态目录的 `ai-catalog.sqlite3`，不随任务库备份迁移。Claude 自动发现需要 Node 和从状态目录可解析的 `@anthropic-ai/claude-agent-sdk`，使用选中 CLI 和空输入流读取能力。缺少依赖时报告错误，不猜测型号。

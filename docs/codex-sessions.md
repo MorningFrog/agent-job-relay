@@ -4,6 +4,8 @@
 
 Open the bundled task manager with `ajr ui` and select **Codex sessions** to monitor shared account quota windows, opt individual chats into automatic resume after quota exhaustion, or queue prompts and images for new chats while quota is exhausted. Keep the Relay daemon running while waiting—queued work survives browser closes and daemon restarts.
 
+Use **[Quota](usage.md#weekly-quota-reminders)** for cross-provider comparisons and reminders. **Codex sessions** retains an account summary and expandable usage details.
+
 ## Auto-resume an interrupted chat
 
 1. Enable **Auto-resume** on any chat you want Relay to continue after quota resets.

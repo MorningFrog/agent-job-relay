@@ -18,6 +18,7 @@ One package and executable; CLI, stdio MCP, daemon and runner modes.
 | Job intent, execution and persistence | `src/core.rs`, `src/core/state.rs`, `src/daemon.rs`, `src/runner.rs`, `src/runner/{supervisor,output}.rs`, `src/log_retention.rs`, `src/storage.rs` |
 | Session binding and notifications | `src/session.rs`, `src/adapters.rs`, `src/plugin_bridge.rs`, `src/delivery.rs`, `src/recovery.rs`, `src/renewal.rs` |
 | Scoped goal consent/waiting | `src/goal_consent.rs`, `src/goal_consent.sql`, `src/goal_question.rs`, `src/goal_wait.rs`, `src/goal_wait/{diagnostics,feedback,receipts,recovery}.rs`, `src/goal_wait.sql`, `src/goal_control.rs`; one question, bounded admission, native handoff and delivery gate |
+| Quota and reminders | `src/quota.rs` consumes Codex worker observations and the shared Antigravity probe. `src/quota/alerts.rs` commits reminder state before `src/platform/desktop.rs` submits a notification. `web/src/components/QuotaPage.jsx` uses authenticated `POST /api/quota` for reads, summaries, refresh, settings, snooze and dismissal. |
 | Codex sessions and deferred messages | `src/codex_sessions/` contains the protocol client, session store, discovery worker, resume and Desktop adapters, and new-message queue. `src/codex_sessions.rs` classifies sessions and quota. |
 | Bounded FIFO slot admission, idle scheduling and local wake signals | `src/scheduling.rs`, `src/storage.rs` |
 | Automatic archive, budgets, backup and restore | `src/archive.rs`, `src/maintenance.rs`, `src/maintenance.sql` |
