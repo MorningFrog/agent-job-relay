@@ -24,6 +24,7 @@ import { Icon, Badge } from "./components/Icons.jsx";
 import { TaskDetail } from "./components/TaskDetail.jsx";
 import { PageHeader } from "./components/PageHeader.jsx";
 import { RuntimeStatus, StorageNotice } from "./components/RuntimeStatus.jsx";
+import { QuotaPage, useQuotaCount } from "./components/QuotaPage.jsx";
 import { AiPage } from "./components/AiPage.jsx";
 import { SessionsPage } from "./components/SessionsPage.jsx";
 const initialNavigation = consumePanelNavigation();
@@ -63,6 +64,7 @@ export default function App() {
     [older, setOlder] = useState([]),
     [cursor, setCursor] = useState(null),
     [more, setMore] = useState(true);
+  const quotaCount = useQuotaCount(token, page);
   const [project, setProject] = useState(""), [createdAfter, setCreatedAfter] = useState(""),
     [createdBefore, setCreatedBefore] = useState(""), [searchResult, setSearchResult] = useState(null),
     [searchBusy, setSearchBusy] = useState(false), [searchScanned, setSearchScanned] = useState(0),
@@ -330,6 +332,11 @@ export default function App() {
             <Icon name="bell" />
             <span className="nav-label">{t("Alerts and events")}</span>
           </button>
+          <button aria-label={t("Quota")} aria-current={page === "quota" ? "page" : undefined}
+            className={page === "quota" ? "selected" : ""} onClick={() => navigate("quota")}>
+            <Icon name="clock" /><span className="nav-label">{t("Quota")}</span>
+            {page !== "quota" && quotaCount > 0 && <span className="nav-count">{quotaCount}</span>}
+          </button>
           <button
             aria-label={t("Codex sessions")}
             aria-current={page === "sessions" ? "page" : undefined}
@@ -403,12 +410,18 @@ export default function App() {
         {!token && (
           <div className="error">{t("Run the ui command in your terminal to open the local panel with access credentials.")}</div>
         )}
-        {page === "ai" ? (
-          <AiPage key={token} token={token} draft={aiDraft} setDraft={setAiDraft} idempotencyKey={aiKeyRef}
+        {page === "alerts" && quotaCount > 0 && <div className="quota-line quota-alert">
+          {t("{count} weekly quota reminders", { count: quotaCount })}
+          <button className="button" onClick={() => navigate("quota")}>{t("Quota")}</button>
+        </div>}
+        {page === "quota" ? (
+          <QuotaPage key={token} token={token} navigate={navigate} />
+        ) : page === "ai" ? (
+          <AiPage openQuota={() => navigate("quota")} key={token} token={token} draft={aiDraft} setDraft={setAiDraft} idempotencyKey={aiKeyRef}
             recentWorkspaces={recentWorkspaces} jobs={jobs}
             openJob={id => { navigate("tasks"); choose(id); clearFilters(); window.scrollTo(0, 0); }} />
         ) : page === "sessions" ? (
-          <SessionsPage token={token} onConnection={setSessionsConnection} />
+          <SessionsPage openQuota={() => navigate("quota")} token={token} onConnection={setSessionsConnection} />
         ) : page === "runtime" ? (
           <RuntimeStatus connection={connection} overview={overview} />
         ) : (

@@ -35,7 +35,7 @@ function RecentDelegations({ jobs, openJob }) {
   </section>;
 }
 
-export function AiPage({ token, openJob, draft, setDraft, idempotencyKey, recentWorkspaces, jobs }) {
+export function AiPage({ openQuota, token, openJob, draft, setDraft, idempotencyKey, recentWorkspaces, jobs }) {
   const { t, formatError } = useLocale();
   const [tools, setTools] = useState([]);
   const [error, setError] = useState(null), [notice, setNotice] = useState(""), [revision, refresh] = useState(0);
@@ -79,6 +79,7 @@ export function AiPage({ token, openJob, draft, setDraft, idempotencyKey, recent
           </span>
         </button>)}
       </section>
+      <button className="button" onClick={openQuota}>{t("Quota")}</button>
       <RecentDelegations jobs={jobs} openJob={openJob} />
     </div>
     {current && <AiForm key={id(current) + JSON.stringify(current.settings)} token={token} row={current} onProbe={onProbe}
@@ -216,7 +217,7 @@ function AiForm({ token, row, onProbe, openJob, reload, busy, setBusy, draft, se
       <div className="ai-config">
         {Array.isArray(row.quota) && <FeedbackDisclosure title={t("Remaining quota")} count={row.quota.length || undefined}>
           <ul className="ai-quota-list">
-            {row.quota.map((q, i) => <li key={i}><span>{q.label}</span><strong>{q.remaining_percent}%</strong></li>)}
+            {row.quota.map((q, i) => <li key={i}><span>{q.label}</span><strong>{q.remaining_percent == null ? t("Unknown") : q.remaining_percent + "%"}</strong></li>)}
           </ul>
         </FeedbackDisclosure>}
         <form onSubmit={save} onChange={() => authorize(null)}>

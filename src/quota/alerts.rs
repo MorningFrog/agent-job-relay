@@ -10,12 +10,12 @@ pub(crate) struct Settings {
     agy: bool,
     desktop: bool,
     chinese: bool,
-    stages: [Stage; 3],
+    stages: Vec<Stage>,
 }
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Stage {
-    hours: u8,
+    minutes: u32,
     percent: u8,
 }
 impl Default for Settings {
@@ -26,30 +26,24 @@ impl Default for Settings {
             agy: true,
             desktop: false,
             chinese: false,
-            stages: [
-                Stage {
-                    hours: 24,
-                    percent: 50,
-                },
-                Stage {
-                    hours: 12,
-                    percent: 30,
-                },
-                Stage {
-                    hours: 3,
-                    percent: 15,
-                },
-            ],
+            stages: vec![Stage {
+                minutes: 1440,
+                percent: 50,
+            }],
         }
     }
 }
 impl Settings {
-    pub(super) fn validate(&self) -> Result<()> {
+    pub(super) fn validate(&mut self) -> Result<()> {
+        self.stages
+            .sort_unstable_by_key(|v| std::cmp::Reverse(v.minutes));
         ensure!(
-            self.stages
-                .iter()
-                .all(|v| (1..=168).contains(&v.hours) && (1..=100).contains(&v.percent))
-                && self.stages.windows(2).all(|w| w[0].hours > w[1].hours),
+            (1..=32).contains(&self.stages.len())
+                && self
+                    .stages
+                    .iter()
+                    .all(|v| (1..=10080).contains(&v.minutes) && (1..=100).contains(&v.percent))
+                && self.stages.windows(2).all(|w| w[0].minutes > w[1].minutes),
             "invalid reminder stages"
         );
         Ok(())
@@ -58,7 +52,7 @@ impl Settings {
 #[derive(Clone, Serialize, Deserialize)]
 struct Cycle {
     reset: i64,
-    stage: usize,
+    minutes: u32,
     muted: bool,
     snooze: Option<i64>,
 }
@@ -70,7 +64,7 @@ pub(super) struct Alert {
     at: i64,
     reset: i64,
     remaining: f64,
-    hours: u8,
+    minutes: u32,
     desktop: String,
 }
 #[derive(Default, Clone, Serialize, Deserialize)]
@@ -97,7 +91,7 @@ impl Ledger {
                     r.get::<_, String>(0)
                 })
                 .optional()?;
-            let ledger: Self = match data {
+            let mut ledger: Self = match data {
                 Some(s) => serde_json::from_str(&s)?,
                 None => Self::default(),
             };
@@ -129,7 +123,7 @@ impl Ledger {
         Ok(())
     }
     // Never propose a reminder based on a pending, stale or anonymous reading.
-    fn eligible(&self, sources: &Sources, at: i64) -> Vec<(usize, Alert)> {
+    fn eligible(&self, sources: &Sources, at: i64) -> Vec<Alert> {
         let mut rows = vec![];
         for (provider, s, enabled, ttl) in [
             ("codex", &sources.codex, self.settings.codex, 6 * MINUTE),
@@ -144,39 +138,29 @@ impl Ledger {
                     continue;
                 };
                 let left = reset.saturating_sub(at);
-                let Some((stage, rule)) =
-                    self.settings
-                        .stages
-                        .iter()
-                        .enumerate()
-                        .rev()
-                        .find(|(_, r)| {
-                            left > 0
-                                && left <= i64::from(r.hours) * HOUR
-                                && remaining >= f64::from(r.percent)
-                        })
-                else {
+                let Some(rule) = self.settings.stages.iter().rev().find(|r| {
+                    left > 0
+                        && left <= i64::from(r.minutes) * MINUTE
+                        && remaining >= f64::from(r.percent)
+                }) else {
                     continue;
                 };
                 let id = digest(format!("{provider}:{}:{}:{reset}", s.scope, w.bucket).as_bytes());
-                rows.push((
-                    stage,
-                    Alert {
-                        id,
-                        provider: provider.into(),
-                        group: w.group.clone(),
-                        at,
-                        reset,
-                        remaining,
-                        hours: rule.hours,
-                        desktop: if self.settings.desktop {
-                            "unconfirmed"
-                        } else {
-                            "off"
-                        }
-                        .into(),
-                    },
-                ));
+                rows.push(Alert {
+                    id,
+                    provider: provider.into(),
+                    group: w.group.clone(),
+                    at,
+                    reset,
+                    remaining,
+                    minutes: rule.minutes,
+                    desktop: if self.settings.desktop {
+                        "unconfirmed"
+                    } else {
+                        "off"
+                    }
+                    .into(),
+                });
             }
         }
         rows
@@ -184,7 +168,7 @@ impl Ledger {
     pub fn active(&self, sources: &Sources, at: i64) -> Vec<Alert> {
         self.eligible(sources, at)
             .into_iter()
-            .filter_map(|(_, a)| {
+            .filter_map(|a| {
                 let c = self.cycles.get(&a.id)?;
                 (!c.muted && c.snooze.is_none()).then_some(a)
             })
@@ -193,9 +177,12 @@ impl Ledger {
     fn record(&mut self, sources: &Sources, at: i64) -> usize {
         self.cycles.retain(|_, c| c.reset > at);
         let mut count = 0;
-        for (stage, alert) in self.eligible(sources, at) {
+        for alert in self.eligible(sources, at) {
             if let Some(c) = self.cycles.get(&alert.id) {
-                if c.muted || c.snooze.map_or(stage <= c.stage, |until| at < until) {
+                if c.muted
+                    || c.snooze
+                        .map_or(alert.minutes >= c.minutes, |until| at < until)
+                {
                     continue;
                 }
             } else if self.cycles.len() >= 1024 {
@@ -205,7 +192,7 @@ impl Ledger {
                 alert.id.clone(),
                 Cycle {
                     reset: alert.reset,
-                    stage,
+                    minutes: alert.minutes,
                     muted: false,
                     snooze: None,
                 },
@@ -281,6 +268,44 @@ mod tests {
     use super::*;
     use crate::{codex_sessions::parse_quota, config::Config};
 
+    fn with_stages() -> Ledger {
+        let mut ledger = Ledger::default();
+        ledger.settings.stages.extend([
+            Stage {
+                minutes: 180,
+                percent: 15,
+            },
+            Stage {
+                minutes: 720,
+                percent: 30,
+            },
+        ]);
+        ledger.settings.validate().unwrap();
+        ledger
+    }
+    #[test]
+    fn custom_minutes_sort_and_validate() {
+        let mut l = with_stages();
+        assert_eq!(l.settings.stages[1].minutes, 720);
+        l.settings.stages.push(Stage {
+            minutes: 180,
+            percent: 10,
+        });
+        assert!(l.settings.validate().is_err());
+        l.settings.stages = vec![Stage {
+            minutes: 45,
+            percent: 63,
+        }];
+        l.settings.validate().unwrap();
+        let m = Monitor::default();
+        let at = now();
+        for (minutes, used, expected) in [(46, 37, 0), (45, 38, 0), (45, 37, 1)] {
+            sample(&m, at, at + minutes * MINUTE, json!(used));
+            assert_eq!(l.record(&m.current(at), at), expected);
+        }
+        l.settings.stages.clear();
+        assert!(l.settings.validate().is_err());
+    }
     fn sample(m: &Monitor, at: i64, reset: i64, used: Value) {
         let view = parse_quota(&json!({"accountId":"private","ordinaryUsageAllowed":true,
           "rateLimits":{"limitId":"codex","primary":{"windowDurationMins":300,"usedPercent":0,"resetsAt":reset},
@@ -293,7 +318,7 @@ mod tests {
     #[test]
     fn only_fresh_explicit_weeks_qualify() {
         let m = Monitor::default();
-        let mut l = Ledger::default();
+        let mut l = with_stages();
         let at = now();
         let reset = at + 12 * HOUR;
         for used in [Value::Null, json!(-1), json!(71)] {
@@ -306,7 +331,7 @@ mod tests {
         assert_eq!(l.record(&m.current(at), at), 0);
         sample(&m, at, reset, json!(70));
         assert_eq!(l.record(&m.current(at), at), 1);
-        assert_eq!(l.history[0].hours, 12);
+        assert_eq!(l.history[0].minutes, 720);
         assert!(!json!(m.current(at)).to_string().contains("private"));
         sample(&m, reset, reset, json!(0));
         assert_eq!(l.record(&m.current(reset), reset), 0);
@@ -324,18 +349,20 @@ mod tests {
              {"window":"weekly","remaining_fraction":0.99},
              {"window":"monthly","name":"Weekly","remaining_fraction":1,"reset_time":reset}]},
             {"name":"B","buckets":[{"window":"weekly","remaining_fraction":0.15,"reset_time":reset}]}]}}})).unwrap();
-        let mut sources = Sources::default();
-        sources.agy = Snapshot {
-            status: "ok",
-            scope: "installation".into(),
-            observed: Some(at),
-            windows,
+        let mut sources = Sources {
+            agy: Snapshot {
+                status: "ok",
+                scope: "installation".into(),
+                observed: Some(at),
+                windows,
+                ..Default::default()
+            },
             ..Default::default()
         };
-        let mut l = Ledger::default();
+        let mut l = with_stages();
         assert_eq!(l.record(&sources, at), 2);
         assert_eq!(l.history[0].reset, at + 2 * HOUR);
-        assert_eq!(l.history[0].hours, 3);
+        assert_eq!(l.history[0].minutes, 180);
         assert_eq!(l.record(&sources, at), 0);
         sources.agy.fail();
         assert!(l.active(&sources, at).is_empty());
@@ -351,7 +378,7 @@ mod tests {
         let at = now();
         let reset = at + 20 * HOUR;
         sample(m, at, reset, json!(10));
-        let mut l = Ledger::load(&store).await?;
+        let mut l = with_stages();
         assert_eq!(l.record(&m.current(at), at), 1);
         l.save(&store).await?;
         let mut l = Ledger::load(&store).await?;

@@ -197,7 +197,7 @@ pub(crate) async fn handle(store: &Store, op: Operation) -> Result<Value> {
         mutation => {
             let mut next = ledger.clone();
             match mutation {
-                Operation::Save { settings } => {
+                Operation::Save { mut settings } => {
                     settings.validate()?;
                     next.settings = settings;
                 }

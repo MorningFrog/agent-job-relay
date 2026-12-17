@@ -22,6 +22,7 @@ const { SessionsPage } = await server.ssrLoadModule(
   "/src/components/SessionsPage.jsx",
 );
 const { QuotaPanel } = await server.ssrLoadModule("/src/components/QuotaPanel.jsx");
+const { QuotaCard, QuotaSettings } = await server.ssrLoadModule("/src/components/QuotaPage.jsx");
 const { SessionDetail } = await server.ssrLoadModule("/src/components/SessionDetail.jsx");
 const { PageHeader } = await server.ssrLoadModule("/src/components/PageHeader.jsx");
 
@@ -145,4 +146,30 @@ test("sessions page states the new-session-only default and discovers sessions w
   assert.match(html, /无需手动注册 Thread ID/);
   const header = renderToStaticMarkup(React.createElement(PageHeader, { page: "sessions", connection: "connected" }));
   assert.match(header, /<h1>Codex 会话<\/h1>/);
+});
+
+test("quota cards distinguish remaining, unknown and expired readings across locales", () => {
+  const source = { status: "stale", scope: "fixture", windows: [
+    { group: "Gemini", minutes: 10080, remaining: 42.5, reset: 3660000 },
+    { group: "Gemini", minutes: 300, remaining: null, reset: null },
+    { group: "Other", label: "custom", remaining: 0, reset: 1000 },
+  ] };
+  const el = React.createElement(QuotaCard, { provider: "agy", source, now: 60000 });
+  const html = renderToStaticMarkup(el);
+  assert.match(html, /Gemini · 周额度/);
+  assert.match(html, /剩余 42.5%/);
+  assert.match(html, /1 小时 0 分钟后重置/);
+  assert.match(html, /重置时间未知/);
+  assert.match(html, /等待新周期数据/);
+  assert.doesNotMatch(html, /null%|NaN/);
+  assert.match(renderToStaticMarkup(el, "en"), /Reminders are paused/);
+});
+
+test("saved weekly rules preserve independent hours, minutes and remaining percentages", () => {
+  const settings = { codex: true, agy: false, desktop: false, monitor_agy: true,
+    stages: [{ minutes: 1440, percent: 50 }, { minutes: 75, percent: 18 }] };
+  const render = () => renderToStaticMarkup(React.createElement(QuotaSettings, { settings }));
+  assert.deepEqual([...render().matchAll(/type="number"[^>]*value="(\d+)"/g)].map(m => +m[1]), [24, 0, 50, 1, 15, 18]);
+  settings.stages[1].minutes = 1440;
+  assert.match(render(), /请为每条规则设置不同的提醒时间/);
 });

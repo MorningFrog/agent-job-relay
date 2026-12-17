@@ -13,7 +13,7 @@ import { QuotaPanel } from "./QuotaPanel.jsx";
 import { DeferredMessages } from "./DeferredMessages.jsx";
 import "./SessionsPage.css";
 
-export function SessionsPage({ token, onConnection }) {
+export function SessionsPage({ openQuota, token, onConnection }) {
   const { t, date, formatError } = useLocale();
   const [overview, setOverview] = useState(null);
   const [sample, setSample] = useState(null);
@@ -134,7 +134,7 @@ export function SessionsPage({ token, onConnection }) {
           )}
         </div>
       </section>
-      <QuotaPanel quota={quota} />
+      <QuotaPanel quota={quota} openQuota={openQuota} />
       <DeferredMessages token={token} quota={quota} messages={overview?.messages || []} sessions={sessions} />
       {(error || actionError) && (
         <div className="error" role="alert">
