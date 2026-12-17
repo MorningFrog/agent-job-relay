@@ -40,6 +40,7 @@ pub async fn run(store: crate::storage::Store, mut stopped: watch::Receiver<bool
         match session_loop(&store, &mut stopped).await {
             Ok(()) => return,
             Err(error) => {
+                store.quota.codex_error();
                 let detail = format!("{error:#}");
                 let bounded: String = detail.chars().take(256).collect();
                 let now = crate::core::now();
@@ -376,6 +377,7 @@ async fn refresh_quota(store: &crate::storage::Store, client: &Client, rt: &mut 
             } else {
                 ("ok", "")
             };
+            store.quota.codex(&view, status, now);
             let saved = view.clone();
             let _ = store
                 .call(move |db| store::save_quota(db, &saved, status, detail, now))
@@ -392,6 +394,7 @@ async fn refresh_quota(store: &crate::storage::Store, client: &Client, rt: &mut 
             rt.last_quota = Some(view);
         }
         Err(error) => {
+            store.quota.codex_error();
             let detail: String = format!("{error:#}").chars().take(256).collect();
             if let Some(view) = rt.last_quota.clone() {
                 let _ = store

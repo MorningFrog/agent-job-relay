@@ -29,6 +29,7 @@ pub mod platform;
 pub mod plugin;
 pub mod plugin_bridge;
 pub mod progress;
+mod quota;
 pub mod recovery;
 pub mod remote;
 pub mod renewal;

@@ -361,7 +361,7 @@ pub fn interruption_id(observed: &Observed) -> String {
 pub struct QuotaWindow {
     pub limit_id: String,
     pub label: String,
-    pub used_percent: i64,
+    pub used_percent: Option<i64>,
     pub resets_at: Option<i64>,
     pub window_duration_mins: Option<i64>,
     pub exhausted: bool,
@@ -381,14 +381,16 @@ fn push_window(windows: &mut Vec<QuotaWindow>, limit_id: &str, label: &str, wind
     if !window.is_object() {
         return;
     }
-    let used_percent = window["usedPercent"].as_i64().unwrap_or(0);
+    let used_percent = window["usedPercent"]
+        .as_i64()
+        .filter(|v| (0..=100).contains(v));
     windows.push(QuotaWindow {
         limit_id: limit_id.to_owned(),
         label: label.to_owned(),
         used_percent,
         resets_at: window["resetsAt"].as_i64().map(wire_millis),
         window_duration_mins: window["windowDurationMins"].as_i64(),
-        exhausted: used_percent >= 100,
+        exhausted: used_percent == Some(100),
     });
 }
 
@@ -426,7 +428,10 @@ pub fn parse_quota(response: &Value) -> QuotaView {
     QuotaView {
         account_id: response["accountId"].as_str().map(str::to_owned),
         ordinary_usage_allowed,
-        available: ordinary_usage_allowed == Some(true) && !bucket_blocked && !any_exhausted,
+        available: ordinary_usage_allowed == Some(true)
+            && !bucket_blocked
+            && !any_exhausted
+            && windows.iter().all(|w| w.used_percent.is_some()),
         earliest_reset_at,
         windows,
         snapshot: response.clone(),

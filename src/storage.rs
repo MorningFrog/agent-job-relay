@@ -24,6 +24,7 @@ pub struct Store {
     pub(crate) web_info: Arc<Mutex<serde_json::Value>>,
     pub(crate) job_changes: Arc<Notify>,
     pub(crate) delivery_changes: Arc<Notify>,
+    pub(crate) quota: Arc<crate::quota::Monitor>,
     pub(crate) codex_refresh: Arc<Notify>,
     pub(crate) maintenance_stop: Arc<std::sync::atomic::AtomicBool>,
 }
@@ -36,6 +37,7 @@ impl Store {
             connections: Arc::new(Mutex::new(Vec::new())),
             job_changes: Arc::new(Notify::new()),
             delivery_changes: Arc::new(Notify::new()),
+            quota: Arc::default(),
             codex_refresh: Arc::new(Notify::new()),
             maintenance_stop: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         }

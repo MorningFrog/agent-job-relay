@@ -175,41 +175,45 @@ pub(super) async fn usage(binary: &Instance, root: &Path) -> Result<(&'static st
                 .await?;
             client.close().await;
             let view = crate::codex_sessions::parse_quota(&response);
-            let windows=view.windows.iter().take(12).map(|w|json!({"label":w.label.chars().take(60).collect::<String>(),"remaining_percent":(100-w.used_percent.clamp(0,100)),"reset_at":w.resets_at})).collect::<Vec<_>>();
+            let windows=view.windows.iter().take(12).map(|w|json!({"label":w.label.chars().take(60).collect::<String>(),"remaining_percent":w.used_percent.map(|v|100-v),"reset_at":w.resets_at})).collect::<Vec<_>>();
             ensure!(!windows.is_empty(), "no quota windows");
             Ok(("signed_in", json!(windows)))
         }
         "agy" => {
-            let mut cmd = Command::new(&binary.path);
-            cmd.args(["usage", "--json"]);
-            let data: Value = serde_json::from_str(&output(cmd, root, "agy").await?)?;
-            ensure!(data["status"] == "SUCCESS", "no quota response");
-            let mut windows = Vec::new();
-            for group in data["command"]["data"]["groups"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .take(12)
-            {
-                for bucket in group["buckets"].as_array().into_iter().flatten().take(3) {
-                    if let Some(remaining) = bucket["remaining_fraction"]
-                        .as_f64()
-                        .filter(|n| (0.0..=1.0).contains(n))
-                    {
-                        let label = format!(
-                            "{} {}",
-                            group["name"].as_str().unwrap_or(""),
-                            bucket["name"].as_str().unwrap_or("")
-                        );
-                        windows.push(json!({"label":label.chars().take(60).collect::<String>(),"remaining_percent":(remaining*100.0).round(),"reset_at":bucket["reset_time"].as_str().filter(|s|s.len()<60)}));
-                    }
-                }
-            }
-            ensure!(!windows.is_empty(), "no quota buckets");
+            let windows=read_agy(binary, root).await?.into_iter().map(|w|json!({"label":format!("{} {}", w.group,w.label),"remaining_percent":w.remaining.map(f64::round),"reset_at":w.raw_reset})).collect::<Vec<_>>();
             Ok(("signed_in", json!(windows)))
         }
         _ => Ok(("unknown", json!("unknown"))),
     }
+}
+
+async fn read_agy(binary: &Instance, root: &Path) -> Result<Vec<crate::quota::Window>> {
+    let mut cmd = Command::new(&binary.path);
+    cmd.args(["usage", "--json"]);
+    let data: Value = serde_json::from_str(&output(cmd, root, "agy").await?)?;
+    crate::quota::agy_windows(&data)
+}
+
+pub(crate) async fn agy_quota(
+    config: &crate::config::Config,
+) -> Result<(String, Vec<crate::quota::Window>)> {
+    let cfg = config.clone();
+    let binary = tokio::task::spawn_blocking(move || -> Result<Instance> {
+        let policy = catalog::settings(&cfg, "agy")?;
+        ensure!(!policy.disabled, "disabled");
+        let binary = catalog::instances("agy", &policy)?
+            .into_iter()
+            .next()
+            .context("missing")?;
+        ensure!(
+            policy.path.as_ref().is_none_or(|p| p == &binary.path),
+            "configured installation unavailable"
+        );
+        Ok(binary)
+    })
+    .await??;
+    let windows = read_agy(&binary, &config.root).await?;
+    Ok((binary.instance, windows))
 }
 
 #[cfg(test)]

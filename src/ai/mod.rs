@@ -3,6 +3,7 @@ mod catalog;
 mod probe;
 use anyhow::{Result, ensure};
 pub use catalog::{Query, Settings, configure, discover};
+pub(crate) use probe::agy_quota;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 

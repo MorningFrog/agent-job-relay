@@ -142,6 +142,7 @@ pub async fn serve(config: Config) -> Result<()> {
             store.clone(),
             stopped.clone(),
         ));
+        let quota_task = tokio::spawn(crate::quota::run(store.clone()));
         let maintenance_task = tokio::spawn(crate::maintenance::worker(store.clone(), stopped));
         let slots = std::sync::Arc::new(tokio::sync::Semaphore::new(32));
         let mut tasks = tokio::task::JoinSet::new();
@@ -160,6 +161,8 @@ pub async fn serve(config: Config) -> Result<()> {
         // Cancel queued IPC database work before joining internal workers; a
         // writer backlog must not keep reconciliation waiting during shutdown.
         tasks.shutdown().await;
+        quota_task.abort();
+        let _ = quota_task.await;
         delivery_task.abort();
         goal_task.abort();
         let _ = delivery_task.await;

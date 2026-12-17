@@ -71,6 +71,7 @@ pub(crate) async fn start(
             "/api/ai",
             post(ai::handle).layer(DefaultBodyLimit::max(131072)),
         )
+        .route("/api/quota", post(quota))
         .route("/api/request", post(request))
         .route("/api/events", get(events))
         .fallback(asset)
@@ -131,6 +132,13 @@ async fn protect(State(state): State<Web>, req: HttpRequest<Body>, next: Next) -
     headers.insert("cache-control", HeaderValue::from_static("no-store"));
     response
 }
+async fn quota(State(state): State<Web>, Json(op): Json<crate::quota::Operation>) -> Response {
+    match crate::quota::handle(&state.store, op).await {
+        Ok(result) => Json(result).into_response(),
+        Err(_) => error(StatusCode::BAD_REQUEST, "Quota request failed"),
+    }
+}
+
 async fn queue_message(
     State(state): State<Web>,
     Json(draft): Json<crate::codex_sessions::messages::Draft>,
