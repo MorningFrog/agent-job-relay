@@ -15,9 +15,9 @@ ajr.cmd update
 if ($LASTEXITCODE -ne 0) { throw "Plugin installation failed" }
 ```
 
-Restart or reconnect ChatGPT Desktop / Codex, enable **AgentJobRelay**, and call `job_doctor`. For CLI/Web UI only, omit `ajr.cmd update` and run `ajr.cmd ui`. OpenCode uses `agent-job-relay-opencode-v1@latest` in `opencode.json`. Published npm packages bundle a static MSVC executable—no Rust or Visual Studio is needed on recipient machines.
+Restart or reconnect ChatGPT Desktop / Codex, enable **AgentJobRelay**, and call `job_doctor`. For CLI/Web UI only, omit `ajr.cmd update` and run `ajr.cmd ui`. Published npm packages bundle a static MSVC executable—no Rust or Visual Studio is needed on recipient machines.
 
-Default online profiles live under `%LOCALAPPDATA%\AgentJobRelay\profiles\codex` (or `opencode`), outside npm and host caches.
+Default online profiles live under `%LOCALAPPDATA%\AgentJobRelay\profiles\codex`, outside npm and host caches.
 
 ## Install from a Windows offline bundle
 

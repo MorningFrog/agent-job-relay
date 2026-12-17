@@ -47,7 +47,6 @@ The daemon automatically archives eligible completed history according to age, h
 | Windows x86_64 | Published | Native runtime, private IPC, Job Objects, and automatic daemon startup (local policy can restrict the daemon-only CIM fallback) |
 | ChatGPT Desktop (Linux / Windows) | Verified (experimental API) | Same-chat continuation via a private host interface; Windows verified with Full access; see [live evidence](live-e2e.md) |
 | Codex CLI | Supported (inbox-only) | MCP tools and durable notification inbox; no automatic model continuation |
-| OpenCode V1 | Experimental | npm plugin using actual caller context and the public session API; verified with actual loader and simulated model |
 | Claude Code | Scaffold (inbox-only) | Source scaffold with synthetic checks; actual loader and account-backed testing need community help |
 | macOS ARM64 (Apple Silicon) | Experimental (dev build) | Task continuation user-verified on 0.1.28; available via cross-build/source only; see [macOS development](macos-arm64.md) |
 | Intel macOS / other ARM | Unsupported | Portable compilation does not establish native runtime support |

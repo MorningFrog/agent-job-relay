@@ -13,7 +13,7 @@
   "interface": {
     "displayName": "AgentJobRelay",
     "shortDescription": "AI delegation and background jobs",
-    "longDescription": "Delegate work to Gemini, Codex, Claude Code or OpenCode. Run local commands independently of the chat connection and inspect durable results. Experimental same-chat completion on supported Desktop versions; requires Linux x86_64/glibc or Windows x86_64 and Node.js/npm. Desktop wake uses a private host interface. Not an official OpenAI listing. Desktop continuation depends on host version and terminal permissions; macOS and cloud execution are unsupported.",
+    "longDescription": "Delegate work to Gemini, Codex or Claude Code. Run local commands independently of the chat connection and inspect durable results. Experimental same-chat completion on supported Desktop versions; requires Linux x86_64/glibc or Windows x86_64 and Node.js/npm. Desktop wake uses a private host interface. Not an official OpenAI listing. Desktop continuation depends on host version and terminal permissions; macOS and cloud execution are unsupported.",
     "developerName": "MorningFrog",
     "category": "Productivity",
     "websiteURL": "https://github.com/MorningFrog/agent-job-relay",

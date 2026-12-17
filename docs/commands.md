@@ -9,12 +9,11 @@ Commands are grouped below by task: [tasks](#start-and-read-tasks), [search](#se
 | Installation | Command prefix | Default profile |
 |---|---|---|
 | Global npm CLI — ChatGPT / Codex | `ajr` (or `agent-job-relay codex`) | Online `codex` profile |
-| Global npm CLI — OpenCode | `ajr opencode` (or `agent-job-relay opencode`) | Online `opencode` profile |
 | Native offline installation (Linux) | `"$AJR_INSTALL_ROOT/relay"` | Recorded installation profile |
 | Native offline installation (Windows PowerShell) | `& "$ajrInstall\relay.cmd"` | Recorded installation profile |
 | Source build | `./target/release/agent-job-relay` | `--state-dir` → `AJR_STATE_DIR` → XDG/HOME default |
 
-`--state-dir` always takes priority over `AJR_STATE_DIR` and host defaults. In PowerShell, use `ajr.cmd` / `agent-job-relay.cmd` if execution policy blocks `.ps1` scripts. Note that bare `agent-job-relay` without `codex` or `opencode` uses the native default profile rather than the online plugin profile.
+`--state-dir` always takes priority over `AJR_STATE_DIR` and host defaults. In PowerShell, use `ajr.cmd` / `agent-job-relay.cmd` if execution policy blocks `.ps1` scripts. Note that bare `agent-job-relay` without `codex` uses the native default profile rather than the online plugin profile.
 
 ## Start and read tasks
 

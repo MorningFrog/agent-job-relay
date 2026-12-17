@@ -24,4 +24,4 @@ Use the `CI required` check from the GitHub Actions app. It succeeds only if min
 
 ## Release boundary
 
-Formal preparation uses the separately selected `Prepare Release` workflow on `main`. It checks a finalized unused version and uses the same native gates. It also checks the downloaded Linux executable on glibc 2.34, the real Codex and OpenCode loaders with isolated state and a simulated OpenCode model, and the Claude scaffold on Linux. It seals the exact packages after both installed-package jobs pass. Release operations require the original successful Prepare Release Run ID. See the [release guide](release.md).
+Formal preparation uses the separately selected `Prepare Release` workflow on `main`. It checks a finalized unused version and uses the same native gates. It also checks the downloaded Linux executable on glibc 2.34, the real Codex loader with isolated state, and the Claude scaffold on Linux. It seals the exact packages after both installed-package jobs pass. Release operations require the original successful Prepare Release Run ID. See the [release guide](release.md).

@@ -8,7 +8,6 @@ Published packages support **Linux x86_64 (glibc)** and **Windows x86_64** via n
 |---|---|
 | ChatGPT Desktop / Codex plugin (recommended) | [ChatGPT Desktop / Codex](#chatgpt-desktop--codex) |
 | CLI and Web UI only | [Terminal and Web UI](#terminal-and-web-ui) |
-| OpenCode V1 plugin (experimental) | [OpenCode V1](#opencode-v1) |
 | ChatGPT Desktop / Codex without Git | [GitHub Release ZIP](#install-from-a-github-release-zip) |
 | Relocatable native offline bundle | [Offline bundle](#quick-install-from-an-offline-bundle) |
 | Source build or standalone MCP config | [Alternative routes](#alternative-installation-routes) |
@@ -60,19 +59,7 @@ ajr ui
 
 Expected: prints the installed version and opens the bundled Web UI. Use `npm.cmd` and `ajr.cmd` in PowerShell if needed.
 
-`ajr` defaults to the online `codex` profile; `ajr opencode <command>` selects OpenCode, and `agent-job-relay codex <command>` is the full equivalent.
-
-### OpenCode V1
-
-Add the plugin to `opencode.json` (preserving any existing plugins) and restart OpenCode:
-
-```json
-{
-  "plugin": ["agent-job-relay-opencode-v1@latest"]
-}
-```
-
-Expected: OpenCode loads the plugin and its exact matching native runtime automatically. Do not enable a second `agent_job_relay` MCP entry. `ajr update` does not manage OpenCode packages; see [OpenCode updates](updating.md#update-opencode-v1). OpenCode V1 is experimental (verified with actual loader and simulated model).
+`ajr` defaults to the online `codex` profile and `agent-job-relay codex <command>` is the full equivalent.
 
 ### Install from a GitHub Release ZIP
 
@@ -101,10 +88,10 @@ Expected: prints the latest published runtime version without starting a daemon 
 
 Persistent online profiles stay outside npm and host caches:
 
-- **Linux:** `$XDG_STATE_HOME/agent-job-relay/<host>` (fallback `$HOME/.local/state/agent-job-relay/<host>`)
-- **Windows:** `%LOCALAPPDATA%\AgentJobRelay\profiles\<host>`
+- **Linux:** `$XDG_STATE_HOME/agent-job-relay/codex` (fallback `$HOME/.local/state/agent-job-relay/codex`)
+- **Windows:** `%LOCALAPPDATA%\AgentJobRelay\profiles\codex`
 
-Here `<host>` is `codex` or `opencode`. `--state-dir` overrides `AJR_STATE_DIR`, which overrides defaults. Native offline installations keep their own recorded profiles and are not migrated automatically. Keep the same launcher and profile across daily use and maintenance, and never enable duplicate MCP integrations.
+`--state-dir` overrides `AJR_STATE_DIR`, which overrides defaults. Native offline installations keep their own recorded profiles and are not migrated automatically. Keep the same launcher and profile across daily use and maintenance, and never enable duplicate MCP integrations.
 
 ## Quick install from an offline bundle
 
@@ -172,4 +159,4 @@ Codex writes to `$CODEX_HOME/config.toml` (or `$HOME/.codex/config.toml`; overri
 
 ### Other hosts
 
-For OpenCode development setups and the inbox-only Claude Code scaffold, see [host plugins](host-plugins.md).
+For the inbox-only Claude Code scaffold, see [host plugins](host-plugins.md).

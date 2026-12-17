@@ -70,7 +70,7 @@ Focused commands are `cargo test --test <suite>`, using the lower-case suite fil
 
 For inspection sampling, run `cargo test --lib web::sampling::tests`, `cargo test --test data archived_inspection` and `cargo test --test monitor shared_web_streams`. Expected: eight same-task viewers reuse one serialized sample; task/health expiry, selection changes, bounded navigation, profile isolation and error recovery behave independently; explicit doctor remains fresh; archived detail pages match hot history before and after rehydration and refuse corrupt snapshots; real authenticated SSE connections retain their selections and observe a direct stop. Storage fixtures never execute their placeholder commands; the Linux HTTP regression uses one owned native workload.
 
-For 0.1.12 batch changes, run `cargo test --test runtime batch` and `cargo test --test convenience batch`. Expected: three runtime and two CLI/MCP regressions pass, including independent monitor stopping, invalid-session rollback, stable IDs after a discarded response/restart and exact fake-Desktop caller destinations. With the isolated OpenCode toolchain described in [host plugins](host-plugins.md#account-free-opencode-loader-check), run `python3 scripts/check_opencode_plugin.py --batch`. Expected: the actual loader exposes job_start_batch, two independent items complete and notify the actual caller while one invalid item is rejected, forged model-supplied caller fields are overridden, the control session stays empty and the simulated model runs after host acceptance. This adds no real-provider, Windows or real ChatGPT Desktop batch evidence.
+For 0.1.12 batch changes, run `cargo test --test runtime batch` and `cargo test --test convenience batch`. Expected: three runtime and two CLI/MCP regressions pass, including independent monitor stopping, invalid-session rollback, stable IDs after a discarded response/restart and exact fake-Desktop caller destinations.
 
 The daemon shutdown regression holds a real SQLite writer while an owned queued runner forces reconciliation to await it, then sends SIGINT before releasing the writer. It keeps the original short exit deadline, verifies the existing workload survives, and checks notification dispatch after restart. Control requests must remain responsive during that writer wait, and SIGINT still stops the daemon without stopping independent runners. Another regression occupies all four general database workers and requires status to use reserved read capacity. Development/test profiles retain line tables to keep installed fixtures below the existing 128-MiB image budget; CI uses no debug symbols. All behavior cases remain enabled.
 
@@ -87,36 +87,6 @@ For feedback receipts, run `cargo test --test feedback`, the existing monitor/go
 Run `cargo test --lib codex_sessions` to exercise session recovery and deferred submissions with simulated peers. The writer-held cases check a stale unloaded endpoint, a quota-failed loaded writer, a user pause between activation and wake, a lost wake acknowledgement and recovery from durable evidence. A successful Goal wake needs a subsequent turn or native completion. Queue cases verify account fencing, image bytes, duplicate submission and cancellation. See the [native verification scope](live-e2e.md#codex-session-discovery-and-policy).
 
 For temporary goal feedback, run `cargo test --test goal_wait feedback` and `cargo test --test data schema`. Expected: repeated restoration/native re-pause with stable IDs/accounting; coalesced delivery history and group cooldown/budget; stale/lost confirmation and late intermediate ACK fences; final completion before transmission and during reporting; uncertain restore, timeout, cancellation/deletion and backup/restore without replay; schema v11 migration with unchanged history. `python3 scripts/check_codex_goal.py --wait-seconds 2` adds an actual-Codex feedback case: a native checkpoint produces a model turn after delivery-time renewal of an expired opted-in session, an explicitly simulated owning-host pause is confirmed, no model requests occur during re-paused waiting, and final continuation completes the same run. The Agent/model/endpoint are simulated; no real Desktop goal is changed.
-
-## Measure Agent context
-
-Compare two executable and matching plugin snapshots with the same OpenCode version, isolated profiles and a local scripted model. Build frontend assets and both executables first. Use the source plugin from the exact baseline checkout.
-
-```bash
-python3 scripts/check_opencode_plugin.py --binary "$BEFORE" --source-plugin "$BASELINE_PLUGIN" --context-check legacy
-python3 scripts/check_opencode_plugin.py --binary "$AFTER" --context-check topics
-python3 scripts/measure_mcp_context.py "$BEFORE_CAPTURE" "$AFTER_CAPTURE"
-```
-
-Use each run's `model-requests.json` as the capture. The counting script requires Python `tiktoken` and defaults to `o200k_base`. It counts descriptions/schemas from tools actually sent to the model and guidance/Relay responses once per unique call. Cumulative input includes serialized messages and tools from every request, including repeated history and other host context. The provider's scripted usage counters are placeholders. Both runs should finish the original same-session turn, with one original Job/Run, no polling and no unrelated-session notification. The legacy fixture models the prior cached skill’s reload policy and performs one result inspection. The topic fixture expects enough terminal evidence to report directly.
-
-The 2026-11-24 Linux comparison uses OpenCode 1.19.4, the prior source baseline and this change.
-
-| Measured input or call | Before | After |
-|---|---:|---:|
-| Relay MCP tools sent to the model | 27 | 27 |
-| Tool description tokens | 1,695 | 393 |
-| Input schema tokens | 6,905 | 6,662 |
-| Runtime guidance loads / response tokens | 2 / 13,386 | 1 / 618 |
-| Submission receipt tokens | 453 | 189 |
-| Follow-up inspection calls / response tokens | 1 / 1,004 | 0 / 0 |
-| Completion notification tokens | 82 | 81 |
-| Model requests across submission and continuation | 6 | 4 |
-| Cumulative submission input tokens | 63,058 | 44,471 |
-| Cumulative continuation input tokens | 87,008 | 15,414 |
-| Cumulative input tokens | 150,066 | 59,885 |
-
-A separate stdio capture counts 148 → 104 tokens in MCP initialization instructions and 6,693 → 297 in the no-argument CLI guidance response. Token counts use serialized inputs and do not measure provider billing or cache behavior. The scripted comparison covers a completed ordinary workload with sufficient outcome evidence. Real-provider tool choices, long-duration savings and Desktop Goal context costs require separate evidence.
 
 ## Manual feature prompts
 
@@ -153,7 +123,7 @@ The developer-only `scripts/check_desktop_restart.py` provides a bounded FIFO ha
 
 ## Account-free host-package checks
 
-[Host plugins](host-plugins.md) provides dependency/setup commands for `scripts/check_opencode_plugin.py` and `scripts/check_claude_scaffold.py`. OpenCode 1.19.4 uses the actual loader/MCP/session API and agent loop with a local simulated model, checking a completed response and an untouched second session. Claude uses synthetic callers and the actual MCP launcher only; its caller-isolation check requests `full=true` to inspect the stored session and inbox-only capability. Its loader/skill substitution/account/model remain untested. Docker recipes/version matrices and account-backed Claude tests are welcome through [community contributions](../CONTRIBUTING.md).
+[Host plugins](host-plugins.md) provides dependency/setup commands for `scripts/check_claude_scaffold.py`. Claude uses synthetic callers and the actual MCP launcher only; its caller-isolation check requests `full=true` to inspect the stored session and inbox-only capability. Its loader/skill substitution/account/model remain untested. Docker recipes/version matrices and account-backed Claude tests are welcome through [community contributions](../CONTRIBUTING.md).
 
 Linux Goal tests replace the executable between operations, exercise a missing file and a redirected symlink, and verify same-path restoration after daemon restart, native re-pause and later approved rounds. The goal-controller image regression rewrites an equal-length executable while preserving its modification time and requires validation to reject the changed bytes, including filesystems that round consecutive writes into one timestamp tick.
 
@@ -163,19 +133,19 @@ The Python MCP probes allow at most 1 MiB per JSON line so the full tool catalog
 
 ## Installed release-candidate checks
 
-Both CI and [manual release preparation](release.md) install the same-run Linux/Windows npm tarballs on both platforms. They exercise packaged executables and npm global entry points, verify isolated profile selection and history through the authenticated Web UI, and refuse corrupted payloads. Manual preparation also checks the actual OpenCode loader with a simulated model and Codex MCP discovery through an isolated registry. Windows failures retain bounded diagnostics in a GitHub Actions artifact. Public npm and installed ChatGPT Desktop qualification require separate evidence.
+Both CI and [manual release preparation](release.md) install the same-run Linux/Windows npm tarball on both platforms. They exercise packaged executables and npm global entry points, verify isolated profile selection and history through the authenticated Web UI, and refuse corrupted payloads. Manual preparation also checks Codex MCP discovery through an isolated registry. Windows failures retain bounded diagnostics in a GitHub Actions artifact. Public npm and installed ChatGPT Desktop qualification require separate evidence.
 
 Run release regressions with `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts -p test_release.py -v`. Fixtures cover source/version fences, exact successful original candidates, stage identity and byte checks, read-only preview/check, public bytes and channels before GitHub writes, historical receipts and exact child dispatch/recovery. Run `node --test scripts/test_ci_artifacts.mjs` for cross-job repository/run/commit and byte inventory checks, including development/formal mode separation. Validate workflow syntax with actionlint. GitHub-hosted execution and account-backed npm approval require separate evidence.
 
 ## Windows native verification
 
-Windows behavior lives in `tests/windows.rs`, with portable library, delivery and integration checks alongside it. Coverage includes command arguments/exit codes, PowerShell/cmd, capped raw logs, split-output rules, detection/tails after the prefix cap, silence rearming/revision fences, daemon-independent monitoring/tree stop, bounded stop observation, default Web assets/auth/origin/control, tree cancellation/timeouts, runner-death containment, daemon stop/crash, MCP exit, cold-start capture-handle isolation, private DACL/junction refusal, bounded busy-pipe probing with connected-instance authentication, Node/Bun pipe owner/process fencing, malformed/duplicate pipes, inbox isolation, simulated ChatGPT Desktop routing/recovery/renewal and data-preserving offline maintenance. The installation fixture clears inherited `AJR_STATE_DIR` and host caller context so background execution cannot select the outer runtime's profile; an ambient-profile regression verifies this isolation. Current native results are in [implementation status](IMPLEMENTATION_STATUS.md).
+Windows behavior lives in `tests/windows.rs`, with portable library, delivery and integration checks alongside it. Coverage includes command arguments/exit codes, PowerShell/cmd, capped raw logs, split-output rules, detection/tails after the prefix cap, silence rearming/revision fences, daemon-independent monitoring/tree stop, bounded stop observation, default Web assets/auth/origin/control, tree cancellation/timeouts, runner-death containment, daemon stop/crash, MCP exit, cold-start capture-handle isolation, private DACL/junction refusal, bounded busy-pipe probing with connected-instance authentication, Plugin pipe owner/process fencing, malformed/duplicate pipes, inbox isolation, simulated ChatGPT Desktop routing/recovery/renewal and data-preserving offline maintenance. The installation fixture clears inherited `AJR_STATE_DIR` and host caller context so background execution cannot select the outer runtime's profile; an ambient-profile regression verifies this isolation. Current native results are in [implementation status](IMPLEMENTATION_STATUS.md).
 
 Cargo's Windows cleanup Job Object forbids breakaway. Native runtime and remote-observation fixtures share a launcher that starts their owned foreground daemons through local CIM under the same SID outside that job and tracks each exact process instance. Runner spawning uses native CreateProcess with inheritance disabled. Dedicated Windows tests exercise automatic CIM bootstrap, cold environment and identity isolation, host job destruction, daemon-crash restart without replay, nested restrictive jobs, direct-only refusal, policy/token/peer checks and authentication on the connected instance of a busy pipe. Tests keep state under the disposable source snapshot's ignored `.tmp/`. See [Windows operation](windows.md) and [ADR 0011](adr/0011-windows-native-runtime.md).
 
 Actual Windows Codex MCP/model acceptance has passed from a cold profile with no prestarted daemon, using `gpt-6.1-sol`/`low`; doctor reported `windows_cim`. The cold-profile MCP test passes under both SYSTEM and an ordinary interactive Windows user. Windows ChatGPT Desktop same-chat continuation is verified separately with GPT-6 Luna / Low and Full access. Account-free catalog discovery also passed with the original portable-plus-compatibility declarations. See [live evidence](live-e2e.md) for the version-specific result; credentials and raw transcripts stay out of reports/source.
 
-Windows installed-package reproduction uses `scripts/check_windows_packages.mjs`; see [release preparation](release.md). It tests actual npm installation/native execution, relocation/history preservation, embedded JS/CSS loading, unauthenticated API refusal, authenticated same-profile inspection and corrupt-payload refusal. For 0.1.10 it also exercises installed CLI rule creation, alert inspection, bounded stopping and offline inspection. Codex uses the original portable-plus-compatibility catalog with only registry transport replaced by a loopback fixture; OpenCode uses the real Bun package-name loader, MCP caller hook and public session API with a simulated model. A matching-session response and empty control session are required. This does not establish public npm availability or ChatGPT Desktop acceptance.
+Windows installed-package reproduction uses `scripts/check_windows_packages.mjs`; see [release preparation](release.md). It tests actual npm installation/native execution, relocation/history preservation, embedded JS/CSS loading, unauthenticated API refusal, authenticated same-profile inspection and corrupt-payload refusal. For 0.1.10 it also exercises installed CLI rule creation, alert inspection, bounded stopping and offline inspection. Codex uses the original portable-plus-compatibility catalog with only registry transport replaced by a loopback fixture. This does not establish public npm availability or ChatGPT Desktop acceptance.
 
 ## Data-maintenance verification
 

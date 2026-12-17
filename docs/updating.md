@@ -8,7 +8,6 @@ Use the route matching your original installation. Every update route preserves 
 |---|---|
 | Online ChatGPT Desktop / Codex CLI and plugin | [One-command online update](#one-command-online-update) |
 | CLI older than 0.1.14 or CLI-only | [Update the terminal command](#update-the-terminal-command) |
-| OpenCode V1 npm plugin | [Update OpenCode V1](#update-opencode-v1) |
 | Native local / source / offline plugin | [Update a native local or offline plugin](#update-a-native-local-or-offline-plugin) |
 | Downloaded Release ZIP marketplace | [Update a Release ZIP marketplace](#update-a-release-zip-marketplace) |
 | Known native cache or interrupted replacement | [Cache refresh](#cache-inspection-and-refresh) · [Interrupted operations](#compatibility-and-interrupted-operations) |
@@ -36,7 +35,7 @@ Requires a global CLI >= 0.1.14, Node.js 20+/npm, Codex CLI, and Git on `PATH` (
 |---|---|
 | `--to <x.y.z>` | Pin a specific published version (downgrades are refused) |
 | `--cli-only` | Update only the global CLI without touching host registrations (no Codex/Git needed) |
-| `--state-dir <abs-profile>` | Include a custom profile alongside the default Codex/OpenCode profiles |
+| `--state-dir <abs-profile>` | Include a custom profile alongside the default Codex profile |
 
 Only an unmodified official Git marketplace at a matching release tag is managed automatically. Local, ZIP, foreign, modified, or untagged marketplaces are preserved and refused—use their original route or `--cli-only`. Disabled plugins require host management because Codex CLI cannot reinstall them while keeping them disabled.
 
@@ -58,10 +57,6 @@ ajr --version
 ```
 
 In PowerShell, use `npm.cmd` and `ajr.cmd` if needed. After upgrading an older CLI, run `ajr update` to update the online plugin too, then reconnect the host.
-
-## Update OpenCode V1
-
-Keep `agent-job-relay-opencode-v1@latest` in `opencode.json`, finish active jobs, refresh the package via OpenCode's package management, and restart OpenCode. `ajr update` does not manage OpenCode packages. Your `opencode` profile is preserved; after a host restart, preview `relay_recover` if notifications need rebinding.
 
 ## Update a native local or offline plugin
 

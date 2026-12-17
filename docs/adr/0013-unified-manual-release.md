@@ -1,6 +1,6 @@
 # ADR 0013: immutable manual GitHub/npm release promotion
 
-This decision extends ADR 0010. The published npm identities are `agent-job-relay-runtime` and `agent-job-relay-opencode-v1`. Every release starts with an explicitly selected maintainer workflow on `main`.
+This decision extends ADR 0010. The npm package is `agent-job-relay-runtime`. Every release starts with an explicitly selected maintainer workflow on `main`.
 
 ## Decision
 
@@ -8,8 +8,8 @@ Cargo.toml is the version authority. The local finalizer checks unused-version e
 
 Prepare Release validates the manual event, repository, source revision and version availability. It verifies Linux/Windows native and installed packages and the Linux glibc baseline, then seals source/run/channel and complete payload hashes. Later operations verify the actual successful original run before reading its immutable artifact. Development package runs cannot produce a formal candidate. Candidates and receipts remain bound to their original provider and run.
 
-Preview and independent Check Release have read-only permissions. The npm publish job uses OIDC Trusted Publishing in the `release` environment and checks the CLI result against the sealed tarball. Explicit manual workflow selection authorizes publication. After an uncertain upload, consult the public registry and retry only with the original candidate. GitHub finalization requires both complete public npm tarballs and their channels to match before publishing the original assets. There is no cross-registry atomic transaction.
+Preview and independent Check Release have read-only permissions. The npm publish job uses OIDC Trusted Publishing in the `release` environment and checks the CLI result against the sealed tarball. Explicit manual workflow selection authorizes publication. After an uncertain upload, consult the public registry and retry only with the original candidate. GitHub finalization requires the public runtime tarball and its channel to match before publishing the original assets. There is no cross-registry atomic transaction.
 
-Release All defaults to preparation or reuse and read-only preview. Explicit publication dispatches direct npm publication, then GitHub finalization and independent verification in order. Finalization waits for both public versions and their sealed channel before verifying the tarball bytes. Child dispatch pins the source and exact Run ID, with a stable correlation key to recover an uncertain response without repeating the dispatch. A main revision change fences subsequent dispatch.
+Release All defaults to preparation or reuse and read-only preview. Explicit publication dispatches direct npm publication, then GitHub finalization and independent verification in order. Finalization waits for the public runtime version and its sealed channel before verifying the tarball bytes. Child dispatch pins the source and exact Run ID, with a stable correlation key to recover an uncertain response without repeating the dispatch. A main revision change fences subsequent dispatch.
 
 Candidate recovery is opt-in and admits only allowlisted release-tooling and documentation changes in a descendant commit. Existing tags, drafts, legacy publication receipts and assets are verified against the original candidate. Conflicting public bytes, channels or ownership stop the operation. An independent check adds isolated clean installation and verifies the original GitHub notes/assets/Tag; bounded read-only retries account for npm propagation. A failed phase leaves original candidate bytes and prior external outcomes intact.

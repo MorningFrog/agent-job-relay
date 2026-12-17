@@ -95,6 +95,6 @@ ajr ai delegate --tool agy --preference review --prompt "只读审查 README。"
 
 ## 新 CLI 接入
 
-内置 Codex、agy、Claude Code 和 OpenCode。OpenCode 使用 `provider/model` 和 `run --pure --format json`，模型目录没有列出推理等级时不接受显式等级。Claude 目录可能只提供别名，安装对应 SDK 后用 `ajr ai doctor --tool claude` 验证。SDK 可在专用状态目录中通过 `npm install --prefix <state-dir> --ignore-scripts --no-audit --no-fund @anthropic-ai/claude-agent-sdk` 安装。若需要全新的状态目录，先用所选 profile 运行 `ajr ai list` 创建私有目录。
+内置 Codex、agy、Claude Code。Claude 目录可能只提供别名，安装对应 SDK 后用 `ajr ai doctor --tool claude` 验证。SDK 可在专用状态目录中通过 `npm install --prefix <state-dir> --ignore-scripts --no-audit --no-fund @anthropic-ai/claude-agent-sdk` 安装。若需要全新的状态目录，先用所选 profile 运行 `ajr ai list` 创建私有目录。
 
 可通过 `ajr ai configure --tool custom --path <absolute-executable>` 注册一个受信任的本地适配程序。程序必须支持 `--version` 和 `models --json`，后者输出如 `[{"id":"tiny","name":"Tiny","provider":"local","efforts":["low"]}]`。运行时接收 `run --model <id> --mode read-only|workspace-edit`，可带 `--effort <level>` 和 `--session <uuid>`，从 stdin 读取 UTF-8 任务，完成时以零退出码和单个 JSON 对象返回，例如 `{"success":true,"model":"tiny","summary":"done","usage":{"input_tokens":12,"output_tokens":2}}`。可选字段有 `session_id`（规范 UUID）和 `cost_usd`。工具必须自行实现权限边界。不要注册来自不可信项目的程序。

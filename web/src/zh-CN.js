@@ -403,8 +403,6 @@ export default {
   "Review, then apply in the same terminal": "核对后在同一终端应用",
   "In ChatGPT Desktop, use the recorded launcher and state directory to run": "ChatGPT Desktop 使用记录的启动器和数据目录执行",
   ", then review the preview and run": "，核对后执行",
-  "In OpenCode, use": "OpenCode 使用",
-  "to preview and explicitly apply.": "预览并明确应用。",
   "Recovery instructions": "处理说明",
   "Applicable Goal revision: {expectedRevision}": "适用 Goal 版本 {expectedRevision}",
   "Check the native pause or restore result in the originating chat. If the outcome is uncertain, verify it with the host.": "请在原聊天核对原生暂停或恢复的结果。控制结果不确定时请先通过宿主核实。",

@@ -10,11 +10,11 @@ Choose a guide by task below. Version-specific verification records and the proj
 
 | Task / 任务 | Guide / 文档 |
 |---|---|
-| Install published CLI or ChatGPT Desktop / Codex / OpenCode plugins / 安装已发布版本 | [Installation](installation.md) |
+| Install published CLI or ChatGPT Desktop / Codex plugins / 安装已发布版本 | [Installation](installation.md) |
 | Build and install a local plugin from source / 从源码安装本地插件 | [Source install](source-install.md) · [中文教程](source-install.zh-CN.md) |
 | Windows setup, automatic daemon startup, and binding permissions / Windows 安装与权限 | [Windows guide](windows.md) |
 | Cross-build the experimental macOS ARM64 runtime / 交叉构建实验性 macOS ARM64 运行时 | [macOS ARM64 development](macos-arm64.md) |
-| Develop or verify OpenCode / Claude Code adapters / 接入与验证其他宿主 | [Host plugins](host-plugins.md) |
+| Develop or verify Claude Code adapters / 接入与验证其他宿主 | [Host plugins](host-plugins.md) |
 
 ## Capabilities & boundaries / 功能与边界
 
@@ -42,7 +42,7 @@ Choose a guide by task below. Version-specific verification records and the proj
 
 | Task / 任务 | Guide / 文档 |
 |---|---|
-| Update online, OpenCode, or native installations / 更新已发布包或原生本地安装 | [Updating & repair](updating.md) |
+| Update online or native installations / 更新已发布包或原生本地安装 | [Updating & repair](updating.md) |
 | Refresh a known native cache or repair an interrupted replacement / 缓存刷新与中断修复 | [Cache refresh](updating.md#cache-inspection-and-refresh) · [Repair](updating.md#compatibility-and-interrupted-operations) |
 | Remove CLI, plugin, or standalone MCP configuration / 卸载与移除配置 | [Uninstalling](uninstalling.md) |
 | Understand archival, disk policy, backups, and restore / 归档、容量、备份与恢复 | [Data maintenance](data-maintenance.md) |
@@ -73,4 +73,4 @@ Installation success, tool discovery, host acceptance (`accepted_by_host`), and 
 | Edit and export project icons / 图标维护 | [Icon guide](../assets/icons/README.md) |
 | Prepare, publish, or verify a release / 维护者发布与核验 | [Release guide](release.md) · [Script index](../scripts/README.md) |
 
-Package-specific notes: [npm runtime](../packages/runtime/README.md), [ChatGPT Desktop / Codex](../plugins/chatgpt/README.md), and [OpenCode V1](../plugins/opencode-v1/README.md).
+Package-specific notes: [npm runtime](../packages/runtime/README.md), [ChatGPT Desktop / Codex](../plugins/chatgpt/README.md).

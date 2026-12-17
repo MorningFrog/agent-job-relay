@@ -20,7 +20,7 @@ AgentJobRelay 让耗时命令和常驻后台服务独立于 AI 聊天连接运�
 - **内置 Web UI 与 CLI 任务面板：** 在终端或随包 Web 面板（支持英文与简体中文）中实时查看输出、搜索历史任务与保留日志、配置持久输出／静默／时长规则以及停止任务。见[监控与 Web UI](docs/runtime-monitoring.md)。
 - **远程任务与 CI 观察：** 通过 SSH/stdio 在固定身份的远端运行时启动或附加命令、将远端告警直接回传原聊天，或只读观察固定的 GitHub Actions attempt。见[远程任务](docs/remote-execution.md)。
 - **Codex 会话恢复（实验性）：** 账户额度恢复后自动续接已启用的聊天，或在额度耗尽时预先排队新的普通／Goal 聊天文本与图片。见 [Codex 会话管理](docs/codex-sessions.md)。
-- **[本地 AI 任务委托](docs/ai-delegation.md)（需 0.1.34 或更高版本）：** 查询 Codex、Antigravity、Claude Code 和 OpenCode 提供的模型。经用户授权，可将任务交给独立 CLI 会话并检查结果。Claude 模型发现需要可选的 Agent SDK。Git 变更在执行后核查。
+- **[本地 AI 任务委托](docs/ai-delegation.md)（需 0.1.34 或更高版本）：** 查询 Codex、Antigravity、Claude Code 提供的模型。经用户授权，可将任务交给独立 CLI 会话并检查结果。Claude 模型发现需要可选的 Agent SDK。Git 变更在执行后核查。
 - **自动数据维护：** 自动归档已完成历史、滚动保留校验备份并监控磁盘余量，同时保护活动任务与既有记录。见[数据维护](docs/data-maintenance.md)。
 
 ## 快速开始
@@ -45,19 +45,7 @@ npm install --global --ignore-scripts --registry=https://registry.npmjs.org agen
 ajr ui
 ```
 
-`ajr` 默认使用在线 ChatGPT/Codex 的数据目录；使用 `ajr opencode` 选择 OpenCode。
-
-### OpenCode V1（实验性）
-
-在 `opencode.json` 中添加以下插件（保留其他已有插件），然后重启 OpenCode：
-
-```json
-{
-  "plugin": ["agent-job-relay-opencode-v1@latest"]
-}
-```
-
-匹配的原生运行时会随插件自动安装。请勿重复配置另一个 `agent_job_relay` MCP 条目。见 [OpenCode 配置](docs/installation.md#opencode-v1)。
+`ajr` 默认使用在线 ChatGPT/Codex 的数据目录。
 
 ## 日常使用
 
@@ -100,7 +88,7 @@ ajr stop <job-id>                              # 优雅停止任务或本地服�
 | 更新 CLI 与插件 | `ajr update --dry-run` | `ajr update` |
 | 卸载 CLI 与插件 | `ajr uninstall --dry-run` | `ajr uninstall` |
 
-操作完成后请重启或重连宿主。`ajr uninstall` 始终保留任务历史、日志与备份；有活动任务时会拒绝卸载，除非显式传入 `--force` 先停止任务。OpenCode、离线包及旧版 CLI（< 0.1.14）请见[更新指南](docs/updating.md)与[卸载指南](docs/uninstalling.md)。
+操作完成后请重启或重连宿主。`ajr uninstall` 始终保留任务历史、日志与备份；有活动任务时会拒绝卸载，除非显式传入 `--force` 先停止任务。离线包及旧版 CLI（< 0.1.14）请见[更新指南](docs/updating.md)与[卸载指南](docs/uninstalling.md)。
 
 ## 平台与宿主支持
 
@@ -111,7 +99,6 @@ ajr stop <job-id>                              # 优雅停止任务或本地服�
 | macOS ARM64 (Apple Silicon) | 实验性 | 用户已在 0.1.28 上验证任务续接；目前仅通过[开发构建](docs/macos-arm64.md)提供 |
 | ChatGPT Desktop (Linux / Windows) | 已验证（实验接口） | 通过宿主私有接口实现同聊天续接，详见[实测记录](docs/live-e2e.md) |
 | Codex CLI | 支持（仅收件箱） | 提供完整 MCP 工具与持久收件箱，不自动续接模型 |
-| OpenCode V1 | 实验性 | 已用真实加载器与模拟模型验证；真实模型提供方验证仍待补充 |
 | Claude Code | 开发框架（仅收件箱） | 欢迎社区测试与 PR，暂不支持自动续接 |
 
 Intel macOS 与其他 ARM 平台暂不支持。具体能力与版本验证边界见[功能与支持](docs/features.md)和[实测记录](docs/live-e2e.md)。
@@ -132,4 +119,4 @@ Intel macOS 与其他 ARM 平台暂不支持。具体能力与版本验证边界
 
 ## 参与贡献与许可证
 
-欢迎社区测试和 PR——尤其欢迎 Claude Code、OpenCode 真实模型提供方以及更多宿主版本的验证。项目通过 npm 与自建插件市场分发（独立于官方插件目录）。采用 [MIT](LICENSE) 许可证。
+欢迎社区测试和 PR——尤其欢迎 Claude Code 以及更多宿主版本的验证。项目通过 npm 与自建插件市场分发（独立于官方插件目录）。采用 [MIT](LICENSE) 许可证。

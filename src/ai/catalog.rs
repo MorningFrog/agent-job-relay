@@ -7,7 +7,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
-pub const TOOLS: [&str; 5] = ["codex", "agy", "claude", "opencode", "custom"];
+pub const TOOLS: [&str; 4] = ["codex", "agy", "claude", "custom"];
 #[derive(Clone, Default, Deserialize, rmcp::schemars::JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct Query {
@@ -164,7 +164,6 @@ pub(super) fn profile(tool: &str) -> String {
     names.extend(match tool {
         "codex" => vec!["CODEX_HOME"],
         "claude" => vec!["CLAUDE_CONFIG_DIR", "ANTHROPIC_BASE_URL"],
-        "opencode" => vec!["OPENCODE_CONFIG", "OPENCODE_CONFIG_DIR"],
         _ => vec!["GEMINI_CLI_HOME", "ANTIGRAVITY_CLI_HOME"],
     });
     let env: Vec<_> = names
@@ -256,7 +255,6 @@ pub async fn discover(config: &Config, q: Query, models: bool) -> Result<Value> 
                     "codex"=>("text","jsonl","sandbox"),
                     "claude"=>("text","json","tools"),
                     "agy"=>("stream-json","stream-json","plan"),
-                    "opencode"=>("text","jsonl","plan"),
                     _=>("text","json","adapter")
                 };
                 row["adapter"]=json!({"stdin":input,"stdout":output,"review":review,"exact_session":true,"strict_path_isolation":false});

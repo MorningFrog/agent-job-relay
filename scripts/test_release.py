@@ -172,7 +172,7 @@ class ReleaseTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name) / "source"
         self.root.mkdir()
-        files = ["Cargo.toml", "Cargo.lock", "plugins/chatgpt/plugin.json", "plugins/chatgpt/.codex-plugin/plugin.json", "plugins/agent-job-relay/plugin.json", "plugins/chatgpt/mcp.json", "plugins/chatgpt/.mcp.json", "plugins/chatgpt/relay", "plugins/chatgpt/relay.cmd", "packages/runtime/package.json", "plugins/opencode-v1/package.json"]
+        files = ["Cargo.toml", "Cargo.lock", "plugins/chatgpt/plugin.json", "plugins/chatgpt/.codex-plugin/plugin.json", "plugins/agent-job-relay/plugin.json", "plugins/chatgpt/mcp.json", "plugins/chatgpt/.mcp.json", "plugins/chatgpt/relay", "plugins/chatgpt/relay.cmd", "packages/runtime/package.json"]
         for name in files:
             target = self.root / name
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -261,12 +261,6 @@ class ReleaseTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "runtime pin mismatch"):
                     metadata.source_metadata(self.root)
             path.write_text(original)
-        path = self.root / "plugins/opencode-v1/package.json"
-        doc = json.loads(path.read_text())
-        doc["dependencies"][metadata.PACKAGES["runtime"]] = "0.0.1"
-        path.write_text(json.dumps(doc))
-        with self.assertRaisesRegex(ValueError, "exact Cargo"):
-            metadata.source_metadata(self.root)
         for text in ["# Changes\n## [Unreleased]\n- Future\n", f"## [{self.version}]\n\n### Fixed\n", f"## [{self.version}]\n- One\n## [{self.version}]\n- Two\n"]:
             with self.assertRaises(ValueError):
                 metadata.changelog_notes(text, self.version)
@@ -504,9 +498,9 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(calls[-1], ["cargo", "test", "--all-targets", "--locked"])
         self.assertFalse(any(argv[:2] == ["cargo", "build"] for argv in calls))
 
-    def test_local_publication_inventory_refuses_tags_drafts_and_either_package(self):
+    def test_local_publication_inventory_refuses_tags_drafts_and_runtime(self):
         repo = {"full_name": actions.REPOSITORY, "permissions": {"push": True}}
-        for conflict in ("local-tag", "remote-tag", "draft", "receipt", "runtime", "opencode", "permission", "transport"):
+        for conflict in ("local-tag", "remote-tag", "draft", "receipt", "runtime", "permission", "transport"):
             with self.subTest(conflict=conflict):
                 responses = [repo, [{"ref": f"refs/tags/v{self.version}"}] if conflict == "remote-tag" else []]
                 responses.append([{"tag_name": f"v{self.version}", "draft": conflict == "draft", "assets": [{"name": "npm-publish-receipt-123-1-runtime.json"}] if conflict == "receipt" else []}] if conflict in ("draft", "receipt") else [])
@@ -518,7 +512,7 @@ class ReleaseTests(unittest.TestCase):
                         finalizer.check_available(self.version, self.root)
         with patch.object(finalizer, "capture", return_value=b""), patch.object(finalizer, "github", side_effect=[repo, [{"ref": f"refs/tags/v{self.version}0"}], []]), patch.object(finalizer, "registry_version", return_value=None) as registry:
             finalizer.check_available(self.version, self.root)
-        self.assertEqual(registry.call_count, 2)
+        self.assertEqual(registry.call_count, 1)
 
     def test_source_snapshot_covers_edits_untracked_deletions_and_ignored_outputs(self):
         root = self.root / "snapshot"
@@ -598,6 +592,12 @@ class ReleaseTests(unittest.TestCase):
                 else:
                     with self.assertRaises(ValueError):
                         actions.candidate_run("123")
+
+    def test_candidate_rejects_additional_checksummed_npm_package(self):
+        (self.directory / "extra.tgz").write_bytes(b"extra package")
+        metadata.write_checksums(self.directory)
+        with self.assertRaisesRegex(ValueError, "only the runtime"):
+            metadata.check_candidate(self.directory, self.root)
 
     def test_changed_assets_and_rewritten_checksums_are_refused(self):
         notes = self.directory / "release-notes.md"
@@ -728,17 +728,15 @@ class ReleaseTests(unittest.TestCase):
                 npm.assert_called_once()
                 summary.assert_called_once()
 
-    def test_partial_publish_reports_first_ack_and_does_not_repeat_uncertain_upload(self):
-        first = self.publish_receipt()
+    def test_publish_does_not_repeat_uncertain_upload(self):
         failed = actions.CommandError(["npm", "publish"], 1, "E409")
         env = {"npm_config_userconfig": str(self.root / "npmrc")}
-        with patch.object(actions, "validate", return_value=self.candidate), patch.object(actions, "check_registry_selection", return_value=dict.fromkeys(metadata.PACKAGES)), patch.object(actions, "find_release", return_value=None), patch.object(actions, "npm_environment") as credentials, patch.object(actions, "command", side_effect=[json.dumps(first), failed]) as npm, patch.object(actions, "summary") as summary, patch.object(actions, "draft_release") as draft:
+        with patch.object(actions, "validate", return_value=self.candidate), patch.object(actions, "check_registry_selection", return_value=dict.fromkeys(metadata.PACKAGES)), patch.object(actions, "find_release", return_value=None), patch.object(actions, "npm_environment") as credentials, patch.object(actions, "command", side_effect=failed) as npm, patch.object(actions, "summary"), patch.object(actions, "draft_release") as draft:
             credentials.return_value.__enter__.return_value = env
             with self.assertRaisesRegex(ValueError, "E409.*Check Trusted Publisher settings"):
                 actions.publish_npm(self.directory, "123")
         self.assertEqual([call.args[0][2].name for call in npm.call_args_list],
                          [self.meta[key]["tarball"] for key in metadata.PACKAGES])
-        self.assertIn(first["name"], summary.call_args_list[1].args[0])
         draft.assert_not_called()
 
     def test_conflicting_public_version_stops_before_draft_or_upload(self):
@@ -749,9 +747,9 @@ class ReleaseTests(unittest.TestCase):
 
     def test_publish_skips_public_versions_and_preserves_legacy_receipts(self):
         for public, receipt in (({}, set()), (None, {"runtime"})):
-            with self.subTest(public=public, receipt=receipt), patch.object(actions, "validate", return_value=self.candidate), patch.object(actions, "check_registry_selection", return_value={"runtime": public, "opencode": None}), patch.object(actions, "find_release", return_value={"draft": True, "_accepted_npm_packages": receipt}), patch.object(actions, "npm_environment"), patch.object(actions, "publish_package") as publish, patch.object(actions, "summary"):
+            with self.subTest(public=public, receipt=receipt), patch.object(actions, "validate", return_value=self.candidate), patch.object(actions, "check_registry_selection", return_value={"runtime": public}), patch.object(actions, "find_release", return_value={"draft": True, "_accepted_npm_packages": receipt}), patch.object(actions, "npm_environment"), patch.object(actions, "publish_package") as publish, patch.object(actions, "summary"):
                 actions.publish_npm(self.directory, "123")
-            self.assertEqual([c.args[0]["name"] for c in publish.call_args_list], [metadata.PACKAGES["opencode"]])
+            publish.assert_not_called()
 
     def test_foreign_release_and_assets_are_preserved(self):
         with patch.object(actions, "check_tag"), patch.object(actions, "github", return_value=[{**self.draft(), "body": "foreign"}]), patch.object(actions, "upload_release_asset") as mutation:
@@ -939,7 +937,7 @@ class ReleaseTests(unittest.TestCase):
             server.server_close()
             thread.join()
 
-    def test_finalization_requires_both_public_tarballs_and_channels_before_any_write(self):
+    def test_finalization_requires_public_tarball_and_channel_before_any_write(self):
         with patch.object(actions, "validate", return_value=self.candidate), patch.object(actions, "wait_for_public_versions"), patch.object(actions, "verify_public_bytes", side_effect=ValueError("conflicting bytes")), patch.object(actions, "github") as mutation, patch.object(actions, "command") as commands:
             with self.assertRaisesRegex(ValueError, "conflicting bytes"):
                 actions.finalize(self.directory, "123")
@@ -1014,7 +1012,7 @@ class ReleaseTests(unittest.TestCase):
                     self.assertFalse(old_cache.exists())
                 self.assertIn("--prefer-online", argv)
                 self.assertIn("--ignore-scripts", argv)
-                self.assertEqual(argv[-2:], [f"{name}@{self.version}" for name in metadata.PACKAGES.values()])
+                self.assertEqual(argv[-1:], [f"{name}@{self.version}" for name in metadata.PACKAGES.values()])
                 installs.append((root, cache))
                 (root / "partial-install").touch()
                 cache.mkdir(parents=True)
@@ -1026,7 +1024,7 @@ class ReleaseTests(unittest.TestCase):
         with self.registry_clock() as sleep, patch.dict(os.environ, credentials), patch.object(actions, "request", side_effect=self.public_download), patch.object(actions.subprocess, "run", side_effect=run), patch.object(actions, "github") as github, patch.object(actions, "summary"):
             actions.verify_public(self.directory)
         self.assertEqual(len(installs), 2)
-        self.assertEqual(len(commands), 4)
+        self.assertEqual(len(commands), 3)
         self.assertEqual(sleep.call_count, 1)
         self.assertTrue(all(not path.exists() for pair in installs for path in pair))
         github.assert_not_called()
@@ -1055,20 +1053,17 @@ class ReleaseTests(unittest.TestCase):
                 run.assert_called_once()
                 sleep.assert_not_called()
 
-    def test_public_native_version_and_import_failures_are_not_retried(self):
-        for failed_step in ("version", "import"):
-            def run(argv, **_kwargs):
-                if "--version" in argv:
-                    return subprocess.CompletedProcess(argv, 0, "wrong version" if failed_step == "version" else f"agent-job-relay {self.version}", "")
-                if "--input-type=module" in argv:
-                    return subprocess.CompletedProcess(argv, 1, "", "npm error code ETARGET")
-                return subprocess.CompletedProcess(argv, 0, "", "")
+    def test_public_native_version_failure_is_not_retried(self):
+        def run(argv, **_kwargs):
+            if "--version" in argv:
+                return subprocess.CompletedProcess(argv, 0, "wrong version", "")
+            return subprocess.CompletedProcess(argv, 0, "", "")
 
-            with self.subTest(step=failed_step), self.registry_clock() as sleep, patch.object(actions, "request", side_effect=self.public_download), patch.object(actions.subprocess, "run", side_effect=run) as commands, patch.object(actions, "summary"):
-                with self.assertRaises((ValueError, actions.CommandError)):
-                    actions.verify_public(self.directory)
-                self.assertEqual(sum(call.args[0][:2] == ["npm", "install"] for call in commands.call_args_list), 1)
-                sleep.assert_not_called()
+        with self.registry_clock() as sleep, patch.object(actions, "request", side_effect=self.public_download), patch.object(actions.subprocess, "run", side_effect=run) as commands, patch.object(actions, "summary"):
+            with self.assertRaises((ValueError, actions.CommandError)):
+                actions.verify_public(self.directory)
+            self.assertEqual(sum(call.args[0][:2] == ["npm", "install"] for call in commands.call_args_list), 1)
+            sleep.assert_not_called()
 
     def test_public_tarball_conflict_stops_before_install_without_retry(self):
         def download(url, **kwargs):
@@ -1100,8 +1095,7 @@ class ReleaseTests(unittest.TestCase):
         with self.registry_clock() as sleep, patch.object(actions, "request", side_effect=download), patch.object(actions, "check_channel", side_effect=channel) as tags, patch.object(actions, "summary"):
             actions.verify_public_bytes(self.directory, self.meta, channel="next")
         sleep.assert_called_once_with(5)
-        self.assertEqual(attempts[self.meta["opencode"]["tarball"]], 1)
-        self.assertEqual(tags.call_count, 2)
+        self.assertEqual(tags.call_count, 1)
 
     def test_missing_tarball_times_out_before_creating_a_github_release(self):
         def download(url, **kwargs):
@@ -1353,7 +1347,7 @@ class ReleaseTests(unittest.TestCase):
             return True
 
         def channel(name, *_args):
-            if name == self.meta["opencode"]["name"] and actions.time.monotonic() < 305:
+            if name == self.meta["runtime"]["name"] and actions.time.monotonic() < 305:
                 return {}
             return {"next": self.version}
 
@@ -1365,7 +1359,7 @@ class ReleaseTests(unittest.TestCase):
     def test_finalization_times_out_without_publishing_github(self):
         runtime = self.meta["runtime"]["name"]
         with self.registry_clock() as sleep, patch.object(actions, "validate", return_value=self.candidate), patch.object(actions, "public_package", side_effect=lambda entry: None if entry["name"] == runtime else True), patch.object(actions, "check_channel", side_effect=lambda name, *_: {"next": self.version} if name == runtime else {}), patch.object(actions, "draft_release") as draft, patch.object(actions, "summary"):
-            with self.assertRaisesRegex(ValueError, r"agent-job-relay-runtime@.*metadata unavailable, agent-job-relay-opencode-v1 channel next has not selected"):
+            with self.assertRaisesRegex(ValueError, r"agent-job-relay-runtime@.*metadata unavailable"):
                 actions.finalize(self.directory, "123")
         self.assertEqual(sum(call.args[0] for call in sleep.call_args_list), actions.REGISTRY_METADATA_TIMEOUT)
         draft.assert_not_called()

@@ -7,7 +7,7 @@ try {
   const args = process.argv.slice(2);
   const env = { ...process.env };
   env.AJR_NPM_LAUNCHER = "1";
-  if (["codex", "opencode"].includes(args[0])) {
+  if (args[0] === "codex") {
     const host = args.shift();
     // Native --state-dir remains an explicit override after the host selector.
     env.AJR_STATE_DIR = defaultStateDir(host);

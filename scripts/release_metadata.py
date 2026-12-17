@@ -10,8 +10,8 @@ import tomllib
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
-PACKAGES = {"runtime": "agent-job-relay-runtime", "opencode": "agent-job-relay-opencode-v1"}
-PACKAGE_PATHS = {"runtime": "packages/runtime", "opencode": "plugins/opencode-v1"}
+PACKAGES = {"runtime": "agent-job-relay-runtime"}
+PACKAGE_PATHS = {"runtime": "packages/runtime"}
 PLUGIN_MANIFESTS = ("plugins/chatgpt/plugin.json", "plugins/chatgpt/.codex-plugin/plugin.json", "plugins/agent-job-relay/plugin.json")
 RUNTIME_LAUNCHERS = ("plugins/chatgpt/.mcp.json", "plugins/chatgpt/mcp.json", "plugins/chatgpt/relay", "plugins/chatgpt/relay.cmd")
 
@@ -89,8 +89,6 @@ def source_metadata(root=REPO, *, allow_unreleased=False, contents=None):
         require(not package.get("private") and not package.get("scripts"), f"{name} must be public without lifecycle scripts")
         require(package["publishConfig"]["registry"] == "https://registry.npmjs.org" and package["publishConfig"]["access"] == "public", "Unexpected npm publication destination")
         require(package["repository"]["url"] == "git+https://github.com/MorningFrog/agent-job-relay.git", "npm provenance repository mismatch")
-        if key == "opencode":
-            require(package["dependencies"][PACKAGES["runtime"]] == selected, "OpenCode must pin the exact Cargo runtime version")
     for relative in PLUGIN_MANIFESTS:
         require(json.loads(read(relative))["version"] == selected, f"{relative} version mismatch")
     pin = f"agent-job-relay-runtime@{selected}"
@@ -141,10 +139,6 @@ def release_version_updates(selected, root=REPO):
         text = read(relative)
         doc = json.loads(text)
         changed = doc.get("version") != selected
-        if relative == f"{PACKAGE_PATHS['opencode']}/package.json":
-            require(PACKAGES["runtime"] in doc["dependencies"], "Missing OpenCode runtime dependency")
-            changed |= doc["dependencies"][PACKAGES["runtime"]] != selected
-            doc["dependencies"][PACKAGES["runtime"]] = selected
         require("version" in doc, f"Missing version in {relative}")
         doc["version"] = selected
         newline = "\r\n" if "\r\n" in text else "\n"
@@ -194,6 +188,7 @@ def check_candidate(directory, root=REPO, *, allow_development=False):
     require(allow_development or not meta.get("development", False), "Development-only packages cannot be promoted; prepare a finalized release candidate")
     source = source_metadata(root, allow_unreleased=allow_development)
     require(meta["version"] == source["version"], "Candidate/source version mismatch")
+    require({p.name for p in directory.glob("*.tgz")} == {meta["runtime"]["tarball"]}, "Expected only the runtime npm tarball")
     for key, name in PACKAGES.items():
         entry = meta[key]
         require(entry["name"] == name and entry["version"] == meta["version"], "Candidate package identity mismatch")
@@ -210,10 +205,10 @@ def check_candidate(directory, root=REPO, *, allow_development=False):
 def release_notes(meta, root=REPO, *, allow_development=False):
     notes = source_metadata(root, allow_unreleased=allow_development)["notes"]
     notes += f"\n## Distribution\n\nLinux x86_64/glibc >= {meta['minimumGlibc']} and Windows x86_64; Node.js 20+ for npm plugins. macOS/ARM are unsupported.\n\n"
-    notes += "OpenCode V1 is experimental; its actual-loader checks use a simulated model. ChatGPT Desktop uses an experimental private continuation interface. A self-hosted marketplace is not an official directory listing.\n\n"
+    notes += "ChatGPT Desktop uses an experimental private continuation interface. A self-hosted marketplace is not an official directory listing.\n\n"
     for name in PACKAGES.values():
         notes += f"- [{name}@{meta['version']}](https://www.npmjs.com/package/{name}/v/{meta['version']})\n"
-    notes += "\nSee release.json for package identities and SHA256SUMS for asset integrity. Persistent task profiles remain outside plugin/npm caches.\n"
+    notes += "\nSee release.json for runtime metadata and SHA256SUMS for asset integrity. Persistent task profiles remain outside plugin/npm caches.\n"
     return notes
 
 

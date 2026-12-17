@@ -303,7 +303,6 @@ test("notification recovery prioritizes the original Goal and defers binding com
   } });
   assert.ok(binding.includes("恢复通知绑定"));
   assert.ok(binding.includes("original profile") && binding.includes("--apply"));
-  assert.ok(binding.includes("relay_recover"));
 });
 
 test("a waiting Goal shows one next step and keeps host acceptance distinct from Agent execution", () => {

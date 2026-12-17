@@ -1,6 +1,6 @@
 ---
 name: background-jobs
-description: Use AgentJobRelay for user-requested AI delegation (Gemini via agy, Codex, Claude Code, OpenCode), durable local background commands and persistent background services (such as a local preview web server that can be cleanly stopped later) in Claude Code. Experimental inbox-only framework; no automatic wake or verified Claude session continuation.
+description: Use AgentJobRelay for user-requested AI delegation (Gemini via agy, Codex, Claude Code), durable local background commands and persistent background services (such as a local preview web server that can be cleanly stopped later) in Claude Code. Experimental inbox-only framework; no automatic wake or verified Claude session continuation.
 ---
 
 This framework has no live Claude Code verification. Community testers and PRs are welcome; report host version, loader/tool discovery, caller routing and command/result evidence separately. Linux is the verified core runtime. See the repository's host-plugin guide for setup and acceptance.

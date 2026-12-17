@@ -2,7 +2,7 @@
 
 [Documentation index](README.md) · [Command reference](commands.md) · [Updating](updating.md)
 
-Examples below use `ajr` (the online ChatGPT/Codex profile). Substitute `ajr opencode` or your native offline launcher as appropriate, keeping the original profile.
+Examples below use `ajr` (the online ChatGPT/Codex profile). Substitute your native offline launcher as appropriate, keeping the original profile.
 
 ## Schema upgrades
 

@@ -9,7 +9,7 @@ runs:
       run: |
         cargo fmt --check
         npm test --prefix web
-        node --test scripts/test_online_update.mjs scripts/test_online_uninstall.mjs scripts/test_ci_artifacts.mjs scripts/test_opencode_ready.mjs scripts/test_ci_tests.mjs
+        node --test scripts/test_online_update.mjs scripts/test_online_uninstall.mjs scripts/test_ci_artifacts.mjs scripts/test_ci_tests.mjs
     - name: Lint native code and tests
       shell: bash
       run: cargo clippy --all-targets --locked -- -D warnings

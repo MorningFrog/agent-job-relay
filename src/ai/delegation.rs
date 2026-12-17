@@ -377,7 +377,7 @@ pub(crate) async fn prepare(store: &Store, spec: &StartSpec) -> Result<Option<Pl
         let session = prev.ai.as_ref().unwrap()["result"]["session_id"]
             .as_str()
             .context("no verified target session")?;
-        validate_session(&plan.binary.tool, session)?;
+        validate_session(session)?;
         plan.session_id = Some(session.to_owned());
         plan.verify(&store.config)?;
         let policy = catalog::settings(&store.config, &plan.binary.tool)?;
@@ -471,19 +471,10 @@ pub(crate) fn pinned(job: &Job) -> Result<Plan> {
     )?)
 }
 
-fn validate_session(tool: &str, id: &str) -> Result<()> {
-    if tool == "opencode" {
-        ensure!(
-            id.starts_with("ses_")
-                && id.len() > 4
-                && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_'),
-            "invalid OpenCode session"
-        );
-    } else {
-        ensure!(
-            uuid::Uuid::parse_str(id)?.to_string() == id,
-            "expected a canonical session UUID"
-        );
-    }
+fn validate_session(id: &str) -> Result<()> {
+    ensure!(
+        uuid::Uuid::parse_str(id)?.to_string() == id,
+        "expected a canonical session UUID"
+    );
     Ok(())
 }

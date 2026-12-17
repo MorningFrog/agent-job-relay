@@ -12,7 +12,7 @@ const send = (token, body, signal) => postJson("/api/ai", body, token, fetch, si
 const id = row => row.instance ?? row.tool;
 
 function toolName(tool, t) {
-  return { agy: "Antigravity CLI", claude: "Claude Code", codex: "Codex", opencode: "OpenCode", custom: t("Custom CLI") }[tool] ?? tool;
+  return { agy: "Antigravity CLI", claude: "Claude Code", codex: "Codex", custom: t("Custom CLI") }[tool] ?? tool;
 }
 
 function status(row, t) {

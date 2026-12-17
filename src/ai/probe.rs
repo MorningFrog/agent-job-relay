@@ -36,34 +36,19 @@ fn strings(list: &Value, key: Option<&str>) -> Vec<String> {
         .map(String::from)
         .collect()
 }
-fn parse_lines(tool: &str, text: &str) -> Vec<Model> {
+fn parse_agy(text: &str) -> Vec<Model> {
     text.lines()
         .filter_map(|line| {
-            let (id, name) = if tool == "agy" {
-                line.split_once(char::is_whitespace)?
-            } else {
-                if !line.contains('/') {
-                    return None;
-                }
-                (line, line)
-            };
+            let (id, name) = line.split_once(char::is_whitespace)?;
             let efforts = id
                 .rsplit_once('-')
-                .filter(|(_, e)| {
-                    tool == "agy"
-                        && matches!(*e, "none" | "low" | "medium" | "high" | "xhigh" | "max")
-                })
+                .filter(|(_, e)| matches!(*e, "none" | "low" | "medium" | "high" | "xhigh" | "max"))
                 .map(|(_, e)| vec![e.to_owned()])
                 .unwrap_or_default();
             Some(Model {
                 id: id.into(),
                 name: name.trim().into(),
-                provider: if tool == "agy" {
-                    "antigravity"
-                } else {
-                    id.split('/').next()?
-                }
-                .into(),
+                provider: "antigravity".into(),
                 efforts,
             })
         })
@@ -146,14 +131,12 @@ pub(super) async fn list(binary: &Instance, root: &Path) -> Result<Listing> {
             )
         }
         "claude" => (claude(binary, root).await?, "supportedModels"),
-        tool => {
+        "agy" => {
             let mut cmd = Command::new(&binary.path);
             cmd.arg("models");
-            (
-                parse_lines(tool, &output(cmd, root, &binary.tool).await?),
-                "models",
-            )
+            (parse_agy(&output(cmd, root, &binary.tool).await?), "models")
         }
+        _ => anyhow::bail!("unknown AI tool"),
     };
     ensure!(
         !models.is_empty() && models.len() <= 4096,
@@ -234,8 +217,7 @@ mod tests {
     use super::*;
     #[test]
     fn specific_effort_never_selects_a_different_edition() {
-        let models = parse_lines(
-            "agy",
+        let models = parse_agy(
             "gemini-4-neon-high\tGemini 4 Neon (High)\ngemini-4-neon-xhigh\tGemini 4 Neon (XHigh)",
         );
         let found: Vec<_> = models

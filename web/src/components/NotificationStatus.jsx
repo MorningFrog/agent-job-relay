@@ -78,7 +78,6 @@ function RecoveryDetails({ recovery, plan, action }) {
       <p>{t("Review, then apply in the same terminal")}</p>
       <pre className="log">{recoveryCommand(recovery.desktop_apply, recovery.shell)}</pre>
     </> : <p>{t("In ChatGPT Desktop, use the recorded launcher and state directory to run") + " "}<code>connect --recover</code>{t(", then review the preview and run") + " "}<code>connect --recover --apply</code>{t(".")}</p>}
-    <p>{t("In OpenCode, use") + " "}<code>relay_recover</code>{" " + t("to preview and explicitly apply.")}</p>
   </FeedbackDisclosure>;
   if (!attentionActions.has(action)) return null;
   return <FeedbackDisclosure title={t("Recovery instructions")}>

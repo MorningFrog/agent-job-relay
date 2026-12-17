@@ -6,7 +6,7 @@ Only maintainers initiate releases. Release All and its standalone Prepare Relea
 
 ## Current release handoff
 
-[GitHub Release 0.1.34](https://github.com/MorningFrog/agent-job-relay/releases/tag/v0.1.34) is public and both npm packages are on `latest`. Use the [original Prepare Release run 49722228517](https://github.com/MorningFrog/agent-job-relay/actions/runs/49722228517) for verification. The next version prepared locally is 0.1.35. Manual candidate preparation and publication are pending. The push workflow builds development packages only. Formal preparation and publication require separate manual actions. [Release verification](IMPLEMENTATION_STATUS.md#current-verification)
+[GitHub Release 0.1.34](https://github.com/MorningFrog/agent-job-relay/releases/tag/v0.1.34) is public and the runtime is on `latest`. Use the [original Prepare Release run 49722228517](https://github.com/MorningFrog/agent-job-relay/actions/runs/49722228517) for verification. The current source has Unreleased changes. Select an unused version before formal preparation. The push workflow builds development packages only. Formal preparation and publication require separate manual actions. [Release verification](IMPLEMENTATION_STATUS.md#current-verification)
 
 ## Prepare and review
 
@@ -18,18 +18,18 @@ Preparation uses a repository Actions token for source/API reads. The local fina
 
 ## Publish and verify
 
-Configure npm Trusted Publisher for both `agent-job-relay-runtime` and `agent-job-relay-opencode-v1` with repository `MorningFrog/agent-job-relay`, workflow `release-publish.yml` and environment `release`. Enable direct `npm publish` for both packages. Replace a stage-only connection if npm requires recreating it to change permissions. The npm publish job exchanges its GitHub OIDC identity for short-lived npm access. Restrict the GitHub `release` environment to `main` and leave required reviewers and wait timers unset for unattended execution after dispatch. See [npm Trusted Publishing](https://docs.npmjs.com/trusted-publishers/) and [GitHub deployment environments](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments).
+Configure npm Trusted Publisher for `agent-job-relay-runtime` with repository `MorningFrog/agent-job-relay`, workflow `release-publish.yml` and environment `release`. Enable direct `npm publish` for the runtime. Replace a stage-only connection if npm requires recreating it to change permissions. The npm publish job exchanges its GitHub OIDC identity for short-lived npm access. Restrict the GitHub `release` environment to `main` and leave required reviewers and wait timers unset for unattended execution after dispatch. See [npm Trusted Publishing](https://docs.npmjs.com/trusted-publishers/) and [GitHub deployment environments](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments).
 
 1. To authorize publication, run **Release All** on `main` and uncheck **Dry run**. Enter the reviewed **Prepare Release** Run ID to publish the same bytes. Leaving the field empty builds and previews a new candidate before publishing.
-2. The npm publish job submits the exact runtime archive first, then the OpenCode archive. Its summary records each submitted SHA-256 and the sealed channel. No per-release npm confirmation is required.
-3. Finalize and **Check Release** allow up to six minutes for both versions and their sealed channel to become visible. A metadata timeout identifies the pending packages and channels. They retry missing tarball downloads for up to two minutes, verify the complete tarballs against the candidate and recheck both channels. A digest mismatch fails verification. **Check Release** also verifies clean npm installation, the tag, notes and assets.
+2. The npm publish job submits the exact runtime archive. Its summary records each submitted SHA-256 and the sealed channel. No per-release npm confirmation is required.
+3. Finalize and **Check Release** allow up to six minutes for the runtime version and its sealed channel to become visible. A metadata timeout identifies the pending packages and channels. They retry missing tarball downloads for up to two minutes, verify the runtime tarball against the candidate and recheck its channel. A digest mismatch fails verification. **Check Release** also verifies clean npm installation, the tag, notes and assets.
 
 The standalone workflows can run each phase separately for inspection or recovery.
 
 | Operation | Authority | Expected result |
 |---|---|---|
 | **Publish Release**, `publish` | Read-only GitHub token and job-scoped OIDC in `release` | Publish the sealed tarballs to the recorded npm channel |
-| **Publish Release**, `finalize` | GitHub `release` environment and repository token with contents write | Verify both complete public npm tarballs and their channels, then publish the matching GitHub Release and candidate assets |
+| **Publish Release**, `finalize` | GitHub `release` environment and repository token with contents write | Verify the public runtime tarball and its channel, then publish the matching GitHub Release and candidate assets |
 | **Check Release** | Read-only repository token | Independently verify public tarballs, channel, clean npm installation, GitHub Tag, notes and assets. Any retained legacy upload receipts are checked against their original Actions runs |
 
 ## Recover the original candidate
@@ -38,6 +38,6 @@ Use **Re-run failed jobs** for failures on the same revision. The coordinator re
 
 After an uncertain npm publish result, inspect the public version and retry with the original Prepare Release Run ID. The npm publish job skips matching public versions and preserves earlier upload receipts. A staged version left by the prior workflow can be reviewed and approved through that original workflow if it conflicts with direct publication. Finalize preserves matching draft assets and published bytes. If public registry propagation delays Check Release, rerun only that read-only check.
 
-After updating release tooling, supply the original Prepare Release Run ID and enable `recover_candidate` on the updated `main`. If both npm packages are already public on the sealed channel, run **Publish Release** with `operation=finalize`, then run **Check Release** with the same candidate and recovery setting. Otherwise use a new **Release All**. A rerun of the earlier workflow uses its original checkout.
+After updating release tooling, supply the original Prepare Release Run ID and enable `recover_candidate` on the updated `main`. If the runtime is already public on the sealed channel, run **Publish Release** with `operation=finalize`, then run **Check Release** with the same candidate and recovery setting. Otherwise use a new **Release All**. A rerun of the earlier workflow uses its original checkout.
 
 Use `recover_candidate` only for a descendant of the original revision whose diff is limited to the release-tooling and documentation allowlist. Runtime, build/package inputs, version or CHANGELOG changes require a new unused version. Preserve published notes, dates, tags, candidate bytes and receipts. An incomplete or failed verification never authorizes a rebuild or replacement of public artifacts.

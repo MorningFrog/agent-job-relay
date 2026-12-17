@@ -26,7 +26,7 @@ async fn store() -> (tempfile::TempDir, Store) {
 }
 fn registration(endpoint: PathBuf, session: &str, instance: &str) -> Registration {
     Registration {
-        agent_kind: "opencode".into(),
+        agent_kind: "test-host".into(),
         session_id: session.into(),
         instance_id: instance.into(),
         host_id: "owned-plugin".into(),

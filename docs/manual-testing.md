@@ -166,14 +166,14 @@ Expected: the last command fails with a modified-file error, leaving your edit a
 
 ## Published self-hosted marketplace
 
-The two npm packages and GitHub Release are public. Candidate and clean public-registry installation checks pass; a loopback-registry pass alone is not online ChatGPT Desktop UI acceptance. To qualify the latest published runtime and its matching marketplace, use a clean supported Linux ChatGPT Desktop profile:
+To qualify the latest published runtime and its matching marketplace, use a clean supported Linux ChatGPT Desktop profile:
 
 1. Confirm Node.js 20+/npm, Codex CLI and Git are on PATH. Follow [latest published installation](installation.md#chatgpt-desktop--codex): install the global CLI, then run `ajr update`. Restart ChatGPT Desktop and choose the **AgentJobRelay** marketplace. Expected: one AgentJobRelay entry matching the resolved published version, with an explicit experimental Linux/Windows support description.
 2. Install/enable it in a new local chat and invoke `job_doctor`. Expected: actual MCP connectivity and the reviewed packaged version; no developer executable path is requested. CLI loader discovery alone is insufficient.
 3. Ask for a harmless short background command and completion in that chat. Expected: a fresh current-terminal binding, one job/run, correct result and correlated completion/continuation. Distinguish admission from observed execution. An unrelated chat must receive nothing.
 4. Inspect the selected persistent profile before and after host refresh/removal. Expected: state stays outside caches and history is retained. `ajr uninstall` stops idle daemons by default and refuses active work unless explicitly stopped with `--force`; manual host removal does not stop daemons. If migrating an offline installation, explicitly review its recorded state rather than accepting a new profile as a repair.
 
-Clean public-registry installation is verified separately from online ChatGPT Desktop UI acceptance. Version-specific Linux/Windows live evidence is in [live verification](live-e2e.md); Windows uses Full access. OpenCode real-provider/restart and Claude account-backed checks remain in [host plugins](host-plugins.md).
+Clean public-registry installation is verified separately from online ChatGPT Desktop UI acceptance. Version-specific Linux/Windows live evidence is in [live verification](live-e2e.md); Windows uses Full access. Claude account-backed checks remain in [host plugins](host-plugins.md).
 
 ## Windows automatic startup
 

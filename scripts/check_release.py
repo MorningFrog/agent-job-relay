@@ -47,7 +47,6 @@ def main():
     parser.add_argument("--release", type=Path, required=True)
     parser.add_argument("--binary", type=Path, default=REPO / "target/release/agent-job-relay")
     parser.add_argument("--codex", help="Also check the actual Codex marketplace loader")
-    parser.add_argument("--opencode", type=Path, help="Also check actual OpenCode and simulated-model continuation")
     args = parser.parse_args()
     release = args.release.resolve(strict=True)
     meta = json.loads((release / "release.json").read_text())
@@ -76,15 +75,10 @@ def main():
 
     # A tiny loopback registry serves only our unpublished runtime. No production
     # registry, token, npm account, version or dist-tag is written.
-    candidates = {}
-    tarballs = {}
-    for key in ("runtime", "opencode"):
-        entry = meta[key]
-        tarball = release / entry["tarball"]
-        with tarfile.open(tarball) as archive:
-            package = json.load(archive.extractfile("package/package.json"))
-        candidates[entry["name"]] = (entry, package)
-        tarballs[tarball.name] = tarball
+    entry = meta["runtime"]
+    tarball = release / entry["tarball"]
+    with tarfile.open(tarball) as archive:
+        package = json.load(archive.extractfile("package/package.json"))
 
     class Registry(BaseHTTPRequestHandler):
         def log_message(self, *_args):
@@ -92,13 +86,12 @@ def main():
 
         def do_GET(self):
             path = unquote(self.path.split("?", 1)[0]).strip("/")
-            if path in candidates:
-                entry, package = candidates[path]
+            if path == entry["name"]:
                 data = {**package, "dist": {"tarball": f"http://127.0.0.1:{self.server.server_port}/{entry['tarball']}", "integrity": entry["integrity"]}}
                 content = json.dumps({"name": entry["name"], "dist-tags": {"latest": entry["version"]}, "versions": {entry["version"]: data}}).encode()
                 mime = "application/json"
-            elif path in tarballs:
-                content, mime = tarballs[path].read_bytes(), "application/octet-stream"
+            elif path == tarball.name:
+                content, mime = tarball.read_bytes(), "application/octet-stream"
             else:
                 # Public dependency metadata stays on its real registry; never
                 # forward credentials or accept arbitrary upstream destinations.
@@ -139,20 +132,19 @@ def main():
         return ui
 
     try:
-        command(["npm", "install", "--prefix", installed, "--ignore-scripts", "--no-audit", "--no-fund", "--registry=https://registry.npmjs.org", release / meta["runtime"]["tarball"], release / meta["opencode"]["tarball"]], "npm-install")
+        command(["npm", "install", "--prefix", installed, "--ignore-scripts", "--no-audit", "--no-fund", "--registry=https://registry.npmjs.org", tarball], "npm-install")
         if command(["node", cli, "--version"], "version").strip() != f"agent-job-relay {meta['version']}":
             raise RuntimeError("installed native version mismatch")
         short_cli = tuple(map(int, meta["version"].split("."))) >= (0, 1, 11)
         if short_cli:
             prefix = root / "global"
-            command(["npm", "install", "--global", "--prefix", prefix, "--ignore-scripts", "--no-audit", "--no-fund", release / meta["runtime"]["tarball"]], "npm-global-install")
+            command(["npm", "install", "--global", "--prefix", prefix, "--ignore-scripts", "--no-audit", "--no-fund", tarball], "npm-global-install")
             env["PATH"] = str(prefix / "bin") + os.pathsep + env["PATH"]
             if command(["ajr", "--version"], "short-version").strip() != f"agent-job-relay {meta['version']}":
                 raise RuntimeError("npm did not register the short command")
             for argv, expected, name in [
                 (["ajr", "doctor"], codex_state, "short-profile"),
                 (["ajr", "codex", "doctor"], codex_state, "short-explicit-codex"),
-                (["ajr", "opencode", "doctor"], root / "agent-job-relay/opencode", "short-opencode"),
                 (["agent-job-relay", "doctor"], root / "agent-job-relay", "long-default-profile"),
             ]:
                 if json.loads(command(argv, name))["state_dir"] != str(expected):
@@ -175,37 +167,35 @@ def main():
             if tuple(map(int, meta["version"].split("."))) >= (0, 1, 14):
                 online_update = check_online_update(root, prefix, env, meta, url, command, short_job_id)
         # Exercise profile persistence after moving the installed npm payload.
-        job_id = json.loads(command(["node", cli, "opencode", "start", "--cwd", home, "--", "/usr/bin/printf", "packaged-runtime"], "start"))["job"]["job_id"]
-        require_completed_job(command, ["node", cli, "opencode"], job_id, "wait")
+        job_id = json.loads(command(["node", cli, "start", "--cwd", home, "--", "/usr/bin/printf", "packaged-runtime"], "start"))["job"]["job_id"]
+        require_completed_job(command, ["node", cli], job_id, "wait")
         moved = root / "relocated-runtime"
         shutil.copytree(cli.parent, moved)
-        status = json.loads(command(["node", moved / "cli.mjs", "opencode", "status", job_id], "relocated-status"))
+        status = json.loads(command(["node", moved / "cli.mjs", "status", job_id], "relocated-status"))
         if status["status"] != "completed" or status["exit_code"] != 0:
             raise RuntimeError("relocation did not retain original job history")
         bundled_ui = False
         if tuple(map(int, meta["version"].split("."))) >= (0, 1, 10):
-            check_ui(["node", moved / "cli.mjs", "opencode"], job_id, "relocated-ui")
+            check_ui(["node", moved / "cli.mjs"], job_id, "relocated-ui")
             bundled_ui = True
-        command(["node", moved / "cli.mjs", "opencode", "daemon", "stop"], "stop")
+        command(["node", moved / "cli.mjs", "daemon", "stop"], "stop")
         corrupt = moved / "native/linux-x64/agent-job-relay"
         with corrupt.open("ab") as stream:
             stream.write(b"invalid")
         command(["node", moved / "cli.mjs", "--version"], "corrupt-refused", expected=1)
         if "integrity validation" not in (root / "corrupt-refused.stderr").read_text():
             raise RuntimeError("corrupt payload was not refused before execution")
-        if args.opencode:
-            command(["python3", REPO / "scripts/check_opencode_plugin.py", "--binary", args.binary.resolve(), "--opencode", args.opencode.resolve(), "--plugin-spec", f"{meta['opencode']['name']}@{meta['version']}", "--registry", url], "opencode")
         if args.codex:
             asyncio.run(check_codex(args.binary.resolve(), args.codex, release / meta["marketplace"], url))
         report = {"result": "passed", "version": meta["version"], "npm_tarball_install": True, "npm_global_short_cli": short_cli, "online_update": online_update, "bundled_ui": bundled_ui, "native_integrity_refusal": True, "relocation_preserves_history": True,
-                  "opencode": "actual loader and simulated model" if args.opencode else "not requested", "codex": "actual marketplace loader with loopback registry" if args.codex else "not requested", "publication": "none"}
+                  "codex": "actual marketplace loader with loopback registry" if args.codex else "not requested", "publication": "none"}
         (root / "report.json").write_text(json.dumps(report, indent=2) + "\n")
         print(json.dumps({**report, "report": str(root / "report.json")}))
     finally:
         if short_job_id:
             command(["node", cli, "--state-dir", codex_state, "daemon", "stop"], "short-cleanup-stop")
         if cli.exists() and job_id:
-            command(["node", cli, "opencode", "daemon", "stop"], "cleanup-stop")
+            command(["node", cli, "daemon", "stop"], "cleanup-stop")
         registry.shutdown()
         registry.server_close()
 

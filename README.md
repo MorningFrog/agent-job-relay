@@ -20,7 +20,7 @@ AgentJobRelay runs long-running commands and persistent background services inde
 - **Built-in Web UI & CLI task manager:** Inspect live terminal output, search task history and retained logs, configure persistent output/silence/elapsed rules, and stop jobs from CLI or the bundled Web UI (English and Simplified Chinese). See [monitoring and Web UI](docs/runtime-monitoring.md).
 - **Remote tasks & CI observation:** Launch or attach to commands on a pinned remote runtime over SSH/stdio, forward remote alerts to your chat, or observe an existing GitHub Actions attempt read-only. See [remote execution](docs/remote-execution.md).
 - **Codex session recovery (experimental):** Automatically continue opted-in chats after account quota resets, or queue prompts and images for new ordinary or Goal chats while quota is exhausted. See [Codex sessions](docs/codex-sessions.md).
-- **[Local AI delegation](docs/ai-delegation.md) (requires 0.1.34 or later):** Discover models in Codex, Antigravity, Claude Code and OpenCode. With user authorization, hand off work to an independent CLI session and inspect the result. Claude discovery requires the optional Agent SDK. Git checks run after execution.
+- **[Local AI delegation](docs/ai-delegation.md) (requires 0.1.34 or later):** Discover models in Codex, Antigravity and Claude Code. With user authorization, hand off work to an independent CLI session and inspect the result. Claude discovery requires the optional Agent SDK. Git checks run after execution.
 - **Automatic data maintenance:** Archives completed history, rotates verified local backups, and guards against low disk space while preserving history and active work. See [data maintenance](docs/data-maintenance.md).
 
 ## Quick start
@@ -45,19 +45,7 @@ npm install --global --ignore-scripts --registry=https://registry.npmjs.org agen
 ajr ui
 ```
 
-`ajr` targets the online ChatGPT/Codex profile by default; use `ajr opencode` for OpenCode.
-
-### OpenCode V1 (experimental)
-
-Add the plugin to `opencode.json` (keeping existing plugins) and restart OpenCode:
-
-```json
-{
-  "plugin": ["agent-job-relay-opencode-v1@latest"]
-}
-```
-
-The matching native runtime is bundled automatically. Do not configure a duplicate `agent_job_relay` MCP entry. See [OpenCode setup](docs/installation.md#opencode-v1).
+`ajr` targets the online ChatGPT/Codex profile by default.
 
 ## Everyday use
 
@@ -100,7 +88,7 @@ For the online ChatGPT Desktop / Codex installation:
 | Update CLI & plugin | `ajr update --dry-run` | `ajr update` |
 | Remove CLI & plugin | `ajr uninstall --dry-run` | `ajr uninstall` |
 
-Restart or reconnect your host afterward. `ajr uninstall` always retains task history, logs, and backups, and refuses to remove the runtime while jobs are active unless you pass `--force` to stop them first. See [updating](docs/updating.md) (including OpenCode, offline bundles, and CLI versions older than 0.1.14) and [uninstalling](docs/uninstalling.md).
+Restart or reconnect your host afterward. `ajr uninstall` always retains task history, logs, and backups, and refuses to remove the runtime while jobs are active unless you pass `--force` to stop them first. See [updating](docs/updating.md) (including offline bundles and CLI versions older than 0.1.14) and [uninstalling](docs/uninstalling.md).
 
 ## Platform & host support
 
@@ -111,7 +99,6 @@ Restart or reconnect your host afterward. `ajr uninstall` always retains task hi
 | macOS ARM64 (Apple Silicon) | Experimental | Task continuation user-verified on 0.1.28; available via [development build](docs/macos-arm64.md) only |
 | ChatGPT Desktop (Linux / Windows) | Verified (experimental API) | Same-chat continuation via a private host interface; see [live evidence](docs/live-e2e.md) |
 | Codex CLI | Supported (inbox-only) | Full MCP tools and durable inbox; no automatic model continuation |
-| OpenCode V1 | Experimental | Verified with actual loader and simulated model; real-provider checks open |
 | Claude Code | Scaffold (inbox-only) | Community testing and PRs welcome; no automatic continuation yet |
 
 Intel macOS and other ARM platforms are not supported. See [features & support](docs/features.md) and [live verification](docs/live-e2e.md) for version-specific evidence.
@@ -132,4 +119,4 @@ Browse the full **[Documentation Index / 文档导航](docs/README.md)**, or jum
 
 ## Contributing & license
 
-Community testing and pull requests are welcome—especially for Claude Code, OpenCode with real providers, and additional host versions. Packages are distributed via npm and a self-hosted marketplace (independent of official plugin directories). Licensed under [MIT](LICENSE).
+Community testing and pull requests are welcome—especially for Claude Code and additional host versions. Packages are distributed via npm and a self-hosted marketplace (independent of official plugin directories). Licensed under [MIT](LICENSE).

@@ -8,7 +8,7 @@ on:
         required: true
         type: string
       operation:
-        description: Preview read-only, publish exact npm tarballs, or finalize GitHub
+        description: Preview read-only, publish the exact npm tarball, or finalize GitHub
         type: choice
         default: preview
         options: [preview, publish, finalize]
@@ -80,7 +80,7 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/release-candidate
       - run: env -u ACTIONS_ID_TOKEN_REQUEST_TOKEN -u ACTIONS_ID_TOKEN_REQUEST_URL npm install --global --ignore-scripts --registry=https://registry.npmjs.org npm@11.21.1
-      - name: Publish exact tarballs with npm Trusted Publishing
+      - name: Publish exact tarball with npm Trusted Publishing
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 scripts/release_actions.py publish --candidate-run-id "$CANDIDATE_RUN_ID"
@@ -99,7 +99,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - uses: ./.github/actions/release-candidate
-      - name: Publish GitHub only after both public npm tarballs and channels match
+      - name: Publish GitHub only after the public npm tarball and channel match
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 scripts/release_actions.py finalize --candidate-run-id "$CANDIDATE_RUN_ID"

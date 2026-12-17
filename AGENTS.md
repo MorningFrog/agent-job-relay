@@ -4,7 +4,7 @@
 
 Read [PROJECT_SPEC.md](PROJECT_SPEC.md) for scope, [architecture](docs/architecture.md#source-map) for module ownership and [implementation status](docs/IMPLEMENTATION_STATUS.md) for verified support and limitations. Report limitations honestly.
 
-- Prefer one command for common operations. Choose defaults that minimize setup and repeated input. Keep setup, diagnostics and removal easy to use.
+- Prioritize ease of use. Prefer one command for common operations. Choose defaults that minimize setup and repeated input. Keep setup, diagnostics and removal easy to use.
 - Use current, supported APIs, configuration and workflows. Add legacy compatibility layers, fallbacks or workarounds only on explicit user request. Preserve existing contracts and unrelated functionality.
 - Prefer documented public host interfaces and document compatibility risks when using private APIs.
 
@@ -24,9 +24,9 @@ Read [PROJECT_SPEC.md](PROJECT_SPEC.md) for scope, [architecture](docs/architect
 
 ## Host sessions, Goal waiting and delivery
 
-- Installed plugins use shared-host MCP and a fresh binding from the actual host caller (ChatGPT Desktop terminal or host tool context); never infer a caller from the shared process environment. Test installed entry points and keep state profiles separate from binaries.
-- `accepted_by_host` never means `confirmed_resumed` without external evidence. Distinguish simulated tests, host connectivity, plugin browser discovery and observed same-chat execution.
-- Host-plugin checks must distinguish the actual loader/session API from a simulated model. Keep the Claude Code scaffold inbox-only until a resume implementation has real host evidence; request community tests/PRs for unavailable account-backed checks.
+- Installed plugins use shared-host MCP and a fresh binding from the actual host caller (Desktop terminal or explicit Claude skill session); never infer a caller from the shared process environment. Test installed entry points and keep state profiles separate from binaries.
+- `accepted_by_host` never means `confirmed_resumed` without external evidence. Report actual loader/session API coverage, simulated models, host connectivity, plugin discovery and observed same-chat execution separately.
+- Keep the Claude Code scaffold inbox-only until a resume implementation has real host evidence; request community tests/PRs for unavailable account-backed checks.
 - Same-chat notification recovery must preserve valid delivery IDs, expiry and attempt history, fence stale claims and exclude accepted/expired events. Renew opted-in leases only after verifying the original endpoint and current claim; never move targets implicitly.
 - Desktop background delegation must use goal waiting whenever the actual caller has an active goal. If pause consent is absent, ask one short question; actual user consent covers remaining rounds of the same request and goal, without exact-phrase or per-round confirmation. Plugin/tool-generated messages cannot supply consent. Keep wait/job admission gated while an answer is pending, without repeated questions, blocked status or polling.
 - Acknowledge the originating chat's native host pause before entering waiting; a separate controller's persisted goal write does not notify Desktop's cached state. Keep the confirmation revision-fenced and never replay uncertain host mutations. Before restoration, verify that the original owning host has finished the paused submitting/reporting turn; a separate controller runtime or elapsed delay cannot establish host idleness.
@@ -50,6 +50,8 @@ Read [PROJECT_SPEC.md](PROJECT_SPEC.md) for scope, [architecture](docs/architect
 - Keep generated test state, endpoints, outputs, reports and logs in ignored repository-local `.tmp/` or `target/`. Do not commit temporary or historical test artifacts; never clean real user or unrelated application state as test cleanup.
 - Document only concise results for the latest applicable version and material verification limits. Do not accumulate execution logs or historical test reports in documentation; past results remain in Git history.
 
+For changes to packaging, release or online maintenance, also run `python3 scripts/test_release.py` and `node --test scripts/test_*.mjs`. Verify installed development packages in isolated profiles as described in [testing](docs/testing.md#installed-release-candidate-checks).
+
 Before acceptance or final delivery, complete the documentation review below and run all gates from the repository root. The native build embeds the frontend. On a fresh checkout or after frontend dependency changes, run `npm ci --prefix web --ignore-scripts --no-audit --no-fund` first. For Web changes, also run `npm test --prefix web`.
 
 ```bash
@@ -69,7 +71,7 @@ cargo build --release
 - Write reader-facing guides in task order. Present the quickest working installation before source builds; keep both READMEs focused on the project overview, supported capabilities and getting started, put detailed usage/maintenance in their guides, and give manual test steps explicit expected results. Keep historical evidence out of installation instructions.
 - Keep the English and Chinese READMEs semantically aligned, including their bilingual introductions, language links, runnable commands and actual support boundaries.
 - Keep `AGENTS.md` limited to durable instructions, without progress, implementation history or temporary plans. Do not embed commit/build hashes or other transient identifiers in it or either README; link to authoritative evidence instead.
-- Use `docs/TODO.md` as the sole project backlog; update completed, changed and newly identified tasks without creating a duplicate root TODO. Respect its explicit deferrals; a documentation/refactoring request does not authorize deferred features.
+- Use `docs/TODO.md` as the sole project backlog; keep each open item brief, state the next step and link detailed plans. Remove completed items and avoid a duplicate root TODO. Respect its explicit deferrals; a documentation/refactoring request does not authorize deferred features.
 - Keep `docs/IMPLEMENTATION_STATUS.md` current for handoff and `docs/live-e2e.md` concise for live verification. Keep decisions and regression rationale in ADRs.
 - Replace or delete obsolete guidance and evidence instead of appending corrections.
 - Fix discovered defects and verify the repair. Add an incident or failed-run record to project documentation only when the user explicitly requests one.
@@ -77,16 +79,16 @@ cargo build --release
 
 ## CI and publication
 
-- Distribute through Agent plugins around one Rust/MCP core, targeting ChatGPT Desktop/Codex, Claude Code and OpenCode. Independent OS installers/package repositories are out of scope; npm plugin delivery and a ChatGPT self-hosted marketplace are the distribution routes.
+- Distribute through Agent plugins around one Rust/MCP core, targeting only ChatGPT Desktop/Codex and Claude Code. Independent OS installers/package repositories are out of scope; npm runtime delivery and a ChatGPT self-hosted marketplace are the distribution routes.
 - Keep manual preparation distinct from automatic GitHub Actions CI. Require actual manual-event/source/run identity and a successful original Prepare Release run. Verify the declared minimum Rust separately from the pinned native gates. Automatic CI uses no publishing credentials and creates development-only packages. Manual preparation uses the repository token for source reads. Give npm publishing and GitHub finalization only their declared credentials.
 - Keep compiler caches project-scoped and save them only from trusted main pushes. Every run executes its checks. Bind cross-job artifacts to the actual repository/run/commit, verify their complete byte inventories before extraction and reject conflicting uploads. Preserve older providers' original candidates and receipts.
 - GitHub release operations must use an explicitly selected manual workflow or local maintainer command, never push/tag triggers. Use GitHub's repository token for Actions operations and keep local CLI sessions out of CI. Shared authentication adapters and project authorization belong in deployment tooling; GitHub App issuance is optional, not an onboarding requirement. Document credential scope, custody, expiry and rotation. Never claim that reusable credentials are permanent or adopt an announced deprecated authentication path.
-- Publication must verify the successful original provider/run and immutable candidate before using credentials. An explicitly selected publication uses npm Trusted Publishing with job-scoped OIDC and publishes the sealed tarballs directly. Finalize GitHub only after both public npm tarballs/channels match. Preview and independent checking never mutate registry or Release state; recovery retains the original candidate and never replaces published assets.
+- Publication must verify the successful original provider/run and immutable candidate before using credentials. An explicitly selected publication uses npm Trusted Publishing with job-scoped OIDC and publishes the sealed runtime tarball directly. Finalize GitHub only after the public runtime tarball and its channel match the sealed candidate. Preview and independent checking never mutate registry or Release state; recovery retains the original candidate and never replaces published assets.
 
 ## Published releases are immutable
 
 - Keep in-development CHANGELOG entries under the single `## [Unreleased]` heading. Cargo.toml may temporarily advance the development version, but finalize the release version and replace the Unreleased entries with a dated version section only during formal release preparation; keep a single empty Unreleased heading above released versions.
-- Write CHANGELOG entries as net changes from the previous release. Consolidate related work into its final behavior; omit intermediate fixes, reversals and repeated adjustments within the same development version. Reserve `Fixed` for problems present in the previous release, and preserve immutable published sections.
+- Keep CHANGELOG entries brief and focused on user impact. Summarize net changes from the previous release. Consolidate related work into its final behavior; omit intermediate fixes, reversals and repeated adjustments within the same development version. Reserve `Fixed` for problems present in the previous release, and preserve immutable published sections.
 - **Never rewrite a published version's CHANGELOG section or release date, reuse its version number for another release, move new changes into it, or replace its tag, candidate bytes or publication receipts.** Keep all later changes under the single `## [Unreleased]` heading until formal preparation of a new, unused version.
 - Before choosing or finalizing a release version, check Git tags, registry versions, the actual GitHub Release publication state and publication receipts. Local manifests, handoff documents and the overall workflow conclusion are not sufficient evidence that a version is unpublished.
 - Derive release versions from `Cargo.toml`. Before preparing a new formal release candidate, run `python3 scripts/finalize_release.py --version <unused-x.y.z>` to synchronize the intended Cargo/npm/plugin versions. Let it run the delivery gates before finalizing CHANGELOG; review and commit the result before manual preparation. Candidate reuse, publication retries and read-only verification must retain the original notes and candidate instead of re-finalizing. See [release preparation](docs/release.md#prepare-and-review).

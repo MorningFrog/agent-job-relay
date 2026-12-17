@@ -147,59 +147,53 @@ def main():
             validate_macos_image(macos_image, descriptor, version, args.expected_revision)
         except ValueError as error:
             parser.error(str(error))
-    packages = [("runtime", REPO / "packages/runtime"), ("opencode", REPO / "plugins/opencode-v1")]
     with tempfile.TemporaryDirectory(prefix="pack-", dir=temporary) as temp:
         stage = Path(temp)
         artifacts = stage / "artifacts"
         artifacts.mkdir()
         metadata = {}
-        for key, source in packages:
-            package = json.loads((source / "package.json").read_text())
-            if package["version"] != version or package.get("private") or package.get("scripts"):
-                parser.error("release package version/private/scripts mismatch")
-            destination = stage / key
-            destination.mkdir()
-            package["os"] = ["linux", "win32"] if windows_image else ["linux"]
-            if macos_image:
-                package["os"].append("darwin")
-                package["cpu"] = ["x64", "arm64"]
-            (destination / "package.json").write_text(json.dumps(package, indent=2) + "\n")
-            for name in package["files"]:
-                if name in ("native", "LICENSE"):
-                    continue
-                if Path(name).name != name:
-                    parser.error("npm source files must use flat allowlisted paths")
-                path = source / name
-                if not path.is_file() or path.is_symlink():
-                    parser.error(f"release source must be a regular file: {path}")
-                shutil.copy2(path, destination / name)
-            shutil.copy2(REPO / "LICENSE", destination / "LICENSE")
-            if key == "runtime":
-                native = destination / "native/linux-x64/agent-job-relay"
-                native.parent.mkdir(parents=True)
-                native.write_bytes(image)
-                native.chmod(0o755)
-                for entry in package["bin"].values():
-                    (destination / entry).chmod(0o755)
-                targets = {"linux-x64": {"minimumGlibc": ".".join(map(str, glibc)), "sha256": hashlib.sha256(image).hexdigest()}}
-                if windows_image:
-                    windows_native = destination / "native/win32-x64/agent-job-relay.exe"
-                    windows_native.parent.mkdir(parents=True)
-                    windows_native.write_bytes(windows_image)
-                    targets["win32-x64"] = {"sha256": hashlib.sha256(windows_image).hexdigest()}
-                if macos_image:
-                    macos_native = destination / "native/darwin-arm64/agent-job-relay"
-                    macos_native.parent.mkdir(parents=True)
-                    macos_native.write_bytes(macos_image)
-                    macos_native.chmod(0o755)
-                    targets["darwin-arm64"] = {"sha256": hashlib.sha256(macos_image).hexdigest(), "minimumMacOS": "11.0", "validation": "untested"}
-                (destination / "native/manifest.json").write_text(json.dumps({"format": 2, "version": version, "targets": targets}, indent=2) + "\n")
-            else:
-                runtime_name = metadata["runtime"]["name"]
-                if package["dependencies"].get(runtime_name) != version:
-                    parser.error("OpenCode must depend on the exact matching runtime version")
-            packed = json.loads(run(["npm", "pack", "--ignore-scripts", "--json", "--cache", temporary / "npm-cache", "--pack-destination", artifacts], cwd=destination))[0]
-            metadata[key] = {"name": package["name"], "version": version, "tarball": packed["filename"], "integrity": packed["integrity"]}
+        source = REPO / "packages/runtime"
+        package = json.loads((source / "package.json").read_text())
+        if package["version"] != version or package.get("private") or package.get("scripts"):
+            parser.error("release package version/private/scripts mismatch")
+        destination = stage / "runtime"
+        destination.mkdir()
+        package["os"] = ["linux", "win32"] if windows_image else ["linux"]
+        if macos_image:
+            package["os"].append("darwin")
+            package["cpu"] = ["x64", "arm64"]
+        (destination / "package.json").write_text(json.dumps(package, indent=2) + "\n")
+        for name in package["files"]:
+            if name in ("native", "LICENSE"):
+                continue
+            if Path(name).name != name:
+                parser.error("npm source files must use flat allowlisted paths")
+            path = source / name
+            if not path.is_file() or path.is_symlink():
+                parser.error(f"release source must be a regular file: {path}")
+            shutil.copy2(path, destination / name)
+        shutil.copy2(REPO / "LICENSE", destination / "LICENSE")
+        native = destination / "native/linux-x64/agent-job-relay"
+        native.parent.mkdir(parents=True)
+        native.write_bytes(image)
+        native.chmod(0o755)
+        for entry in package["bin"].values():
+            (destination / entry).chmod(0o755)
+        targets = {"linux-x64": {"minimumGlibc": ".".join(map(str, glibc)), "sha256": hashlib.sha256(image).hexdigest()}}
+        if windows_image:
+            windows_native = destination / "native/win32-x64/agent-job-relay.exe"
+            windows_native.parent.mkdir(parents=True)
+            windows_native.write_bytes(windows_image)
+            targets["win32-x64"] = {"sha256": hashlib.sha256(windows_image).hexdigest()}
+        if macos_image:
+            macos_native = destination / "native/darwin-arm64/agent-job-relay"
+            macos_native.parent.mkdir(parents=True)
+            macos_native.write_bytes(macos_image)
+            macos_native.chmod(0o755)
+            targets["darwin-arm64"] = {"sha256": hashlib.sha256(macos_image).hexdigest(), "minimumMacOS": "11.0", "validation": "untested"}
+        (destination / "native/manifest.json").write_text(json.dumps({"format": 2, "version": version, "targets": targets}, indent=2) + "\n")
+        packed = json.loads(run(["npm", "pack", "--ignore-scripts", "--json", "--cache", temporary / "npm-cache", "--pack-destination", artifacts], cwd=destination))[0]
+        metadata["runtime"] = {"name": package["name"], "version": version, "tarball": packed["filename"], "integrity": packed["integrity"]}
         market = REPO / ".agents/plugins/marketplace.json"
         catalog = json.loads(market.read_text())
         plugin = REPO / catalog["plugins"][0]["source"]["path"]

@@ -1,15 +1,13 @@
-// Actual Windows npm/native/MCP/host checks. Uses a local simulated OpenCode model.
-import { readFileSync, writeFileSync, mkdirSync, existsSync, copyFileSync, cpSync, openSync, closeSync, mkdtempSync } from "node:fs";
+// Actual Windows npm/native/MCP/host checks.
+import { readFileSync, writeFileSync, mkdirSync, existsSync, copyFileSync, cpSync, mkdtempSync } from "node:fs";
 import { dirname, join, resolve, basename } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawn } from "node:child_process";
 import { createServer } from "node:http";
-import { createServer as createNetServer } from "node:net";
 import { createHash } from "node:crypto";
 import { gunzipSync } from "node:zlib";
 import { createInterface } from "node:readline";
 import assert from "node:assert/strict";
-import { waitForOpenCodeProject } from "./opencode_ready.mjs";
 
 if (process.platform !== "win32") throw new Error("Run this check on native Windows");
 const args = new Map();
@@ -27,7 +25,7 @@ const env = { ...process.env, HOME: join(root, "home"), USERPROFILE: join(root, 
   LOCALAPPDATA: join(root, "local"), APPDATA: join(root, "app"), XDG_DATA_HOME: join(root, "data"), XDG_STATE_HOME: join(root, "state"),
   XDG_CONFIG_HOME: join(root, "config"), XDG_CACHE_HOME: join(root, "cache"),
   npm_config_cache: join(root, "npm"), npm_config_userconfig: join(root, "empty-npmrc") };
-for (const key of Object.keys(env)) if (/^(OPENAI_|CODEX_|ANTHROPIC_|OPENCODE_|AJR_)/i.test(key)) delete env[key];
+for (const key of Object.keys(env)) if (/^(OPENAI_|CODEX_|ANTHROPIC_|AJR_)/i.test(key)) delete env[key];
 mkdirSync(env.HOME);mkdirSync(env.LOCALAPPDATA);writeFileSync(env.npm_config_userconfig, "");
 const active = new Set();const states = new Set();
 async function run(argv, name, expected = 0, extraEnv = {}) {
@@ -54,25 +52,23 @@ function tarPackage(path) {
   }
   throw new Error("package.json missing from npm tarball");
 }
-const candidates = new Map();const tarballs = new Map();
-for (const key of ["runtime", "opencode"]) {
-  const entry = meta[key];const path = join(release, entry.tarball);
-  candidates.set(entry.name, { entry, package: tarPackage(path) });tarballs.set(entry.tarball, readFileSync(path));
-}
+const entry = meta.runtime;
+const archive = join(release, entry.tarball);
+const pkg = tarPackage(archive);
+const tarball = readFileSync(archive);
 const registry = createServer((request, response) => {
   const path = decodeURIComponent(request.url.split("?", 1)[0]).replace(/^\//, "");
-  if (candidates.has(path)) {
-    const { entry, package: pkg } = candidates.get(path);
+  if (path === entry.name) {
     const version = { ...pkg, dist: { tarball: `http://127.0.0.1:${registry.address().port}/${entry.tarball}`, integrity: entry.integrity } };
     response.setHeader("Content-Type", "application/json");response.end(JSON.stringify({ name: entry.name, "dist-tags": { latest: entry.version }, versions: { [entry.version]: version } }));
-  } else if (tarballs.has(path)) { response.end(tarballs.get(path)); }
+  } else if (path === entry.tarball) { response.end(tarball); }
   else { response.writeHead(302, { Location: "https://registry.npmjs.org/" + path });response.end(); }
 });
 await new Promise(r => registry.listen(0, "127.0.0.1", r));
 const registryUrl = `http://127.0.0.1:${registry.address().port}`;
 const npm = join(dirname(process.execPath), "node_modules/npm/bin/npm-cli.js");assert(existsSync(npm));
-let runtimeCli;let core;let codex;let model;let opencode;let hostLog;let failureContext;
-const report = { platform: "native Windows", model: "OpenCode uses a local simulated model; Codex discovery starts no model", root };
+let runtimeCli;let core;let codex;let failureContext;
+const report = { platform: "native Windows", model: "Codex discovery starts no model", root };
 async function requestCore(state, op, name = "request") {
   return JSON.parse(await run([core, "--state-dir", state, "request", JSON.stringify(op)], name));
 }
@@ -97,13 +93,13 @@ async function rpcChild(entry) {
 try {
   const [major, minor, patch] = meta.version.split(".").map(Number);
   const installed = join(root, "installed");
-  await run([process.execPath, npm, "install", "--prefix", installed, "--ignore-scripts", "--no-audit", "--no-fund", "--registry=https://registry.npmjs.org", join(release, meta.runtime.tarball), join(release, meta.opencode.tarball)], "npm-install");
+  await run([process.execPath, npm, "install", "--prefix", installed, "--ignore-scripts", "--no-audit", "--no-fund", "--registry=https://registry.npmjs.org", archive], "npm-install");
   runtimeCli = join(installed, "node_modules/agent-job-relay-runtime/cli.mjs");
   core = join(installed, "node_modules/agent-job-relay-runtime/native/win32-x64/agent-job-relay.exe");
   assert.equal((await run([process.execPath, runtimeCli, "--version"], "version")).trim(), `agent-job-relay ${meta.version}`);
   if (major > 0 || minor > 1 || (minor === 1 && patch >= 11)) {
     const prefix = join(root, "global");
-    await run([process.execPath, npm, "install", "--global", "--prefix", prefix, "--ignore-scripts", "--no-audit", "--no-fund", join(release, meta.runtime.tarball)], "npm-global-install");
+    await run([process.execPath, npm, "install", "--global", "--prefix", prefix, "--ignore-scripts", "--no-audit", "--no-fund", archive], "npm-global-install");
     const pathKey = Object.keys(env).find(k => k.toLowerCase() === "path") ?? "PATH";
     env[pathKey] = prefix + ";" + env[pathKey];
     const comspec = process.env.ComSpec || join(process.env.SystemRoot, "System32/cmd.exe");
@@ -114,7 +110,6 @@ try {
     const alternate = join(root, "explicit");
     assert.equal(JSON.parse(await run([...short, "doctor"], "short-env-profile", 0, { AJR_STATE_DIR: alternate })).state_dir, alternate);
     assert.equal(JSON.parse(await run([...short, "--state-dir", alternate, "doctor"], "short-state-profile", 0, { AJR_STATE_DIR: join(root, "override") })).state_dir, alternate);
-    assert.equal(JSON.parse(await run([...short, "opencode", "doctor"], "short-opencode-profile")).state_dir, join(env.LOCALAPPDATA, "AgentJobRelay/profiles/opencode"));
     const started = JSON.parse(await run([...short, "start", "--cwd", env.HOME, "--", process.execPath, "-e", "process.stdout.write(process.argv[1])", "--", "--state-dir"], "short-start"));
     const job = await waitUntil(async () => { const j = await requestCore(codexState, { op: "status", job_id: started.job.job_id }, "short-status");return ["completed", "failed", "orphaned"].includes(j.status) && j; }, 10000, "short command job timeout");assert.equal(job.status, "completed");
     const ui = JSON.parse(await run([...short, "ui", "--no-open"], "short-ui"));assert.equal(ui.profile, codexState);
@@ -192,58 +187,6 @@ try {
     codex.child.stdin.end();
   }
 
-  const ocExe = args.get("--opencode");
-  if (ocExe) {
-    const project = join(root, "project");mkdirSync(project);
-    const ocState = join(root, "opencode-state");states.add(ocState);
-    const gate = join(root, "gate");mkdirSync(gate);
-    let resumed = false;const modelRequests = [];
-    model = createServer(async (request, response) => {
-      try {
-        const chunks = [];for await (const b of request) chunks.push(b);
-        const body = JSON.parse(Buffer.concat(chunks));modelRequests.push(body);writeFileSync(join(root, "model-requests.json"), JSON.stringify(modelRequests, null, 2));
-        const users = body.messages.filter(m => m.role === "user"), last = users.at(-1);let content = last?.content ?? "";
-        if (Array.isArray(content)) content = content.map(p => p.text ?? "").join("\n");
-        const tools = body.tools?.map(t => t.function?.name) ?? [];let delta, finish;
-        if (content.includes("AgentJobRelay event")) { delta = { role: "assistant", content: "RELAY_RESUMED_MATCHING_SESSION" };finish = "stop";resumed = true; }
-        else if (tools.includes("agent_job_relay_job_start") && !body.messages.slice(body.messages.indexOf(last) + 1).some(m => m.role === "tool")) {
-          const script = "const fs=require('node:fs'),p=require('node:path');const d=process.argv[1];fs.writeFileSync(p.join(d,'ready'),'ready');const t=setInterval(()=>{if(fs.existsSync(p.join(d,'release'))){clearInterval(t);console.log('released')}},25)";
-          const spec = { command: { kind: "exec", program: process.execPath, args: ["-e", script, gate] }, cwd: project, timeout_seconds: 70 };
-          delta = { role: "assistant", tool_calls: [{ index: 0, id: "fixture_relay_start", type: "function", function: { name: "agent_job_relay_job_start", arguments: JSON.stringify({ spec }) } }] };finish = "tool_calls";
-        } else { delta = { role: "assistant", content: "Submission turn ended." };finish = "stop"; }
-        const common = { id: "fixture", object: "chat.completion.chunk", created: 0, model: "relay-fixture" };
-        const data = [{ ...common, choices: [{ index: 0, delta, finish_reason: null }] }, { ...common, choices: [{ index: 0, delta: {}, finish_reason: finish }], usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } }].map(c => "data: " + JSON.stringify(c) + "\n\n").join("") + "data: [DONE]\n\n";
-        if (body.stream) { response.writeHead(200, { "Content-Type": "text/event-stream" });response.end(data); }
-        else { response.writeHead(200, { "Content-Type": "application/json" });response.end(JSON.stringify({ ...common, object: "chat.completion", choices: [{ index: 0, message: delta, finish_reason: finish }], usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } })); }
-      } catch (error) { response.writeHead(500);response.end(String(error)); }
-    });
-    await new Promise(r => model.listen(0, "127.0.0.1", r));
-    writeFileSync(join(project, "opencode.json"), JSON.stringify({ $schema: "https://opencode.ai/config.json", plugin: [[`${meta.opencode.name}@${meta.version}`, { stateDir: ocState }]], model: "relayfixture/relay-fixture", small_model: "relayfixture/relay-fixture", enabled_providers: ["relayfixture"], provider: { relayfixture: { npm: "@ai-sdk/openai-compatible", name: "Isolated test fixture", options: { baseURL: `http://127.0.0.1:${model.address().port}/v1`, apiKey: "isolated-fixture" }, models: { "relay-fixture": { name: "Relay fixture", limit: { context: 32768, output: 1024 } } } } }, permission: { "*": "deny", "agent_job_relay_*": "allow" } }));
-    const portSocket = createNetServer();await new Promise(r => portSocket.listen(0, "127.0.0.1", r));const port = portSocket.address().port;await new Promise(r => portSocket.close(r));
-    hostLog = openSync(join(root, "opencode.log"), "w");
-    const ocEnv = { ...env, OPENCODE_DISABLE_MODELS_FETCH: "1", OPENCODE_DISABLE_DEFAULT_PLUGINS: "1", OPENCODE_DISABLE_SHARE: "1", npm_config_registry: registryUrl, NPM_CONFIG_REGISTRY: registryUrl };
-    opencode = spawn(ocExe, ["serve", "--print-logs", "--log-level", "DEBUG", "--hostname", "127.0.0.1", "--port", String(port)], { cwd: project, env: ocEnv, stdio: ["ignore", hostLog, hostLog] });active.add(opencode);
-    const api = async (path, body) => { try { const res = await fetch(`http://127.0.0.1:${port}${path}`, { method: body === undefined ? "GET" : "POST", headers: { "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(path === "/global/health" ? 1500 : 40000) });assert(res.ok, `${path}: HTTP ${res.status}`);const text = await res.text();return text ? JSON.parse(text) : null; } catch (error) { throw new Error(`OpenCode ${body === undefined ? "GET" : "POST"} ${path}: ${error.message}`, { cause: error }); } };
-    let startupError;
-    try {
-      await waitUntil(async () => {
-        assert.equal(opencode.exitCode, null, "OpenCode exited during startup");
-        try { return await api("/global/health"); } catch (error) { startupError = error;return false; }
-      }, 60000, "OpenCode startup failed");
-    } catch (error) { throw new Error(`${error.message}: ${startupError?.message}; inspect opencode.log`, { cause: startupError }); }
-    report.opencode_bootstrap = await waitForOpenCodeProject(`http://127.0.0.1:${port}`);
-    const first = await api("/session", { title: "Relay owner" }), second = await api("/session", { title: "Control session" });
-    const initial = await api(`/session/${first.id}/message`, { parts: [{ type: "text", text: "Use AgentJobRelay to start the explicit fixture job and end the turn." }] });writeFileSync(join(root, "initial-turn.json"), JSON.stringify(initial, null, 2));
-    const jobs = (await requestCore(ocState, { op: "list", after: 0, limit: 20 }, "oc-jobs")).jobs;assert.equal(jobs.length, 1);assert(["queued", "launching", "running"].includes(jobs[0].status));
-    failureContext = { state: ocState, job_id: jobs[0].job_id };
-    await waitUntil(() => existsSync(join(gate, "ready")), 5000, "workload readiness failed");writeFileSync(join(gate, "release"), "release");
-    await waitUntil(() => resumed, 15000, "OpenCode callback did not invoke its model");
-    const transcript = await waitUntil(async () => { const t = await api(`/session/${first.id}/message`);return t.some(m => m.info.role === "assistant" && m.info.finish === "stop" && m.info.time?.completed && m.parts.some(p => p.text === "RELAY_RESUMED_MATCHING_SESSION")) && t; }, 5000, "resumed response was not persisted");
-    assert.equal((await api(`/session/${second.id}/message`)).length, 0);writeFileSync(join(root, "resumed-turn.json"), JSON.stringify(transcript, null, 2));
-    const status = await requestCore(ocState, { op: "status", job_id: jobs[0].job_id }, "oc-status");assert.equal(status.status, "completed");assert.equal(status.exit_code, 0);
-    const deliveries = await requestCore(ocState, { op: "deliveries", job_id: status.job_id, after: 0, limit: 20 }, "oc-deliveries");assert.equal(deliveries.deliveries.length, 1);assert.equal(deliveries.deliveries[0].status, "accepted_by_host");
-    report.opencode = { loader: "actual Bun name/version", submission: "actual MCP with caller hook", continuation: "actual public session API and agent loop", model: "simulated", other_session_untouched: true, job_id: status.job_id };
-  }
   report.result = "passed";
 } catch (error) {
   report.result = "failed";report.error = error.stack;process.exitCode = 1;
@@ -272,7 +215,7 @@ finally {
       await run([core, "--state-dir", state, "daemon", "stop"], "cleanup-stop-daemon");
     } catch (error) { (report.cleanup_errors ??= []).push(String(error));report.result = "failed";process.exitCode = 1; }
   }
-  registry.closeAllConnections();registry.close();if (model) { model.closeAllConnections();model.close(); }if (hostLog !== undefined) closeSync(hostLog);
+  registry.closeAllConnections();registry.close();
   writeFileSync(join(root, "report.json"), JSON.stringify(report, null, 2));
   console.log(JSON.stringify(report));
 }

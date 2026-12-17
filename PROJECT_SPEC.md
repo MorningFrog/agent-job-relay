@@ -4,7 +4,7 @@
 
 ## 0. 身份、总体任务与交付方式
 
-当前范围为一个 Rust/MCP 核心，通过 ChatGPT Desktop/Codex、OpenCode 和 Claude Code 插件交付，包含 Linux/Windows 原生后台运行、会话通知、CLI 与内置 React/Vite 本地任务管理器；另有实验性 macOS ARM64 适配和交叉构建入口，用户已在该平台验证 0.1.28 的任务接续功能，边界见 [macOS 开发说明](docs/macos-arm64.md)。Web 默认仅回环、带凭据并校验 Host/Origin；构建资源先于原生检查。独立系统安装包和软件仓库不在范围内。源码公开，npm 与自建插件市场采用手动 Release 准备／发布流程；版本来自 Cargo.toml，验证候选产物后按原字节晋级。推送、发布和投稿需最终确认，Claude 自动续接须先获得真实宿主证据。
+当前范围为一个 Rust/MCP 核心，通过 ChatGPT Desktop/Codex 和 Claude Code 插件交付，包含 Linux/Windows 原生后台运行、会话通知、CLI 与内置 React/Vite 本地任务管理器；另有实验性 macOS ARM64 适配和交叉构建入口，用户已在该平台验证 0.1.28 的任务接续功能，边界见 [macOS 开发说明](docs/macos-arm64.md)。Web 默认仅回环、带凭据并校验 Host/Origin；构建资源先于原生检查。独立系统安装包和软件仓库不在范围内。源码公开，npm 与自建插件市场采用手动 Release 准备／发布流程；版本来自 Cargo.toml，验证候选产物后按原字节晋级。推送、发布和投稿需最终确认，Claude 自动续接须先获得真实宿主证据。
 
 Windows 支持私有 IPC、独立进程监管、恢复和插件/npm 交付。宿主限制原生脱离时，daemon 可通过公开本地 CIM 启动同一程序的有界助手，验证进程实例、路径、SID、完整性和权限清单，经私有有界 IPC 传递环境；不提权、不安装服务／计划任务、不代为执行任意作业。Runner 仍须原生脱离。真实 Desktop 续接和新增能力分别验收，模拟测试不能代替宿主证据。
 
@@ -20,7 +20,7 @@ WebUI 的 Codex 会话页支持按会话启用额度恢复后的原聊天续接�
 
 用户明确要求 goal 中间反馈时，运行时可在有界里程碑／告警到达后临时恢复原 goal，通知 Agent 汇报，再由同聊天原生暂停并以 revision 确认回到同一等待组。沿用原请求、成员与计量，不重复提交作业或逐次提问。中间投递不得占用最终通知状态；全部结束优先于尚未发送的中间反馈，汇报期间结束则完成再次暂停后恢复最终流程。恢复不确定或再次暂停未确认时保留作业并停止自动控制，禁止盲目重放。具体配额、恢复和宿主验收边界见[goal 等待](docs/goal-waiting.md)。
 
-缓存技能和 MCP 初始化只提供稳定的当前运行时指引入口；受管连接按安装收据验证更新，同版本更新也沿用原 profile、调用者和任务 ID，不扫描缓存、不重放不确定提交。历史入口仅需一次受控迁移／重连。应用更新前检查活动任务，更新后从新安装重启在线 daemon；运行入口在启动锁内按原进程身份交接，禁止降级和迁移活动旧执行。诊断、缓存修复和原生离线移除不得隐式停 daemon；在线 `ajr uninstall` 默认停止所选及默认 profile 的空闲 daemon，有活动任务时拒绝，`--force` 按现有停止流程结束活动任务并确认本地 runner 退出后再卸载，始终保留数据。标准 npm 注册提供 `ajr`，在线 ChatGPT Desktop/Codex 安装要求先完成全局 CLI 注册；`ajr update` 统一选择已发布版本并通过 npm 与公开宿主 CLI 更新运行时及匹配插件，保留 profile、活动任务保护和前向重试。Linux 在目标运行时确认 schema／任务契约兼容后允许独立 runner 跨包更新继续运行；Windows 包替换和不兼容迁移仍要求先完成活动任务，绝不重放命令。原生离线与 OpenCode 继续使用各自入口，不使用自定义 PATH 或安装钩子。
+缓存技能和 MCP 初始化只提供稳定的当前运行时指引入口；受管连接按安装收据验证更新，同版本更新也沿用原 profile、调用者和任务 ID，不扫描缓存、不重放不确定提交。历史入口仅需一次受控迁移／重连。应用更新前检查活动任务，更新后从新安装重启在线 daemon；运行入口在启动锁内按原进程身份交接，禁止降级和迁移活动旧执行。诊断、缓存修复和原生离线移除不得隐式停 daemon；在线 `ajr uninstall` 默认停止所选及默认 profile 的空闲 daemon，有活动任务时拒绝，`--force` 按现有停止流程结束活动任务并确认本地 runner 退出后再卸载，始终保留数据。标准 npm 注册提供 `ajr`，在线 ChatGPT Desktop/Codex 安装要求先完成全局 CLI 注册；`ajr update` 统一选择已发布版本并通过 npm 与公开宿主 CLI 更新运行时及匹配插件，保留 profile、活动任务保护和前向重试。Linux 在目标运行时确认 schema／任务契约兼容后允许独立 runner 跨包更新继续运行；Windows 包替换和不兼容迁移仍要求先完成活动任务，绝不重放命令。原生离线安装保留独立入口，不使用自定义 PATH 或安装钩子。
 
 你是本项目的首席 Rust 工程师、系统架构师和测试负责人。**请实际创建、实现、编译、测试并文档化项目，而不是只提出方案、生成伪代码或 TODO 清单。** 在当前环境允许的权限范围内持续推进到本规范定义的可验证阶段；不必为非关键技术选择反复向用户提问。遇到权限、宿主协议或缺少设备导致无法验证的事项，应提供可运行的替代测试、明确标记限制，绝不伪称已完成端到端验证。
 
@@ -78,7 +78,7 @@ WebUI 的 Codex 会话页支持按会话启用额度恢复后的原聊天续接�
 - Linux/macOS 进程组与 session、Windows Job Objects：将 OS 特殊性限制在 `platform/` 内。其他 OS 作为后续兼容目标。
 - 测试：Rust 内置测试、`assert_cmd`/`tempfile`/`proptest` 等按需使用；CI/CD 使用 GitHub Actions，分别验证 Rust 最低版本、Linux／Windows 原生和安装包，以及 macOS ARM64 编译，见 [CI 指南](docs/ci.md)；发布自动化仅使用手动 workflow，实际发布需最终确认。
 - 可选 TUI：`ratatui`，严格排在可靠唤醒和恢复之后。
-- 发行与安装：保留 cargo build/run/install/uninstall 及本地插件安装入口。用户最终通过 Agent Plugin 使用同一 Rust/MCP 核心，期望覆盖 ChatGPT Desktop/Codex、Claude Code、OpenCode；逐一适配其官方安装机制。正式发布通过显式手动流程并须用户授权，独立系统安装包及软件仓库计划已取消，详见 §16。
+- 发行与安装：保留 cargo build/run/install/uninstall 及本地插件安装入口。用户最终通过 Agent Plugin 使用同一 Rust/MCP 核心，期望覆盖 ChatGPT Desktop/Codex、Claude Code；逐一适配其官方安装机制。正式发布通过显式手动流程并须用户授权，独立系统安装包及软件仓库计划已取消，详见 §16。
 
 坚持模块化单体，首先采用**一个 Cargo Package、一个可执行文件、内部清晰模块**。不要为了形式主义立刻拆成多个发布 crate；若后续需要才拆分。可执行文件内部提供 `daemon`、`mcp`、`runner` 等运行模式。
 
@@ -101,7 +101,7 @@ agent-job-relay/
     runner/{supervisor,process,output}.rs
     storage/{mod,sqlite,migrations}.rs
     ipc/{mod,protocol}.rs
-    adapters/{mcp,codex_cli,chatgpt_desktop,opencode}.rs
+    adapters/{mcp,codex_cli,chatgpt_desktop}.rs
     platform/{mod,unix,windows}.rs
     cli/mod.rs
     config.rs
@@ -240,7 +240,7 @@ ChatGPT Desktop 的实验性桌面桥接依赖未经公开稳定承诺的 Host p
 
 ### 其他 Agent
 
-为 OpenCode/其他 Host 保留可扩展 adapter interface；在最小闭环可运行之前不要实现大量空壳。采用 capability negotiation + dependency inversion，而非硬编码 Agent 名称到 Job Manager。
+为宿主保留可扩展的适配器接口；在最小闭环可运行之前不要实现大量空壳。采用 capability negotiation + dependency inversion，而非硬编码 Agent 名称到 Job Manager。
 
 ## 10. 安全与隔离
 
@@ -355,7 +355,7 @@ P0 必须覆盖：
 ### 16.1 统一交付方向
 
 - 以 Agent Plugin 为用户入口，用户安装/配置一次后即可用自然语言调用后台工具，不应在每次提示词中填写二进制路径、状态目录或会话 ID。
-- 期望覆盖 ChatGPT Desktop/Codex、Claude Code、OpenCode。复用单一 Rust/MCP 核心，每个宿主按其官方机制提供插件描述、技能/工具、安装和会话适配。
+- 期望覆盖 ChatGPT Desktop/Codex、Claude Code。复用单一 Rust/MCP 核心，每个宿主按其官方机制提供插件描述、技能/工具、安装和会话适配。
 - 支持本地开发、源码构建、隔离验证以及 npm／自建 marketplace 交付。远端推送、手动准备与正式发布分别以当前用户授权为准；未经授权不得执行线上写入或配置凭证。官方目录上架与审核须另行核定、另行授权。
 - 独立系统安装包、包管理器、软件仓库及其自动发布计划已取消，不应继续登记为待实现任务。插件内部按 OS/架构提供原生运行时不等同恢复系统安装包计划。
 
@@ -369,7 +369,7 @@ P0 必须覆盖：
 ### 16.3 各宿主适配及安全移除
 
 - 逐一实测宿主插件加载器，不能假定一个 portable manifest 在所有宿主通用；优先各平台正式支持的插件格式与本地开发方式。
-- 每项任务绑定真实发起会话。共享 MCP 不得使用进程继承的旧会话身份猜测调用者。Claude Code/OpenCode 的身份、通知和继续执行能力必须独立实现并验证，不沿用 Codex 私有端点伪称跨宿主支持。
+- 每项任务绑定真实发起会话。共享 MCP 不得使用进程继承的旧会话身份猜测调用者。Claude Code 的身份、通知和继续执行能力必须独立实现并验证，不沿用 Codex 私有端点伪称跨宿主支持。
 - 插件已显示、技能可用、MCP 工具实际加载、任务执行、Host 接收和 Agent 真实继续是不同验收项；降级到 CLI 必须记录实际入口，不能称为完整 MCP 验收通过。
 - 插件移除、marketplace 条目移除、缓存清理和用户数据清除是不同操作。正常移除默认保留任务历史、日志及个人数据，拒绝覆盖/删除第三方或用户修改的内容。
 
@@ -444,7 +444,7 @@ P0 必须覆盖：
 6. 在当前环境如何启动 Daemon、CLI、MCP，以及可验证的本地构建/安装方式；
 7. `docs/IMPLEMENTATION_STATUS.md` 的后续交接信息；
 8. 安全限制、已知风险与优先下一步；
-9. **当前真实可用**的本地构建/运行、首次 setup、doctor、移除 MCP 集成命令与默认保留数据说明；另列 ChatGPT Desktop/Codex、Claude Code、OpenCode 插件适配及未来官方平台计划，注明实际已发布版本与尚未发布／验收的能力；
+9. **当前真实可用**的本地构建/运行、首次 setup、doctor、移除 MCP 集成命令与默认保留数据说明；另列 ChatGPT Desktop/Codex、Claude Code 插件适配及未来官方平台计划，注明实际已发布版本与尚未发布／验收的能力；
 10. `README.md` 与 `README.zh-CN.md` 双语介绍和完整内容的验证结果；
 11. 阶段性 Conventional Commits 的 `git log --oneline` 摘要与 `git status`，明确全部使用英文并如实说明提交与远端推送状态。
 

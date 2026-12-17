@@ -1,6 +1,6 @@
 # AgentJobRelay Runtime
 
-Shared native Rust/MCP executable and bundled React + Vite task manager for AgentJobRelay's ChatGPT Desktop / Codex and OpenCode V1 plugins. Supports **Linux x86_64 (glibc)** and **Windows x86_64** with **Node.js 20+/npm**—no Rust compiler, install script, secondary download, or system service required. Experimental macOS ARM64 binaries are available via [development builds](https://github.com/MorningFrog/agent-job-relay/blob/main/docs/macos-arm64.md).
+Shared native Rust/MCP executable and bundled React + Vite task manager for AgentJobRelay's ChatGPT Desktop / Codex plugin. Supports **Linux x86_64 (glibc)** and **Windows x86_64** with **Node.js 20+/npm**—no Rust compiler, install script, secondary download, or system service required. Experimental macOS ARM64 binaries are available via [development builds](https://github.com/MorningFrog/agent-job-relay/blob/main/docs/macos-arm64.md).
 
 ## Install
 
@@ -21,8 +21,6 @@ ajr --version
 ajr ui
 ```
 
-For OpenCode, install `agent-job-relay-opencode-v1@latest` in `opencode.json` instead.
-
 ## Everyday use
 
 ```bash
@@ -31,7 +29,7 @@ ajr list
 ajr ui
 ```
 
-`ajr` targets the online `codex` profile by default (`ajr opencode` selects OpenCode; full command `agent-job-relay codex`). Persistent profiles live under `$XDG_STATE_HOME/agent-job-relay/<host>` (Linux) or `%LOCALAPPDATA%\AgentJobRelay\profiles\<host>` (Windows), outside npm and host caches. Commands run with your OS permissions, and the bundled Web UI uses authenticated loopback access (`127.0.0.1`).
+`ajr` targets the online `codex` profile by default (full command `agent-job-relay codex`). Persistent profiles live under `$XDG_STATE_HOME/agent-job-relay/codex` (Linux) or `%LOCALAPPDATA%\AgentJobRelay\profiles\codex` (Windows), outside npm and host caches. Commands run with your OS permissions, and the bundled Web UI uses authenticated loopback access (`127.0.0.1`).
 
 ## Update & uninstall
 

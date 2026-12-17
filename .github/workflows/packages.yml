@@ -97,13 +97,12 @@ jobs:
         if: inputs.preparation
         run: |
           node scripts/ci_artifacts.mjs extract linux-native
-          npm install --prefix .tmp/host-tools --cache .tmp/npm-cache --ignore-scripts --no-audit --no-fund --registry=https://registry.npmjs.org opencode-ai@1.19.4 @opencode-ai/plugin@1.19.4 @opencode-ai/sdk@1.19.4 @openai/codex@0.164.0
+          npm install --prefix .tmp/host-tools --cache .tmp/npm-cache --ignore-scripts --no-audit --no-fund --registry=https://registry.npmjs.org @openai/codex@0.164.0
       - name: Check installed release candidates and host loaders
         if: inputs.preparation
         run: |
           python3 scripts/check_release.py --release ".tmp/$PACKAGE_ARTIFACT" \
             --binary .tmp/linux-native/agent-job-relay \
-            --opencode "$PWD/.tmp/host-tools/node_modules/opencode-linux-x64/bin/opencode" \
             --codex "$PWD/.tmp/host-tools/node_modules/.bin/codex"
           python3 scripts/check_claude_scaffold.py --binary "$PWD/.tmp/linux-native/agent-job-relay"
   windows:

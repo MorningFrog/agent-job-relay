@@ -12,7 +12,6 @@ Use a trusted committed Git root. Model catalogs can contain aliases or cached e
 - **Windows startup & binding:** Native detached startup requires Job Object breakaway; when blocked by a host cleanup job, Relay falls back to local same-user CIM bootstrap, which local policy or restricted tokens can block (use the reported external-terminal fallback). ChatGPT Desktop continuation is verified under Full access; restricted-mode single-command authorization remains unverified.
 - **ChatGPT Desktop continuation:** Uses an opt-in, private, experimental host interface. Host acknowledgement (`accepted_by_host`) does not prove the model actually resumed; no adapter automatically records `confirmed_resumed`. Completion while Desktop is closed, real multi-day renewal, and receiver deduplication remain open.
 - **Codex CLI & Claude Code:** Inbox-only (no automatic continuation). Claude Code lacks real account-backed loader testing.
-- **OpenCode V1:** Experimental (targets 1.19.4; verified with a simulated model). Real-provider sessions, restart recovery, and OpenCode V2 remain open.
 - **Codex session manager (experimental):** Linux checks covered free and writer-held Goal recovery plus first-turn image queuing with simulated quota resets and Desktop tools. Production quota resets, installed Desktop owner routing, Windows, and macOS remain unqualified.
 
 ## Caller identity, Goal waiting, and delivery

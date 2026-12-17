@@ -85,8 +85,8 @@ test('native metadata and development packages cannot substitute another revisio
   assert.deepEqual(inspectBundle(bytes, run, 'windows-native'), native);
   native['windows-native.json'] = Buffer.from(JSON.stringify({ format: 1, platform: 'win32-x64', revision: 'b'.repeat(40), sha256: sha(image) }));
   assert.throws(() => inspectBundle(packBundle(run, 'windows-native', native), run, 'windows-native'));
-  const meta = { development: true, platforms: ['linux-x64', 'win32-x64'], runtime: { tarball: 'runtime.tgz' }, opencode: { tarball: 'opencode.tgz' }, marketplace: 'market.zip' };
-  const packages = { 'release.json': Buffer.from(JSON.stringify(meta)), 'runtime.tgz': Buffer.from('runtime'), 'opencode.tgz': Buffer.from('plugin'), 'market.zip': Buffer.from('market') };
+  const meta = { development: true, platforms: ['linux-x64', 'win32-x64'], runtime: { tarball: 'runtime.tgz' }, marketplace: 'market.zip' };
+  const packages = { 'release.json': Buffer.from(JSON.stringify(meta)), 'runtime.tgz': Buffer.from('runtime'), 'market.zip': Buffer.from('market') };
   packages.SHA256SUMS = Buffer.from(Object.entries(packages).map(([n, data]) => sha(data) + '  ' + n + '\n').join(''));
   inspectBundle(packBundle(run, 'ci-packages', packages), run, 'ci-packages');
   assert.throws(() => inspectBundle(packBundle(run, 'release-packages', packages), run, 'release-packages'));
@@ -110,10 +110,10 @@ test('sealed candidate extraction requires the package inventory and the origina
   };
   const meta = {
     platforms: ['linux-x64', 'win32-x64'],
-    runtime: { tarball: 'runtime.tgz' }, opencode: { tarball: 'plugin.tgz' }, marketplace: 'market.zip',
+    runtime: { tarball: 'runtime.tgz' }, marketplace: 'market.zip',
   };
   const files = {
-    'runtime.tgz': Buffer.from('runtime'), 'plugin.tgz': Buffer.from('plugin'), 'market.zip': Buffer.from('market'),
+    'runtime.tgz': Buffer.from('runtime'), 'market.zip': Buffer.from('market'),
     'release.json': Buffer.from(JSON.stringify(meta)), 'release-notes.md': Buffer.from('Reviewed notes'),
   };
   function bundle(seal) {

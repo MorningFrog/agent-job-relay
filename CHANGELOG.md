@@ -4,6 +4,10 @@ All notable changes to AgentJobRelay are documented in this file. The format fol
 
 ## [Unreleased]
 
+### Removed
+
+- Removed the OpenCode host plugin, AI delegation adapter and CLI profile selector. Future npm releases ship only the runtime. Existing task data stays in its original profile.
+
 ## [0.1.35] - 2026-12-16
 
 ### Added

@@ -342,7 +342,7 @@ async function updateInner(request) {
   if (plugin && compareVersions(target, plugin.version) < 0) throw new Error("Installed plugin is newer than the selected runtime; downgrade refused");
   const enabled = pending ? previous.enabled : plugin?.enabled;
   if (enabled === false && plugin?.version !== target) throw new Error("This plugin is disabled; use ajr update --cli-only or enable/manage it in the host before updating");
-  const profiles = [...new Set([state, defaultStateDir("codex", null), defaultStateDir("opencode", null)])];
+  const profiles = [...new Set([state, defaultStateDir("codex", null)])];
   const originalImage = resolveExecutable();
   const unchanged = target === originalVersion && (!codex || before?.version === target && plugin?.version === target) && !pending;
   let daemonUpgrade = false;
@@ -405,7 +405,7 @@ async function updateInner(request) {
     await fencing.finish(installedImage, installedVersion);
     record("complete");
     await fencing.release(); fencing = null;
-    console.log(JSON.stringify({ mode: "applied", ...plan, next_step: codex ? "Restart/reconnect ChatGPT Desktop or Codex to load the updated plugin and MCP catalog." : "CLI updated. OpenCode plugin packages keep their host-managed update route." }, null, 2));
+    console.log(JSON.stringify({ mode: "applied", ...plan, next_step: codex ? "Restart/reconnect ChatGPT Desktop or Codex to load the updated plugin and MCP catalog." : "CLI updated." }, null, 2));
   } catch (error) {
     if (fencing) {
       // Resolve actual installed bytes after any uncertain npm result. Never
@@ -473,7 +473,7 @@ async function uninstallInner(request) {
   const pending = previous && previous.stage !== "complete";
   if (pending && (previous.version !== originalVersion || previous.cliOnly !== request.cli_only || previous.force !== request.force || JSON.stringify(previous.hostTarget) !== JSON.stringify(hostTarget))) throw new Error("An unfinished uninstall exists; restore the original npm version, Codex selection and command options before retrying");
   const before = codex ? await removalState(codex) : null;
-  const profiles = [...new Set([state, defaultStateDir("codex", null), defaultStateDir("opencode", null)])];
+  const profiles = [...new Set([state, defaultStateDir("codex", null)])];
   const originalImage = resolveExecutable();
   const preview = await guard(originalImage, profiles, originalVersion, false, true, request.force);
   const plan = { mode: request.dry_run ? "dry_run" : "applied", cli: "remove global package and command registrations", plugin: codex ? "remove ChatGPT Desktop/Codex plugin" : "unchanged (requires CLI for future use)", marketplace: codex ? before.shared ? "retain for other installed plugins" : "remove official registration if present" : "unchanged", profiles, data: "history/logs/backups preserved", stop_daemon: true, force: request.force, active_jobs: preview.report.active_jobs, resumed_uninstall: Boolean(pending) };

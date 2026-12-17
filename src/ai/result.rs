@@ -101,30 +101,6 @@ pub(super) fn decode(plan: &Plan, bytes: &[u8]) -> Result<(Value, String)> {
                     output["cost_usd"] = json!(cost);
                 }
             }
-            "opencode" => {
-                if let Some(id) = v["sessionID"].as_str() {
-                    ensure!(
-                        session.as_deref().is_none_or(|s| s == id),
-                        "multiple target sessions"
-                    );
-                    session = Some(id.to_owned());
-                }
-                match v["type"].as_str() {
-                    Some("error") => {
-                        failed = true;
-                        done = true;
-                    }
-                    Some("text") => {
-                        summary.push_str(v["part"]["text"].as_str().unwrap_or_default())
-                    }
-                    Some("step_finish") if v["part"]["reason"] == "stop" => {
-                        done = true;
-                        let tokens = &v["part"]["tokens"];
-                        usage = json!({"input_tokens":tokens["input"],"output_tokens":tokens["output"],"thinking_tokens":tokens["reasoning"]});
-                    }
-                    _ => {}
-                }
-            }
             "claude" if v["type"] == "result" => {
                 done = true;
                 failed = v["is_error"] != false

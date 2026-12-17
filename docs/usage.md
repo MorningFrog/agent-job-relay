@@ -2,7 +2,7 @@
 
 [Documentation index](README.md) · [Command reference](commands.md) · [Monitoring & Web UI](runtime-monitoring.md) · [Troubleshooting](troubleshooting.md)
 
-Examples below use the global CLI shorthand `ajr` (which selects the online ChatGPT/Codex profile). Substitute `ajr opencode` for OpenCode, or `"$AJR_INSTALL_ROOT/relay"` (`relay.cmd` on Windows) for a native offline installation. Always keep the same profile across plugin, terminal, and browser. See [entry points & profiles](commands.md#choose-the-entry-point-and-profile) and [Windows guide](windows.md).
+Examples below use the global CLI shorthand `ajr` (which selects the online ChatGPT/Codex profile). Substitute `"$AJR_INSTALL_ROOT/relay"` (`relay.cmd` on Windows) for a native offline installation. Always keep the same profile across plugin, terminal, and browser. See [entry points & profiles](commands.md#choose-the-entry-point-and-profile) and [Windows guide](windows.md).
 
 ## Run tasks and local services from chat
 
@@ -118,4 +118,4 @@ The first command previews eligible targets without modifying anything; `--apply
 - **Manual inbox registration:** `ajr session register --agent codex_cli --session-id <id> --instance-id <id> --host-id <id>`, then use the returned `session.key` with `start --session` and `inbox <session-key>`.
 - **Daemon lifecycle:** `ajr daemon start` starts/reuses the profile daemon without a job; `ajr daemon stop` stops dispatch and Web access while detached runners continue persisting results. Runtime-starting commands automatically replace older same-profile daemons after version and schema checks.
 - **Data maintenance:** The daemon automatically archives old completed history and rotates verified daily local backups. Inspect or configure via `ajr data status`, `ajr data policy`, `ajr data backup`, and `ajr data check`. See [data maintenance](data-maintenance.md).
-- **OpenCode & Claude Code:** OpenCode V1 binds callers automatically via its tool hook (`relay_recover` for recovery); Claude Code uses `${CLAUDE_SESSION_ID}` in inbox-only mode. See [host plugins](host-plugins.md).
+- **Claude Code:** Uses `${CLAUDE_SESSION_ID}` in inbox-only mode. See [host plugins](host-plugins.md).

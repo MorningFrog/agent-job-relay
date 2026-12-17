@@ -46,7 +46,7 @@ export function resolveExecutable(packageRoot = root) {
 }
 
 export function defaultStateDir(host, override = process.env.AJR_STATE_DIR) {
-  if (!["codex", "opencode"].includes(host)) throw new Error("Unknown AgentJobRelay host profile");
+  if (host !== "codex") throw new Error("Unknown AgentJobRelay host profile");
   const linuxState = process.env.XDG_STATE_HOME || (process.env.HOME && join(process.env.HOME, ".local/state"));
   const base = process.platform === "win32"
     ? process.env.LOCALAPPDATA && join(process.env.LOCALAPPDATA, "AgentJobRelay", "profiles")

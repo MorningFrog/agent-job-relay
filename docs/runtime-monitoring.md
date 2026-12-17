@@ -2,7 +2,7 @@
 
 [Documentation index](README.md) · [Command reference](commands.md) · [Daily usage](usage.md)
 
-Examples below use `ajr` (the online ChatGPT/Codex profile). Substitute `ajr opencode` for OpenCode or `"$AJR_INSTALL_ROOT/relay"` (`relay.cmd` on Windows) for a native offline installation. Always use the same profile across plugin, terminal, and browser.
+Examples below use `ajr` (the online ChatGPT/Codex profile). Substitute `"$AJR_INSTALL_ROOT/relay"` (`relay.cmd` on Windows) for a native offline installation. Always use the same profile across plugin, terminal, and browser.
 
 ## Open the bundled Web UI
 

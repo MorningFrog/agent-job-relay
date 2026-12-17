@@ -16,4 +16,4 @@ Use the combined Codex `exec` switch for explicitly authorized Full access. A wr
 
 The local caller attests user intent. Native CLI policies, hooks and repository configuration still run with the user's authority. Worktrees separate changes for review. Git checks compare the index, working files and untracked nonignored paths to the base after execution. They cannot enforce file access, prevent network use or prove semantic success. Stronger isolation requires a separate trusted execution boundary.
 
-The [AI tests](../../tests/ai.rs) cover idempotency, model matching, partial failure, budget and edit conflicts, termination, worktree isolation and exact receipts. The [OpenCode fixture](../../scripts/check_opencode_plugin.py) verifies actual loader and original-session behavior with simulated model calls. See [live qualification](../live-e2e.md#local-ai-delegation).
+The [AI tests](../../tests/ai.rs) cover idempotency, model matching, partial failure, budget and edit conflicts, termination, worktree isolation and exact receipts. See [live qualification](../live-e2e.md#local-ai-delegation).

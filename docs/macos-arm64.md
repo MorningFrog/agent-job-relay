@@ -28,7 +28,7 @@ This builds embedded frontend assets and links the release binary for macOS 11.0
 
 Transfer the cross-built executable to an Apple Silicon Mac into a stable directory with a dedicated development profile, then use its `plugin pack` / `plugin install` commands ([source install](source-install.md#3-build-and-export-a-local-bundle)). Do not run `ajr update` to fetch macOS support from published Linux/Windows packages.
 
-To assemble local `development=true` npm tarballs that include the macOS payload alongside a matching Linux release build:
+To assemble a local `development=true` npm tarball that includes the macOS payload alongside a matching Linux release build:
 
 ```bash
 python3 -B scripts/prepare_release.py --allow-unreleased \
@@ -45,4 +45,4 @@ Development packages cannot enter formal CI/release promotion.
 - **Identity & IPC:** Uses kernel boot-session UUID, PID, and `proc_pidinfo` start time with owner-checked Unix sockets.
 - **Process cleanup:** Workloads run in their own process group; normal stops signal that group. Unlike Linux subreapers or Windows Job Objects, macOS does not guarantee cleanup of descendants that escape into another session/group or survive abrupt runner death.
 - **Durability & binary checks:** SQLite connections request `synchronous=FULL` and `fullfsync=ON`; runner startup checks the on-disk Mach-O UUID against the loaded image (stop old processes before manually replacing executables).
-- **Qualification gaps:** Native installation, updates/removal, Goal control, quota recovery, OpenCode/Codex loading, code-signature validity, and Apple notarization remain unqualified on macOS.
+- **Qualification gaps:** Native installation, updates/removal, Goal control, quota recovery, Codex loading, code-signature validity, and Apple notarization remain unqualified on macOS.

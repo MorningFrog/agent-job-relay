@@ -922,10 +922,10 @@ pub fn prepare_bridge(config: &crate::config::Config) -> Result<serde_json::Valu
     let parent = config.root.join("bridges");
     secure_dir(&parent)?;
     let unique = crate::core::id();
-    let root = parent.join(format!("oc-{unique}"));
+    let root = parent.join(format!("plugin-{unique}"));
     secure_dir(&root)?;
     Ok(
-        serde_json::json!({"root":root,"endpoint":format!("\\\\.\\pipe\\AgentJobRelay-opencode-{unique}")}),
+        serde_json::json!({"root":root,"endpoint":format!("\\\\.\\pipe\\AgentJobRelay-plugin-{unique}")}),
     )
 }
 pub fn verify_bridge_endpoint(stream: &ClientStream) -> Result<()> {

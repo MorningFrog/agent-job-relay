@@ -139,15 +139,6 @@ pub(crate) fn command(config: &Config, job: &Job) -> Result<Command> {
                 cmd.args(["--session", id]);
             }
         }
-        "opencode" => {
-            cmd.args(["run", "--pure", "--format", "json", "--model", &plan.model]);
-            if read {
-                cmd.args(["--agent", "plan"]);
-            }
-            if let Some(id) = &plan.session_id {
-                cmd.args(["--session", id]);
-            }
-        }
         "claude" => {
             if let Some(id) = &plan.session_id {
                 cmd.args(["--resume", id]);
@@ -471,14 +462,6 @@ pub(crate) fn environment(cmd: &mut Command, tool: &str) {
                     | "ANTHROPIC_AUTH_TOKEN"
                     | "ANTHROPIC_BASE_URL"
                     | "CLAUDE_CODE_OAUTH_TOKEN"
-            ),
-            "opencode" => matches!(
-                k.as_str(),
-                "OPENCODE_CONFIG"
-                    | "OPENCODE_CONFIG_DIR"
-                    | "OPENCODE_DISABLE_MODELS_FETCH"
-                    | "OPENCODE_DISABLE_DEFAULT_PLUGINS"
-                    | "OPENCODE_DISABLE_SHARE"
             ),
             _ => false,
         };

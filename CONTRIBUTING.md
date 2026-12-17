@@ -1,6 +1,6 @@
 # Contributing
 
-Pull requests and reproducible host test reports are welcome. **Claude Code especially needs community help:** the maintainer has no Claude account, so its plugin remains an inbox-only scaffold. OpenCode V1 is verified against a local simulated model, and still needs real-provider sessions, restart recovery, V2, and additional version coverage.
+Pull requests and reproducible host test reports are welcome. **Claude Code especially needs community help:** the maintainer has no Claude account, so its plugin remains an inbox-only scaffold.
 
 ## Before you start
 

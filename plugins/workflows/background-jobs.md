@@ -1,5 +1,5 @@
 Use this runtime and profile. Append a topic to the same instructions argv:
-- delegate: bind this caller, delegate requested AI tasks (Gemini via agy, Codex, Claude Code, OpenCode), background jobs or local services.
+- delegate: bind this caller, delegate requested AI tasks (Gemini via agy, Codex, Claude Code), background jobs or local services.
 - goal: consent, original-chat pause/confirm, feedback re-pause and handoff recovery.
 - feedback: plan milestones, read a result summary or follow evidence cursors.
 - remote: pinned execution, read-only CI observation and remote alert subscriptions.

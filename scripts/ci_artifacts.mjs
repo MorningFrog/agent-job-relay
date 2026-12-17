@@ -83,7 +83,7 @@ export function inspectBundle(bytes, run, kind) {
     const meta = JSON.parse(files['release.json'] ?? 'null');
     const modeMatches = kind === 'ci-packages' ? meta?.development === true : meta?.development === undefined;
     requireValue(modeMatches && isDeepStrictEqual(meta?.platforms, ['linux-x64', 'win32-x64']), 'Unexpected package mode or platforms');
-    const expected = [meta.runtime?.tarball, meta.opencode?.tarball, meta.marketplace, 'release.json', 'SHA256SUMS'];
+    const expected = [meta.runtime?.tarball, meta.marketplace, 'release.json', 'SHA256SUMS'];
     if (kind === 'release-candidate') {
       expected.push('candidate.json', 'release-notes.md');
       const seal = JSON.parse(files['candidate.json'] ?? 'null');

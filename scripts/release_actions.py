@@ -2,7 +2,6 @@
 """Manual Actions preparation, trusted npm publication and independent verification."""
 import argparse
 from contextlib import contextmanager
-from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 import os
@@ -285,7 +284,7 @@ def github_list(path):
     raise ValueError("GitHub inventory exceeds the bounded release listing; nothing was changed")
 
 
-RECEIPT_NAME = re.compile(r"npm-publish-receipt-([1-9]\d*)-([1-9]\d*)-(runtime|opencode)\.json")
+RECEIPT_NAME = re.compile(r"npm-publish-receipt-([1-9]\d*)-([1-9]\d*)-(runtime)\.json")
 
 
 def receipt_fields(candidate, key):
@@ -414,7 +413,7 @@ def publish_npm(directory, run_id):
     accepted = release.get("_accepted_npm_packages", set()) if release else set()
     pending = [key for key in PACKAGES if existing[key] is None and key not in accepted]
     if not pending:
-        summary("Both npm packages are public or have legacy upload receipts. Finalize requires matching public bytes and channels.")
+        summary("The runtime is public or has a legacy upload receipt. Finalize requires matching public bytes and channel.")
         return
 
     with npm_environment("publish") as env:
@@ -423,27 +422,20 @@ def publish_npm(directory, run_id):
 
 
 def verify_public_bytes(directory, meta, *, channel=None):
-    """Verify both complete tarballs with bounded, independent read-only requests."""
-    def verify(key):
-        entry = meta[key]
-        published = public_package(entry)
-        require(published is not None, "Both npm versions must be public before verification; inspect the original npm publication")
-        tarball_url = published["dist"]["tarball"]
-        require(tarball_url.startswith(REGISTRY + "/"), "Unexpected registry tarball origin")
-        description = f"public npm tarball for {entry['name']}@{entry['version']}"
-        data = wait_for_registry(lambda: request(tarball_url, binary=True, missing=True, context=description),
-                                 lambda content: content is not None, description)
-        require(hashlib.sha256(data).hexdigest() == sha256(directory / entry["tarball"]), "Public tarball bytes differ from candidate")
-
-    with ThreadPoolExecutor(max_workers=2) as pool:
-        # Consume every result before a caller can publish or report success.
-        list(pool.map(verify, PACKAGES))
+    """Verify the runtime tarball with bounded read-only requests."""
+    entry = meta["runtime"]
+    published = public_package(entry)
+    require(published is not None, "The npm runtime must be public before verification; inspect the original npm publication")
+    tarball_url = published["dist"]["tarball"]
+    require(tarball_url.startswith(REGISTRY + "/"), "Unexpected registry tarball origin")
+    description = f"public npm tarball for {entry['name']}@{entry['version']}"
+    data = wait_for_registry(lambda: request(tarball_url, binary=True, missing=True, context=description),
+                             lambda content: content is not None, description)
+    require(hashlib.sha256(data).hexdigest() == sha256(directory / entry["tarball"]), "Public tarball bytes differ from candidate")
 
     if channel is not None:
-        for key in PACKAGES:
-            entry = meta[key]
-            require(check_channel(entry['name'], channel, entry['version']).get(channel) == entry['version'],
-                    'Public channel has not selected the sealed version; do not move tags automatically')
+        require(check_channel(entry["name"], channel, entry["version"]).get(channel) == entry["version"],
+                "Public channel has not selected the sealed version; do not move tags automatically")
 
 
 def verify_public(directory, *, source_root=None, channel=None):
@@ -465,11 +457,10 @@ def verify_public(directory, *, source_root=None, channel=None):
                 return False
             modules = root / "node_modules"
             require(command(["node", modules / PACKAGES["runtime"] / "cli.mjs", "--version"], env=env, cwd=root).strip() == f"agent-job-relay {meta['version']}", "Public native runtime version mismatch")
-            command(["node", "--input-type=module", "-e", "const p=await import(process.argv[1]);if(typeof p.AgentJobRelay!=='function')process.exit(1)", (modules / PACKAGES["opencode"] / "index.mjs").as_uri()], env=env, cwd=root)
             return True
 
     wait_for_registry(install, bool, "clean npm installation (ETARGET); rerun Check Release only")
-    summary("Public npm tarballs match the candidate; clean registry installation, native --version and OpenCode module import passed. Candidate host-loader checks remain distinct from real-provider/ChatGPT UI acceptance.")
+    summary("Public npm tarball matches the candidate. Clean registry installation and native --version passed. Candidate host-loader checks remain distinct from real-provider/ChatGPT UI acceptance.")
 
 
 def finalize(directory, run_id):
@@ -497,7 +488,7 @@ def wait_for_public_versions(meta, channel, *, guidance=""):
         return missing
 
     wait_for_registry(pending, lambda missing: not missing,
-                      f"both published npm versions on their sealed channel{guidance}",
+                      f"the published npm runtime on its sealed channel{guidance}",
                       timeout=REGISTRY_METADATA_TIMEOUT, pending_details=", ".join)
 
 

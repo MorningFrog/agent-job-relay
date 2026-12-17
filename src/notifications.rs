@@ -60,9 +60,8 @@ pub(crate) fn context(detail: &mut Value) {
         "requires_original_caller":true,
         "desktop_preview_args":["connect","--recover"],
         "desktop_apply_args":["connect","--recover","--apply"],
-        "opencode_tool":"relay_recover",
         "inbox":"inspect retained results; no automatic continuation",
-        "reason":"Use the original host caller binding to preview eligible recovery: Desktop uses its recorded launcher/profile connect --recover; OpenCode uses relay_recover. Inbox-only hosts inspect retained results. Accepted/expired events are not recovered; inspect attempt history before an explicit retry. Goal waits retain their original binding and require explicit host goal handling."
+        "reason":"Use the original host caller binding to preview eligible recovery: Desktop uses its recorded launcher/profile connect --recover. Inbox-only hosts inspect retained results. Accepted/expired events are not recovered; inspect attempt history before an explicit retry. Goal waits retain their original binding and require explicit host goal handling."
     });
     detail["notifications"]["recovery"]["plan"] = plan(detail);
 }
