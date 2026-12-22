@@ -6,7 +6,7 @@ Only maintainers initiate releases. Release All and its standalone Prepare Relea
 
 ## Current release handoff
 
-[GitHub Release 0.1.34](https://github.com/MorningFrog/agent-job-relay/releases/tag/v0.1.34) is public and the runtime is on `latest`. Use the [original Prepare Release run 49722228517](https://github.com/MorningFrog/agent-job-relay/actions/runs/49722228517) for verification. The current source has Unreleased changes. Select an unused version before formal preparation. The push workflow builds development packages only. Formal preparation and publication require separate manual actions. [Release verification](IMPLEMENTATION_STATUS.md#current-verification)
+[GitHub Release 0.1.35](https://github.com/MorningFrog/agent-job-relay/releases/tag/v0.1.35) is public and the runtime is on `latest`. Use the [original Prepare Release run 49806707262](https://github.com/MorningFrog/agent-job-relay/actions/runs/49806707262) for verification. The next version is **0.2.0**. After the reviewed release commit reaches `main`, run **Release All** in dry-run mode with an empty `candidate_run_id`. The push workflow builds development packages only. [Release verification](IMPLEMENTATION_STATUS.md#current-verification)
 
 ## Prepare and review
 

@@ -4,18 +4,23 @@ All notable changes to AgentJobRelay are documented in this file. The format fol
 
 ## [Unreleased]
 
-### Added
-
-- Compare Codex and Antigravity quota in the Web UI and set multiple weekly reminders by time remaining and unused percentage, with optional desktop notifications.
-- Search cached Antigravity models during refresh. Web viewers share model queries and the default installation loads quota independently.
+## [0.2.0] - 2026-12-22
 
 ### Removed
 
-- Removed the OpenCode host plugin, AI delegation adapter and CLI profile selector. Future npm releases ship only the runtime. Existing task data stays in its original profile.
+- **Breaking change.** Removed the OpenCode plugin, AI delegation adapter and `ajr opencode` selector. Only the runtime ships on npm. Existing task data stays in its original profile.
+
+### Added
+
+- Compare Codex and Antigravity quotas in the Web UI and set multiple weekly reminders by time to reset and remaining percentage, with optional desktop notifications.
+
+### Changed
+
+- Search cached Antigravity models during refresh. Web viewers share model queries, and quota checks can run independently.
 
 ### Fixed
 
-- Opted-in ChatGPT Desktop sessions and Goal waits now continue across joint Codex and ChatGPT Desktop updates or restarts once the restarted Desktop host verifies the exact user, thread, and unchanged Goal, while preserving Goal pause consent across rounds and reloading the idle Codex session manager after an in-place Codex update.
+- Opted-in Desktop sessions and Goal waits can continue after Desktop and Codex updates or restarts. Relay verifies the original user and thread and preserves pause consent for the same request and unchanged Goal.
 
 ## [0.1.35] - 2026-12-16
 

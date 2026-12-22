@@ -16,6 +16,7 @@ Use the route matching your original installation. Every update route preserves 
 
 Check `--version`, `doctor`, and `list` using your original launcher and profile.
 
+- **OpenCode users** should review their setup before upgrading. Version 0.2.0 removes the OpenCode plugin, delegation adapter and `ajr opencode` selector. Existing task data stays in its original profile.
 - **Finish active jobs** before native offline replacement, Windows package replacement, or a database schema upgrade (`daemon stop` only stops dispatch and leaves runners active).
 - **Compatible Linux online updates:** Active Linux runners can continue across compatible online updates; incompatible schema migrations still require active tasks to finish first.
 - **Daemon handover:** Newer runtime-starting commands (`connect`, `start`, `ui`) replace older same-profile daemons automatically after schema/identity checks. Daemons older than 0.1.12 need a manual `daemon stop` after jobs finish.
