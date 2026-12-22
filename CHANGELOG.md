@@ -13,6 +13,10 @@ All notable changes to AgentJobRelay are documented in this file. The format fol
 
 - Removed the OpenCode host plugin, AI delegation adapter and CLI profile selector. Future npm releases ship only the runtime. Existing task data stays in its original profile.
 
+### Fixed
+
+- Opted-in ChatGPT Desktop sessions and Goal waits now continue across joint Codex and ChatGPT Desktop updates or restarts once the restarted Desktop host verifies the exact user, thread, and unchanged Goal, while preserving Goal pause consent across rounds and reloading the idle Codex session manager after an in-place Codex update.
+
 ## [0.1.35] - 2026-12-16
 
 ### Added

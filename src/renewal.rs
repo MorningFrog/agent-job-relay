@@ -24,9 +24,10 @@ impl Store {
         );
         let mut probe = expected.clone();
         probe.expires_at = now() + expected.registration.lease_seconds as i64 * 1000;
-        // The adapter verifies the original endpoint fingerprint and owner, then
-        // host capability. It neither discovers a new host nor sends a message.
-        crate::adapters::probe(&probe).await?;
+        // Verify the original endpoint owner/fingerprint/capability, or for an
+        // opted-in Desktop binding, a restarted Desktop host that confirms the
+        // exact original thread. Never discovers a substitute chat or sends.
+        let relocated = crate::adapters::probe_for_delivery(&probe).await?;
         let delivery = claim.delivery.id.clone();
         let token = claim.token.clone();
         let target = claim.delivery.target_id.clone();
@@ -46,9 +47,14 @@ impl Store {
             ensure!(owns,"delivery changed during renewal; no host message sent");
             current.expires_at=t+current.registration.lease_seconds as i64*1000;
             tx.execute("UPDATE sessions SET expires=? WHERE key=?",params![current.expires_at,current.key])?;
+            let evidence = if relocated {
+                "verified restarted Desktop endpoint, owner, original thread and host capability probe"
+            } else {
+                "same endpoint fingerprint, owner and host capability probe"
+            };
             let details=json!([{"action":"lease_renewal","delivery_id":delivery,
                 "previous_expires_at":expected.expires_at,"expires_at":current.expires_at,
-                "evidence":"same endpoint fingerprint, owner and host capability probe"}]);
+                "evidence":evidence}]);
             tx.execute("INSERT INTO target_recoveries(id,at,from_target,to_target,session_key,details) VALUES(?,?,?,?,?,?)",
                 params![id(),t,target,target,current.key,serde_json::to_string(&details)?])?;
             tx.commit()?;

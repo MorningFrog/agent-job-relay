@@ -31,6 +31,31 @@ struct Runtime {
     desktop_temp_root: std::path::PathBuf,
 }
 
+enum LoopExit {
+    Stopped,
+    Reload,
+}
+
+fn executable_stamp(path: &Path) -> Option<String> {
+    let file = std::fs::File::open(path).ok()?;
+    crate::platform::file_identity(&file)
+        .ok()
+        .map(|id| id.stamp)
+}
+
+fn executable_updated(current: &Path, initial_stamp: Option<&str>) -> bool {
+    let Some(initial) = initial_stamp else {
+        return false;
+    };
+    let Some(resolved) = super::client::resolve_executable() else {
+        return false;
+    };
+    let Some(stamp) = executable_stamp(&resolved) else {
+        return false;
+    };
+    resolved != current || stamp != initial
+}
+
 pub async fn run(store: crate::storage::Store, mut stopped: watch::Receiver<bool>) {
     let mut backoff = 1u64;
     loop {
@@ -38,7 +63,10 @@ pub async fn run(store: crate::storage::Store, mut stopped: watch::Receiver<bool
             return;
         }
         match session_loop(&store, &mut stopped).await {
-            Ok(()) => return,
+            Ok(LoopExit::Stopped) => return,
+            Ok(LoopExit::Reload) => {
+                backoff = 1;
+            }
             Err(error) => {
                 store.quota.codex_error();
                 let detail = format!("{error:#}");
@@ -61,12 +89,13 @@ pub async fn run(store: crate::storage::Store, mut stopped: watch::Receiver<bool
 async fn session_loop(
     store: &crate::storage::Store,
     stopped: &mut watch::Receiver<bool>,
-) -> Result<()> {
+) -> Result<LoopExit> {
     let executable = super::client::resolve_executable().context(
         "no Codex executable found; install codex on PATH or set CODEX_APP_RUNTIME_CLI_PATH",
     )?;
+    let initial_stamp = executable_stamp(&executable);
     let mut client = tokio::select! {
-        _ = stopped.changed() => return Ok(()),
+        _ = stopped.changed() => return Ok(LoopExit::Stopped),
         connected = Client::connect(&executable) => connected?,
     };
     let agent = client.user_agent.clone();
@@ -90,20 +119,42 @@ async fn session_loop(
         verify_deadline: HashMap::new(),
         desktop_temp_root: std::env::temp_dir(),
     };
+    let mut scan_saw_active = false;
     loop {
         if *stopped.borrow_and_update() {
             client.close().await;
-            return Ok(());
+            return Ok(LoopExit::Stopped);
         }
         let now = crate::core::now();
         if now >= rt.next_quota {
             refresh_quota(store, &client, &mut rt).await;
         }
         if now >= rt.next_scan {
-            if let Err(error) = scan(store, &client, &mut rt).await {
-                // A failed discovery page must not kill the executor of an
-                // already submitted turn. The notification channel signals EOF.
-                tracing::warn!(%error, "Codex session scan deferred");
+            let started_at_beginning = rt.scan_cursor.is_none();
+            if started_at_beginning {
+                scan_saw_active = false;
+            }
+            match scan(store, &client, &mut rt).await {
+                Ok(active) => {
+                    scan_saw_active |= active;
+                    if rt.scan_cursor.is_none()
+                        && !scan_saw_active
+                        && rt.verify_deadline.is_empty()
+                        && executable_updated(&executable, initial_stamp.as_deref())
+                        && can_reload_idle(store).await.unwrap_or(false)
+                    {
+                        tracing::info!(
+                            "reloading Codex session manager after Codex executable update"
+                        );
+                        client.close().await;
+                        return Ok(LoopExit::Reload);
+                    }
+                }
+                Err(error) => {
+                    // A failed discovery page must not kill the executor of an
+                    // already submitted turn. The notification channel signals EOF.
+                    tracing::warn!(%error, "Codex session scan deferred");
+                }
             }
             rt.next_scan = crate::core::now() + SCAN_INTERVAL;
         }
@@ -116,7 +167,7 @@ async fn session_loop(
         tokio::select! {
             _ = stopped.changed() => {
                 client.close().await;
-                return Ok(());
+                return Ok(LoopExit::Stopped);
             }
             _ = store.codex_refresh.notified() => {
                 rt.scan_cursor = None;
@@ -137,8 +188,27 @@ async fn session_loop(
     }
 }
 
-async fn scan(store: &crate::storage::Store, client: &Client, rt: &mut Runtime) -> Result<()> {
+async fn can_reload_idle(store: &crate::storage::Store) -> Result<bool> {
+    store
+        .read(|db| {
+            let busy_tasks: bool = db.query_row(
+                "SELECT EXISTS(SELECT 1 FROM codex_resume_tasks WHERE status IN ('submitting','verifying'))",
+                [],
+                |r| r.get(0),
+            )?;
+            let busy_messages: bool = db.query_row(
+                "SELECT EXISTS(SELECT 1 FROM codex_messages WHERE status='sending')",
+                [],
+                |r| r.get(0),
+            )?;
+            Ok(!busy_tasks && !busy_messages)
+        })
+        .await
+}
+
+async fn scan(store: &crate::storage::Store, client: &Client, rt: &mut Runtime) -> Result<bool> {
     let mut page_size = 64;
+    let mut saw_active = false;
     for _ in 0..8 {
         let response = match client
             .rpc(
@@ -164,6 +234,9 @@ async fn scan(store: &crate::storage::Store, client: &Client, rt: &mut Runtime) 
             if super::is_excluded(thread) {
                 continue;
             }
+            if thread["status"]["type"].as_str() == Some("active") {
+                saw_active = true;
+            }
             if let Err(error) = observe(store, client, rt, thread).await {
                 tracing::debug!(error = %error, "Codex session observation skipped");
             }
@@ -173,7 +246,7 @@ async fn scan(store: &crate::storage::Store, client: &Client, rt: &mut Runtime) 
             break;
         }
     }
-    Ok(())
+    Ok(saw_active)
 }
 
 /// Enrich a thread summary with its last turn and native goal, classify it and

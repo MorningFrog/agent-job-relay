@@ -10,7 +10,7 @@ Use a trusted committed Git root. Model catalogs can contain aliases or cached e
 
 - **Published runtimes:** Linux x86_64 (glibc ≥ 2.34) and Windows x86_64. macOS ARM64 is experimental (development builds only; task continuation user-verified on 0.1.28, but installation, containment of escaped descendants, and notarization remain unverified). Intel macOS and other ARM platforms are unsupported.
 - **Windows startup & binding:** Native detached startup requires Job Object breakaway; when blocked by a host cleanup job, Relay falls back to local same-user CIM bootstrap, which local policy or restricted tokens can block (use the reported external-terminal fallback). ChatGPT Desktop continuation is verified under Full access; restricted-mode single-command authorization remains unverified.
-- **ChatGPT Desktop continuation:** Uses an opt-in, private, experimental host interface. Host acknowledgement (`accepted_by_host`) does not prove the model actually resumed; no adapter automatically records `confirmed_resumed`. Completion while Desktop is closed, real multi-day renewal, and receiver deduplication remain open.
+- **ChatGPT Desktop continuation:** Uses an opt-in, private, experimental host interface. Host acknowledgement (`accepted_by_host`) does not prove the model actually resumed; no adapter automatically records `confirmed_resumed`. Joint Codex + Desktop update/restart continuation is verified in simulated Linux fixtures, while live installed Desktop and Windows joint-update acceptance, completion while Desktop is closed, real multi-day renewal, and receiver deduplication remain open.
 - **Codex CLI & Claude Code:** Inbox-only (no automatic continuation). Claude Code lacks real account-backed loader testing.
 - **Codex session manager (experimental):** Linux checks covered free and writer-held Goal recovery plus first-turn image queuing with simulated quota resets and Desktop tools. Production quota resets, installed Desktop owner routing, Windows, and macOS remain unqualified.
 
@@ -18,7 +18,7 @@ Use a trusted committed Git root. Model catalogs can contain aliases or cached e
 
 - **Cooperative identity:** Caller/session identities come from the trusted local host terminal or tool hook—they are not cryptographic host attestation. Cloud chats without a local terminal cannot bind.
 - **At-least-once delivery:** A lost ACK may cause a retry even if the host already processed the message. Stable delivery IDs are sent, but host-side deduplication is not proven. Rebinding stops future claims only.
-- **Goal waiting:** Consent assertions and native pause confirmation are cooperative; host Goal RPCs lack generation/CAS and use second-resolution timestamps, leaving narrow same-second replacement and write/send races. Direct MCP form UI, full real-model multi-round acceptance, real-Desktop intermediate re-pause, and Windows Goal/controller behavior remain unqualified. See [Goal waiting](goal-waiting.md).
+- **Goal waiting:** Consent assertions and native pause confirmation are cooperative; host Goal RPCs lack generation/CAS and use second-resolution timestamps, leaving narrow same-second replacement and write/send races. Direct MCP form UI, full real-model multi-round acceptance, real-Desktop intermediate re-pause, live installed Desktop joint update/restart continuation, and Windows Goal/controller behavior remain unqualified. See [Goal waiting](goal-waiting.md).
 
 ## Execution, containment, and queues
 

@@ -91,14 +91,21 @@ fn snapshot(s: &crate::session::AgentSession) -> Result<String> {
     )?)
 }
 fn owner(db: &Connection, c: &Consent, session: &str) -> Result<()> {
-    ensure!(
-        c.session_key == session,
-        "pause consent belongs to another caller registration; it cannot be moved"
-    );
     let actual = crate::session::read_session(db, session)?;
+    if c.session_key == session {
+        ensure!(
+            actual.connected && actual.expires_at > now() && snapshot(&actual)? == c.snapshot,
+            "pause consent caller/endpoint changed; obtain a new current-terminal request"
+        );
+        return Ok(());
+    }
+    let original = crate::session::read_session(db, &c.session_key)?;
     ensure!(
-        actual.connected && actual.expires_at > now() && snapshot(&actual)? == c.snapshot,
-        "pause consent caller/endpoint changed; obtain a new current-terminal request"
+        actual.connected
+            && actual.expires_at > now()
+            && snapshot(&original)? == c.snapshot
+            && crate::adapters::same_restarted_desktop_chat(&original, &actual),
+        "pause consent belongs to another caller registration; it cannot be moved"
     );
     Ok(())
 }
@@ -181,7 +188,21 @@ fn view_db(db: &Connection, c: &Consent) -> Result<Value> {
 impl Store {
     pub async fn clear_obsolete_goal_consents(&self, session: String) -> Result<()> {
         let key = session.clone();
-        let ids=self.read(move|db|{let mut q=db.prepare("SELECT id FROM goal_consents WHERE session_key=? AND status IN ('pending','asking','approved') LIMIT 100")?;Ok(q.query_map([key],|r|r.get::<_,String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?)}).await?;
+        let ids = self
+            .read(move |db| {
+                let mut found = Vec::new();
+                for candidate in crate::session::related_restarted_desktop_keys(db, &key)? {
+                    let mut q = db.prepare("SELECT id FROM goal_consents WHERE session_key=? AND status IN ('pending','asking','approved') LIMIT 100")?;
+                    for id in q.query_map([candidate], |r| r.get::<_, String>(0))? {
+                        found.push(id?);
+                        if found.len() >= 100 {
+                            return Ok(found);
+                        }
+                    }
+                }
+                Ok(found)
+            })
+            .await?;
         for id in ids {
             self.goal_consent_record(id, session.clone()).await?;
         }
@@ -226,8 +247,21 @@ impl Store {
             let actual=crate::session::read_session(&tx,&session_key)?;
             ensure!(actual.connected && actual.expires_at>now() && snapshot(&actual)?==snap,"caller changed before consent preparation");
             let old=if let Some(id)=&options.request_id {validate_id(id)?;Some(id.clone())}else{
-                let ids={let mut q=tx.prepare("SELECT id FROM goal_consents WHERE session_key=? AND status IN ('pending','asking') AND expires>? AND cwd=? AND label=? AND job_limit=? AND session_snapshot=? LIMIT 100")?;q.query_map(params![session_key,now(),cwd.to_string_lossy(),label,limit,snap],|r|r.get::<_,String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?};
-                ids.into_iter().find(|id|read(&tx,id).is_ok_and(|c|c.expected.same_identity(&current)))
+                let mut found = None;
+                for candidate_key in crate::session::related_restarted_desktop_keys(&tx, &session_key)? {
+                    let ids={let mut q=tx.prepare("SELECT id FROM goal_consents WHERE session_key=? AND status IN ('pending','asking') AND expires>? AND cwd=? AND label=? AND job_limit=? LIMIT 100")?;q.query_map(params![candidate_key,now(),cwd.to_string_lossy(),label,limit],|r|r.get::<_,String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?};
+                    found = ids.into_iter().find(|id| {
+                        read(&tx, id).is_ok_and(|c| {
+                            owner(&tx, &c, &session_key).is_ok()
+                                && c.expected.same_identity(&current)
+                                && c.controller.same_installation(&controller)
+                        })
+                    });
+                    if found.is_some() {
+                        break;
+                    }
+                }
+                found
             };
             let id=if let Some(id)=old {
                 let c=read(&tx,&id)?;owner(&tx,&c,&session_key)?;

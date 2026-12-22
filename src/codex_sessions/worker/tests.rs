@@ -1022,3 +1022,58 @@ async fn owner_wake_respects_a_user_pause_after_goal_activation() {
     assert!(f.writes("turn/start").is_empty());
     assert_ne!(f.latest().await.status, "succeeded");
 }
+
+#[tokio::test]
+async fn idle_reload_detects_in_place_codex_replacement_and_defers_while_work_is_active() {
+    let tid = "22222222-2222-7222-8222-222222222222";
+    let mut f = fixture(usage_thread(tid), None).await;
+    f.observe().await;
+    assert!(can_reload_idle(&f.store).await.unwrap());
+    let now = crate::core::now();
+    f.store
+        .call(move |db| {
+            store::set_policy(db, tid, true, now)?;
+            let task_id = store::enqueue(
+                db,
+                store::NewTask {
+                    thread_id: tid,
+                    interruption_id: "i1",
+                    mode: "normal",
+                    account_id: Some("acct"),
+                    cwd: "/w",
+                    interrupted_at: now,
+                    earliest_resume_at: Some(now),
+                },
+                now,
+            )?
+            .expect("usage-limited opted-in thread should enqueue");
+            db.execute(
+                "UPDATE codex_resume_tasks SET status='verifying' WHERE id=?",
+                [task_id],
+            )?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+    assert!(!can_reload_idle(&f.store).await.unwrap());
+    f.store
+        .call(move |db| {
+            db.execute(
+                "UPDATE codex_resume_tasks SET status='succeeded' WHERE thread_id=?",
+                [tid],
+            )?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+    assert!(can_reload_idle(&f.store).await.unwrap());
+
+    let exe = f._dir.path().join("fake-codex-bin");
+    std::fs::write(&exe, "v1").unwrap();
+    let initial = executable_stamp(&exe).unwrap();
+    assert_eq!(executable_stamp(&exe).as_deref(), Some(initial.as_str()));
+    let replacement = f._dir.path().join("fake-codex-bin-v2");
+    std::fs::write(&replacement, "v2-updated").unwrap();
+    std::fs::rename(&replacement, &exe).unwrap();
+    assert_ne!(executable_stamp(&exe).as_deref(), Some(initial.as_str()));
+}

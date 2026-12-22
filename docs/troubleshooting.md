@@ -49,7 +49,7 @@ Each check proves a distinct layer—passing one does not imply the next:
 
 Inspect the job's terminal state, `delivery list --job-id <job-id>`, and `delivery attempts <delivery-id>` in the original profile. Remember that inbox recording, host acceptance (`accepted_by_host`), and observed Agent execution are separate, and inbox-only hosts (Codex CLI, Claude Code) never auto-resume chats.
 
-After a host restart or invalidated binding, run `connect --recover` from the **same chat's terminal** to preview eligible targets, then `connect --recover --apply` to restore them without rerunning any command. Explicit `delivery retry` renews TTL and has different semantics; check `notifications.recovery.plan` first. See [notification recovery](usage.md#recover-notifications).
+Opted-in ChatGPT Desktop bindings automatically follow an in-place Desktop restart once Desktop comes back up and verifies the original thread. After an explicit invalidation, manual binding, or host/profile change, run `connect --recover` from the **same chat's terminal** to preview eligible targets, then `connect --recover --apply` to restore them without rerunning any command. Explicit `delivery retry` renews TTL and has different semantics; check `notifications.recovery.plan` first. See [notification recovery](usage.md#recover-notifications).
 
 ## Goal handoff remains pending
 

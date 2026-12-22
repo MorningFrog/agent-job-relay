@@ -467,3 +467,271 @@ async fn renewal_fences_changes_during_probe_and_rolls_back_if_audit_fails() {
         );
     }
 }
+
+fn desktop_tools_dir(root: &std::path::Path) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = root.join(format!("codex-app-tools-{}", unsafe { libc::geteuid() }));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+    dir
+}
+
+fn spawn_restarted_host(
+    listener: tokio::net::UnixListener,
+    reported_thread: &'static str,
+    status: &'static str,
+    sent: std::sync::Arc<std::sync::Mutex<Vec<serde_json::Value>>>,
+) -> tokio::task::JoinHandle<()> {
+    tokio::spawn(async move {
+        loop {
+            let Ok((mut stream, _)) = listener.accept().await else {
+                break;
+            };
+            let sent = sent.clone();
+            tokio::spawn(async move {
+                loop {
+                    let Ok(req) = ipc::read_frame(&mut stream, 65536).await else {
+                        break;
+                    };
+                    let id = req["id"].clone();
+                    let response = if req["method"] == "tools/list" {
+                        json!({"jsonrpc":"2.0","id":id,"result":{"tools":[
+                            {"namespace":"codex_app","name":"send_message_to_thread"},
+                            {"namespace":"codex_app","name":"read_thread"}
+                        ]}})
+                    } else if req["params"]["tool"] == "read_thread" {
+                        let snapshot = json!({
+                            "schemaVersion": 1,
+                            "thread": {"id": reported_thread, "status": {"type": status}},
+                            "turns": [{"id": "turn-1", "status": "completed"}]
+                        });
+                        json!({"jsonrpc":"2.0","id":id,"result":{"success":true,"contentItems":[{"type":"inputText","text":snapshot.to_string()}]}})
+                    } else {
+                        sent.lock().unwrap().push(req.clone());
+                        json!({"jsonrpc":"2.0","id":id,"result":{"success":true}})
+                    };
+                    if ipc::write_frame(&mut stream, &response).await.is_err() {
+                        break;
+                    }
+                }
+            });
+        }
+    })
+}
+
+#[tokio::test]
+async fn ordinary_delivery_and_renewal_follow_restarted_desktop_socket_after_thread_verification() {
+    for leave_stale_socket in [true, false] {
+        let (d, s) = store().await;
+        let tools_dir = desktop_tools_dir(d.path());
+        let old_ep = tools_dir.join("old.sock");
+        let old_listener = tokio::net::UnixListener::bind(&old_ep).unwrap();
+        let mut r = registration(old_ep.clone(), "thread-a", "old");
+        r.caller_thread_id = Some("thread-a".into());
+        r.renew_on_delivery = true;
+        let a = s.register(r).await.unwrap();
+        let mut c = claim(&s, a.key.clone(), d.path().into()).await;
+        let expected_delivery = c.delivery.id.clone();
+
+        // Simulate Desktop closing for update; optionally leave a stale dead socket file.
+        drop(old_listener);
+        if !leave_stale_socket {
+            std::fs::remove_file(&old_ep).unwrap();
+        }
+        // Sibling *.sock.mcp file must be ignored.
+        let _mcp_sibling = tokio::net::UnixListener::bind(tools_dir.join("old.sock.mcp")).unwrap();
+
+        // During the update gap, delivery stays temporary/retryable (not rebind_required).
+        let gap_err = adapters::deliver(&s.config, &c).await.unwrap_err();
+        let kind = gap_err
+            .downcast_ref::<agent_job_relay::delivery::DeliveryError>()
+            .map(|e| e.0);
+        assert_eq!(
+            kind,
+            Some(agent_job_relay::delivery::FailureKind::Temporary)
+        );
+
+        // Force lease expiry so renewal is also exercised across the restart.
+        s.call(|db| {
+            db.execute("UPDATE sessions SET expires=0", [])?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+        c.session = s.session(a.key.clone()).await.unwrap();
+
+        // Restarted Desktop opens a brand-new socket in the same tools directory.
+        let new_ep = tools_dir.join("new.sock");
+        let new_listener = tokio::net::UnixListener::bind(&new_ep).unwrap();
+        let sent = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let host = spawn_restarted_host(new_listener, "thread-a", "notLoaded", sent.clone());
+
+        s.renew_delivery_session(&mut c).await.unwrap();
+        assert!(c.session.expires_at > now());
+        let outcome = adapters::deliver(&s.config, &c).await;
+        assert_eq!(outcome.as_ref().unwrap(), &"accepted_by_host");
+        s.complete_claim(c, outcome).await.unwrap();
+        host.abort();
+
+        {
+            let delivered = sent.lock().unwrap();
+            assert_eq!(delivered.len(), 1);
+            assert_eq!(delivered[0]["params"]["callId"], expected_delivery);
+            assert_eq!(delivered[0]["params"]["arguments"]["threadId"], "thread-a");
+        }
+        let evidence: String = s
+            .call(|db| {
+                Ok(db.query_row(
+                    "SELECT details FROM target_recoveries ORDER BY rowid DESC LIMIT 1",
+                    [],
+                    |r| r.get(0),
+                )?)
+            })
+            .await
+            .unwrap();
+        assert!(evidence.contains("verified restarted Desktop endpoint"));
+    }
+}
+
+#[tokio::test]
+async fn desktop_restart_follow_fences_wrong_thread_invalidated_ambiguous_and_unsafe_dir() {
+    use std::os::unix::fs::PermissionsExt;
+
+    // 1. Wrong thread reported by read_thread -> refused without sending.
+    {
+        let (d, s) = store().await;
+        let tools_dir = desktop_tools_dir(d.path());
+        let old_ep = tools_dir.join("old.sock");
+        let old_listener = tokio::net::UnixListener::bind(&old_ep).unwrap();
+        let mut r = registration(old_ep.clone(), "thread-a", "old");
+        r.caller_thread_id = Some("thread-a".into());
+        r.renew_on_delivery = true;
+        let a = s.register(r).await.unwrap();
+        let c = claim(&s, a.key, d.path().into()).await;
+        drop(old_listener);
+        let new_ep = tools_dir.join("new.sock");
+        let sent = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let host = spawn_restarted_host(
+            tokio::net::UnixListener::bind(&new_ep).unwrap(),
+            "different-thread",
+            "idle",
+            sent.clone(),
+        );
+        assert!(adapters::deliver(&s.config, &c).await.is_err());
+        host.abort();
+        assert!(sent.lock().unwrap().is_empty());
+    }
+
+    // 2. Explicitly invalidated session -> never follows a restarted Desktop socket.
+    {
+        let (d, s) = store().await;
+        let tools_dir = desktop_tools_dir(d.path());
+        let old_ep = tools_dir.join("old.sock");
+        let old_listener = tokio::net::UnixListener::bind(&old_ep).unwrap();
+        let mut r = registration(old_ep.clone(), "thread-a", "old");
+        r.caller_thread_id = Some("thread-a".into());
+        r.renew_on_delivery = true;
+        let a = s.register(r).await.unwrap();
+        let mut c = claim(&s, a.key.clone(), d.path().into()).await;
+        s.invalidate(a.key.clone()).await.unwrap();
+        c.session = s.session(a.key).await.unwrap();
+        drop(old_listener);
+        let new_ep = tools_dir.join("new.sock");
+        let sent = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let host = spawn_restarted_host(
+            tokio::net::UnixListener::bind(&new_ep).unwrap(),
+            "thread-a",
+            "idle",
+            sent.clone(),
+        );
+        let err = adapters::deliver(&s.config, &c).await.unwrap_err();
+        let kind = err
+            .downcast_ref::<agent_job_relay::delivery::DeliveryError>()
+            .map(|e| e.0);
+        assert_eq!(
+            kind,
+            Some(agent_job_relay::delivery::FailureKind::RebindRequired)
+        );
+        host.abort();
+        assert!(sent.lock().unwrap().is_empty());
+    }
+
+    // 3. Ambiguous dual notLoaded hosts -> refused; unique loaded host -> selected.
+    {
+        let (d, s) = store().await;
+        let tools_dir = desktop_tools_dir(d.path());
+        let old_ep = tools_dir.join("old.sock");
+        let old_listener = tokio::net::UnixListener::bind(&old_ep).unwrap();
+        let mut r = registration(old_ep.clone(), "thread-a", "old");
+        r.caller_thread_id = Some("thread-a".into());
+        r.renew_on_delivery = true;
+        let a = s.register(r).await.unwrap();
+        let c = claim(&s, a.key, d.path().into()).await;
+        drop(old_listener);
+        std::fs::remove_file(&old_ep).unwrap();
+
+        let sent_a = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let sent_b = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let ep_a = tools_dir.join("a.sock");
+        let ep_b = tools_dir.join("b.sock");
+        let host_a = spawn_restarted_host(
+            tokio::net::UnixListener::bind(&ep_a).unwrap(),
+            "thread-a",
+            "notLoaded",
+            sent_a.clone(),
+        );
+        let host_b = spawn_restarted_host(
+            tokio::net::UnixListener::bind(&ep_b).unwrap(),
+            "thread-a",
+            "notLoaded",
+            sent_b.clone(),
+        );
+        let err = adapters::deliver(&s.config, &c).await.unwrap_err();
+        assert!(err.to_string().contains("multiple live Desktop endpoints"));
+        assert!(sent_a.lock().unwrap().is_empty() && sent_b.lock().unwrap().is_empty());
+        host_b.abort();
+        std::fs::remove_file(&ep_b).unwrap();
+
+        // Replace host_b with a host that actually has thread-a loaded (`idle`).
+        let host_b = spawn_restarted_host(
+            tokio::net::UnixListener::bind(&ep_b).unwrap(),
+            "thread-a",
+            "idle",
+            sent_b.clone(),
+        );
+        assert_eq!(
+            adapters::deliver(&s.config, &c).await.unwrap(),
+            "accepted_by_host"
+        );
+        host_a.abort();
+        host_b.abort();
+        assert!(sent_a.lock().unwrap().is_empty());
+        assert_eq!(sent_b.lock().unwrap().len(), 1);
+    }
+
+    // 4. Non-private tools directory (mode 0770) -> refused without contacting replacement.
+    {
+        let (d, s) = store().await;
+        let tools_dir = desktop_tools_dir(d.path());
+        let old_ep = tools_dir.join("old.sock");
+        let old_listener = tokio::net::UnixListener::bind(&old_ep).unwrap();
+        let mut r = registration(old_ep.clone(), "thread-a", "old");
+        r.caller_thread_id = Some("thread-a".into());
+        r.renew_on_delivery = true;
+        let a = s.register(r).await.unwrap();
+        let c = claim(&s, a.key, d.path().into()).await;
+        drop(old_listener);
+        std::fs::set_permissions(&tools_dir, std::fs::Permissions::from_mode(0o770)).unwrap();
+        let new_ep = tools_dir.join("new.sock");
+        let sent = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let host = spawn_restarted_host(
+            tokio::net::UnixListener::bind(&new_ep).unwrap(),
+            "thread-a",
+            "idle",
+            sent.clone(),
+        );
+        assert!(adapters::deliver(&s.config, &c).await.is_err());
+        host.abort();
+        assert!(sent.lock().unwrap().is_empty());
+    }
+}

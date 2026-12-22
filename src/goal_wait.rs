@@ -260,6 +260,8 @@ impl Store {
             if let Some(consent)=&consent_id {crate::goal_consent::check_scope(&tx,consent,&session_key,&current,&controller,None)?;}
             let expired={let mut q=tx.prepare("SELECT id FROM goal_waits WHERE status='prepared' AND expires<=? AND NOT EXISTS(SELECT 1 FROM goal_wait_jobs m WHERE m.wait_id=goal_waits.id)")?;q.query_map([t],|r|r.get::<_,String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?};
             for id in expired { close_tx(&tx,&read(&tx,&id)?,"cancelled","unused binding expired")?; }
+            let actual=crate::session::read_session(&tx,&session_key)?;
+            ensure!(serde_json::to_string(&json!({"registration":actual.registration,"endpoint_identity":actual.endpoint_identity}))?==session_snapshot && actual.connected && actual.expires_at>t,"caller binding changed during goal preparation");
             let busy:Option<String>=tx.query_row(&format!("SELECT w.id FROM goal_waits w JOIN sessions a ON a.key=w.session_key JOIN sessions b ON b.key=? WHERE (w.status IN ({OPEN}) OR (w.status='resumed' AND w.notified=0)) AND a.agent=b.agent AND a.logical=b.logical AND a.host=b.host LIMIT 1"),[&session_key],|r|r.get(0)).optional()?;
             if let Some(id)=busy {
                 let old=read(&tx,&id)?;
@@ -267,13 +269,23 @@ impl Store {
                 if old.session_key==session_key && old_consent==consent_id && old.session_snapshot==session_snapshot && old.expected.same_identity(&current) && old.controller.same_installation(&controller) {
                     let result=brief(&tx,&id)?;tx.commit()?;return Ok(result);
                 }
-                anyhow::bail!("this logical chat already has goal wait {id}; inspect or cancel that exact wait before creating another");
+                let unused_prepared = old.status == "prepared"
+                    && old.session_key != session_key
+                    && old_consent == consent_id
+                    && old.expected.same_identity(&current)
+                    && old.controller.same_installation(&controller)
+                    && tx.query_row("SELECT count(*) FROM goal_wait_jobs WHERE wait_id=?", [&id], |r| r.get::<_, i64>(0))? == 0
+                    && crate::session::read_session(&tx, &old.session_key)
+                        .is_ok_and(|orig| crate::adapters::same_restarted_desktop_chat(&orig, &actual));
+                if unused_prepared {
+                    close_tx(&tx, &old, "cancelled", "unused binding superseded by restarted Desktop host")?;
+                } else {
+                    anyhow::bail!("this logical chat already has goal wait {id}; inspect or cancel that exact wait before creating another");
+                }
             }
             let count:i64=tx.query_row("SELECT count(*) FROM goal_waits",[],|r|r.get(0))?;
             ensure!(count<10000,"goal wait history quota (10000) reached");
             let id=id();
-            let actual=crate::session::read_session(&tx,&session_key)?;
-            ensure!(serde_json::to_string(&json!({"registration":actual.registration,"endpoint_identity":actual.endpoint_identity}))?==session_snapshot && actual.connected && actual.expires_at>t,"caller binding changed during goal preparation");
             tx.execute("INSERT INTO goal_waits(id,session_key,controller,expected,session_snapshot,status,created,updated,expires,next_at) VALUES(?,?,?,?,?,'prepared',?,?,?,?)",params![id,session_key,serde_json::to_string(&controller)?,serde_json::to_string(&current)?,session_snapshot,t,t,t+300000,t])?;
             tx.execute("UPDATE goal_waits SET consent_id=? WHERE id=?",params![consent_id,id])?;
             audit(&tx,&id,1,"prepared","current-terminal active goal requires handoff; goal unchanged")?;
@@ -367,6 +379,11 @@ impl Store {
         );
         let session = self.session(record.session_key.clone()).await?;
         binding_matches(&record, &session)?;
+        let verified_host = if crate::adapters::can_follow_desktop_restart(&session) {
+            Some(crate::adapters::verify_desktop_host(&session).await?)
+        } else {
+            None
+        };
         let paused = record
             .controller
             .current_installation()
@@ -384,6 +401,9 @@ impl Store {
             let current = read(&tx, &expected.id)?;
             ensure!(current.status == expected.status && current.revision == expected.revision && current.expires > received && current.feedback_delivery == expected.feedback_delivery, "goal wait changed before pause confirmation");
             binding_matches(&current, &crate::session::read_session(&tx, &current.session_key)?)?;
+            if let Some(host) = &verified_host {
+                host.still_matches()?;
+            }
             tx.execute("UPDATE goal_waits SET status='waiting',revision=revision+1,paused=?,updated=?,next_at=?,expires=?,feedback_delivery=NULL WHERE id=? AND revision=?",params![serde_json::to_string(&paused)?,now(),now(),i64::MAX,current.id,current.revision])?;
             if let Some(delivery)=&current.feedback_delivery {
                 feedback::finish_delivery(&tx, delivery)?;
@@ -526,7 +546,7 @@ async fn retry_read(store: &Store, record: &Wait, error: anyhow::Error) -> Resul
         db.execute("UPDATE goal_waits SET next_at=?+min(300000,1000*(1<<min(attempts,8))),attempts=attempts+1,detail=? WHERE id=? AND revision=?",params![now(),detail,id,revision])?;Ok(())
     }).await
 }
-fn binding_matches(record: &Wait, session: &AgentSession) -> Result<()> {
+fn registration_matches(record: &Wait, session: &AgentSession) -> Result<()> {
     ensure!(
         serde_json::to_string(
             &json!({"registration":session.registration,"endpoint_identity":session.endpoint_identity})
@@ -542,21 +562,36 @@ fn binding_matches(record: &Wait, session: &AgentSession) -> Result<()> {
                 == Some(&record.controller.thread_id),
         "originating session was invalidated or replaced"
     );
-    let endpoint = session
-        .registration
-        .endpoint
-        .as_ref()
-        .context("original Desktop endpoint missing")?;
     ensure!(
-        session.endpoint_identity.as_ref() == Some(&crate::platform::endpoint_identity(endpoint)?),
-        "original Desktop endpoint changed; goal wait is not moved implicitly"
+        session.registration.endpoint.is_some(),
+        "original Desktop endpoint missing"
     );
+    Ok(())
+}
+fn binding_matches(record: &Wait, session: &AgentSession) -> Result<()> {
+    registration_matches(record, session)?;
+    if !crate::adapters::can_follow_desktop_restart(session) {
+        let endpoint = session
+            .registration
+            .endpoint
+            .as_ref()
+            .context("original Desktop endpoint missing")?;
+        ensure!(
+            session.endpoint_identity.as_ref()
+                == Some(&crate::platform::endpoint_identity(endpoint)?),
+            "original Desktop endpoint changed; goal wait is not moved implicitly"
+        );
+    }
     Ok(())
 }
 /// Recheck local cancellation/invalidation after slow controller startup/read,
 /// immediately before transmission. The remaining external check/write race
 /// requires conditional host RPCs and cannot be closed by a local transaction.
-async fn mutation_allowed(store: &Store, record: &Wait) -> Result<bool> {
+async fn mutation_allowed(
+    store: &Store,
+    record: &Wait,
+    live_endpoint: crate::adapters::VerifiedDesktopEndpoint,
+) -> Result<bool> {
     let record = record.clone();
     store
         .read(move |db| {
@@ -565,7 +600,8 @@ async fn mutation_allowed(store: &Store, record: &Wait) -> Result<bool> {
                 return Ok(false);
             }
             let session = crate::session::read_session(db, &record.session_key)?;
-            Ok(binding_matches(&record, &session).is_ok())
+            Ok(registration_matches(&record, &session).is_ok()
+                && live_endpoint.still_matches().is_ok())
         })
         .await
 }
@@ -718,7 +754,7 @@ pub async fn progress(store: &Store, id: &str) -> Result<()> {
             }
             if selection.is_some()
                 && session.expires_at > now()
-                && let Err(error) = crate::adapters::probe(&session).await
+                && let Err(error) = crate::adapters::probe_for_delivery(&session).await
             {
                 return retry_read(store, &record, error).await;
             }
@@ -748,9 +784,9 @@ pub async fn progress(store: &Store, id: &str) -> Result<()> {
             // lets its final write overwrite our acknowledged restoration.
             // Only the pinned owning host can establish runtime idleness; a
             // separate controller's thread/read would report its own notLoaded.
-            match crate::adapters::desktop_idle(&session).await {
-                Ok(true) => {}
-                Ok(false) => {
+            let live_endpoint = match crate::adapters::desktop_idle(&session).await {
+                Ok((true, endpoint)) => endpoint,
+                Ok((false, _)) => {
                     let id = record.id.clone();
                     let revision = record.revision;
                     return store.call(move |db| {
@@ -759,7 +795,7 @@ pub async fn progress(store: &Store, id: &str) -> Result<()> {
                     }).await;
                 }
                 Err(error) => return retry_read(store, &record, error).await,
-            }
+            };
             let resumed = if let Some(selection) = &selection {
                 feedback::begin(store, &record, selection).await?
             } else {
@@ -769,7 +805,11 @@ pub async fn progress(store: &Store, id: &str) -> Result<()> {
                 return Ok(());
             };
             match controller
-                .set_status("active", &current, mutation_allowed(store, &record))
+                .set_status(
+                    "active",
+                    &current,
+                    mutation_allowed(store, &record, live_endpoint),
+                )
                 .await
             {
                 Ok(Some(active)) if current.same_identity(&active) && active.status == "active" => {

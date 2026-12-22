@@ -7,6 +7,180 @@ use crate::{
 use anyhow::Context;
 use anyhow::{Result, bail, ensure};
 use serde_json::{Value, json};
+#[cfg(any(unix, windows))]
+use std::path::{Path, PathBuf};
+
+/// Authenticated Desktop socket/pipe verified for one operation.
+#[derive(Debug, Clone)]
+pub(crate) struct VerifiedDesktopEndpoint {
+    #[cfg(unix)]
+    path: PathBuf,
+    #[cfg(unix)]
+    identity: String,
+    pub(crate) relocated: bool,
+}
+
+impl VerifiedDesktopEndpoint {
+    #[cfg(any(unix, windows))]
+    fn new(path: PathBuf, identity: String, relocated: bool) -> Self {
+        #[cfg(not(unix))]
+        let _ = (path, identity);
+        Self {
+            #[cfg(unix)]
+            path,
+            #[cfg(unix)]
+            identity,
+            relocated,
+        }
+    }
+
+    /// Non-consuming recheck before a Goal status mutation on Unix.
+    pub(crate) fn still_matches(&self) -> Result<()> {
+        #[cfg(unix)]
+        {
+            ensure!(
+                crate::platform::endpoint_identity(&self.path)
+                    .ok()
+                    .as_deref()
+                    == Some(self.identity.as_str()),
+                "verified Desktop endpoint changed before Goal mutation"
+            );
+        }
+        Ok(())
+    }
+}
+
+#[cfg(unix)]
+fn unix_tools_dir_name() -> String {
+    format!("codex-app-tools-{}", unsafe { libc::geteuid() })
+}
+
+#[cfg(unix)]
+fn is_unix_tools_socket(path: &Path) -> bool {
+    path.extension().and_then(|e| e.to_str()) == Some("sock")
+        && path
+            .parent()
+            .and_then(Path::file_name)
+            .and_then(|n| n.to_str())
+            .is_some_and(|name| name == unix_tools_dir_name())
+}
+
+#[cfg(unix)]
+fn is_legacy_ipc_socket(path: &Path) -> bool {
+    path.file_name().and_then(|n| n.to_str()) == Some("ipc.sock")
+        && path
+            .parent()
+            .and_then(Path::file_name)
+            .and_then(|n| n.to_str())
+            == Some("ipc")
+}
+
+#[cfg(unix)]
+fn is_desktop_socket_layout(path: &Path) -> bool {
+    is_unix_tools_socket(path) || is_legacy_ipc_socket(path)
+}
+
+#[cfg(windows)]
+fn is_desktop_socket_layout(path: &Path) -> bool {
+    let Some(text) = path.to_str() else {
+        return false;
+    };
+    let Some(tail) = text.strip_prefix(r"\\.\pipe\") else {
+        return false;
+    };
+    let lower = tail.to_ascii_lowercase();
+    lower.starts_with("codex-app-tools-") || lower.starts_with("codex-ipc")
+}
+
+#[cfg(not(any(unix, windows)))]
+fn is_desktop_socket_layout(_path: &std::path::Path) -> bool {
+    false
+}
+
+/// Opted-in Desktop bindings using Desktop's own per-user socket layout may
+/// follow a restarted Desktop host after verifying the exact original thread.
+pub(crate) fn can_follow_desktop_restart(session: &AgentSession) -> bool {
+    session.connected
+        && session.registration.adapter == Adapter::DesktopExperimental
+        && session.registration.renew_on_delivery
+        && session.registration.caller_thread_id.as_deref()
+            == Some(session.registration.session_id.as_str())
+        && session
+            .registration
+            .endpoint
+            .as_deref()
+            .is_some_and(is_desktop_socket_layout)
+}
+
+pub(crate) fn same_restarted_desktop_chat(orig: &AgentSession, curr: &AgentSession) -> bool {
+    if !can_follow_desktop_restart(orig) || !can_follow_desktop_restart(curr) {
+        return false;
+    }
+    if orig.registration.agent_kind != curr.registration.agent_kind
+        || orig.registration.session_id != curr.registration.session_id
+        || orig.registration.host_id != curr.registration.host_id
+    {
+        return false;
+    }
+    desktop_endpoints_same_host_family(
+        orig.registration.endpoint.as_deref(),
+        curr.registration.endpoint.as_deref(),
+    )
+}
+
+pub(crate) fn same_restarted_desktop_snapshot(orig: &AgentSession, caller_snapshot: &str) -> bool {
+    let Ok(value) = serde_json::from_str::<Value>(caller_snapshot) else {
+        return false;
+    };
+    let Ok(registration) =
+        serde_json::from_value::<crate::session::Registration>(value["registration"].clone())
+    else {
+        return false;
+    };
+    let endpoint_identity = value["endpoint_identity"].as_str().map(str::to_owned);
+    let candidate = AgentSession {
+        key: String::new(),
+        endpoint_identity,
+        registration,
+        expires_at: i64::MAX,
+        connected: true,
+    };
+    same_restarted_desktop_chat(orig, &candidate)
+}
+
+#[cfg(unix)]
+fn desktop_endpoints_same_host_family(a: Option<&Path>, b: Option<&Path>) -> bool {
+    let (Some(a), Some(b)) = (a, b) else {
+        return false;
+    };
+    if is_unix_tools_socket(a) && is_unix_tools_socket(b) {
+        return a.parent() == b.parent();
+    }
+    if is_legacy_ipc_socket(a) && is_legacy_ipc_socket(b) {
+        return a == b;
+    }
+    let default_dir = std::env::temp_dir().join(unix_tools_dir_name());
+    (is_legacy_ipc_socket(a)
+        && is_unix_tools_socket(b)
+        && b.parent() == Some(default_dir.as_path()))
+        || (is_legacy_ipc_socket(b)
+            && is_unix_tools_socket(a)
+            && a.parent() == Some(default_dir.as_path()))
+}
+
+#[cfg(windows)]
+fn desktop_endpoints_same_host_family(a: Option<&Path>, b: Option<&Path>) -> bool {
+    matches!((a, b), (Some(a), Some(b)) if is_desktop_socket_layout(a) && is_desktop_socket_layout(b))
+}
+
+#[cfg(not(any(unix, windows)))]
+fn desktop_endpoints_same_host_family(
+    _a: Option<&std::path::Path>,
+    _b: Option<&std::path::Path>,
+) -> bool {
+    false
+}
+
 /// Capability adapters never select or discover a substitute session.
 pub async fn probe(session: &AgentSession) -> Result<Value> {
     ensure!(
@@ -27,13 +201,50 @@ pub async fn probe(session: &AgentSession) -> Result<Value> {
             )
         }
         Adapter::DesktopExperimental => {
-            desktop(session, DesktopOperation::Probe).await?;
+            desktop(session, DesktopOperation::Probe, false).await?;
             Ok(
                 json!({"transport":"experimental local Desktop endpoint","available":true,"can_confirm_resume":false,"live_e2e":"not verified"}),
             )
         }
     }
 }
+
+/// Verify that either the original Desktop endpoint or a restarted Desktop
+/// host owning/knowing the exact original thread is currently reachable.
+/// Does not require a fresh registration lease so long-running Goal waits can
+/// verify reachability before renewing under the actual delivery claim.
+pub(crate) async fn verify_desktop_host(session: &AgentSession) -> Result<VerifiedDesktopEndpoint> {
+    ensure!(
+        session.connected && session.registration.adapter == Adapter::DesktopExperimental,
+        "goal control requires an active Desktop registration"
+    );
+    let (_, verified) = desktop(session, DesktopOperation::Probe, true).await?;
+    Ok(verified)
+}
+
+/// Probe before delivery renewal or Goal handoff. Opted-in Desktop bindings may
+/// verify a restarted Desktop host on the exact original thread; other adapters
+/// and non-Desktop endpoints keep strict original-endpoint matching.
+pub(crate) async fn probe_for_delivery(session: &AgentSession) -> Result<bool> {
+    ensure!(
+        session.connected && session.expires_at > crate::core::now(),
+        DeliveryError(
+            FailureKind::RebindRequired,
+            "session lease expired/invalidated; refresh or explicitly rebind"
+        )
+    );
+    match session.registration.adapter {
+        Adapter::DesktopExperimental => {
+            let (_, verified) = desktop(session, DesktopOperation::Probe, true).await?;
+            Ok(verified.relocated)
+        }
+        _ => {
+            probe(session).await?;
+            Ok(false)
+        }
+    }
+}
+
 pub async fn deliver(config: &Config, c: &Claim) -> Result<&'static str> {
     ensure!(
         c.session.connected && c.session.expires_at > crate::core::now(),
@@ -65,7 +276,7 @@ pub async fn deliver(config: &Config, c: &Claim) -> Result<&'static str> {
             Ok("accepted_by_host")
         }
         Adapter::DesktopExperimental => {
-            desktop(&c.session, DesktopOperation::Deliver(c)).await?;
+            desktop(&c.session, DesktopOperation::Deliver(c), true).await?;
             Ok("accepted_by_host")
         }
     }
@@ -78,15 +289,21 @@ enum DesktopOperation<'a> {
 
 /// Read the owning host, not a separate app-server's always-unloaded runtime.
 /// A native pause acknowledgement does not mean its submitting turn has ended.
-pub(crate) async fn desktop_idle(session: &AgentSession) -> Result<bool> {
+pub(crate) async fn desktop_idle(
+    session: &AgentSession,
+) -> Result<(bool, VerifiedDesktopEndpoint)> {
     ensure!(
         session.registration.adapter == Adapter::DesktopExperimental,
         "goal restoration requires the original Desktop host"
     );
-    let snapshot = desktop(session, DesktopOperation::ReadActivity).await?;
+    let (snapshot, endpoint) = desktop(session, DesktopOperation::ReadActivity, true).await?;
+    let idle = snapshot_is_idle(&snapshot, &session.registration.session_id)?;
+    Ok((idle, endpoint))
+}
+
+fn snapshot_is_idle(snapshot: &Value, expected_thread: &str) -> Result<bool> {
     ensure!(
-        snapshot["schemaVersion"] == 1
-            && snapshot["thread"]["id"] == session.registration.session_id,
+        snapshot["schemaVersion"] == 1 && snapshot["thread"]["id"] == expected_thread,
         "Desktop activity snapshot has an unsupported schema or different chat"
     );
     let status = snapshot["thread"]["status"]["type"]
@@ -134,7 +351,11 @@ pub(crate) fn desktop_activity_snapshot(result: &Value) -> Result<Value> {
     .context("Desktop activity snapshot is not JSON")
 }
 
-async fn desktop(session: &AgentSession, operation: DesktopOperation<'_>) -> Result<Value> {
+async fn desktop(
+    session: &AgentSession,
+    operation: DesktopOperation<'_>,
+    allow_restart_follow: bool,
+) -> Result<(Value, VerifiedDesktopEndpoint)> {
     #[cfg(any(unix, windows))]
     {
         let endpoint = session
@@ -142,24 +363,6 @@ async fn desktop(session: &AgentSession, operation: DesktopOperation<'_>) -> Res
             .endpoint
             .as_ref()
             .context("Desktop endpoint missing")?;
-        // Unix can inspect the socket without opening it. A Windows fingerprint
-        // consumes a pipe instance; authenticate the actual connection below so
-        // a temporarily busy instance gets the bounded asynchronous wait.
-        #[cfg(unix)]
-        {
-            let current = crate::platform::endpoint_identity(endpoint).map_err(|_| {
-                anyhow::anyhow!(
-                    "Desktop endpoint unavailable; refresh registration after host restart"
-                )
-            })?;
-            ensure!(
-                session.endpoint_identity.as_ref() == Some(&current),
-                DeliveryError(
-                    FailureKind::RebindRequired,
-                    "Desktop endpoint instance changed; explicitly refresh registration or rebind"
-                )
-            );
-        }
         ensure!(
             session.endpoint_identity.is_some(),
             DeliveryError(
@@ -167,22 +370,34 @@ async fn desktop(session: &AgentSession, operation: DesktopOperation<'_>) -> Res
                 "Desktop endpoint identity missing; explicitly refresh registration"
             )
         );
-        let mut stream = tokio::time::timeout(
-            std::time::Duration::from_secs(3),
-            open_desktop(
-                session,
-                endpoint,
-                matches!(operation, DesktopOperation::ReadActivity),
-            ),
-        )
-        .await
-        .context("Desktop registration/capability deadline exceeded")??;
+        let require_activity = matches!(operation, DesktopOperation::ReadActivity);
+        let (mut stream, verified, preverified_snapshot, next_rpc_id) =
+            match open_original_desktop(session, endpoint, require_activity).await {
+                OriginalOpen::Connected { stream, endpoint } => (stream, endpoint, None, 2u32),
+                OriginalOpen::HostProtocolError(error) => return Err(error),
+                OriginalOpen::Unavailable(original_error) => {
+                    if allow_restart_follow && can_follow_desktop_restart(session) {
+                        let matched = resolve_restarted_desktop(session, endpoint).await?;
+                        (
+                            matched.stream,
+                            matched.endpoint,
+                            Some(matched.snapshot),
+                            3u32,
+                        )
+                    } else {
+                        return Err(original_error);
+                    }
+                }
+            };
         match operation {
-            DesktopOperation::Probe => Ok(Value::Null),
+            DesktopOperation::Probe => Ok((Value::Null, verified)),
             DesktopOperation::ReadActivity => {
-                let call_id = crate::core::id();
-                let result=tokio::time::timeout(std::time::Duration::from_secs(3), rpc(&mut stream,2,"tools/call",json!({"callerSource":"codex","namespace":"codex_app","tool":"read_thread","threadId":session.registration.caller_thread_id,"callId":call_id,"turnId":call_id,"arguments":{"threadId":session.registration.session_id,"turnLimit":1,"includeOutputs":false,"maxOutputCharsPerItem":0}}))).await.context("Desktop activity read timed out")??;
-                desktop_activity_snapshot(&result)
+                let snapshot = if let Some(snapshot) = preverified_snapshot {
+                    snapshot
+                } else {
+                    read_thread_snapshot(&mut stream, session, next_rpc_id).await?
+                };
+                Ok((snapshot, verified))
             }
             DesktopOperation::Deliver(c) => {
                 // Rendering the delegation and appending it to the target chat can
@@ -191,7 +406,7 @@ async fn desktop(session: &AgentSession, operation: DesktopOperation<'_>) -> Res
                 let args = json!({"callerSource":"codex","namespace":"codex_app","tool":"send_message_to_thread","threadId":session.registration.caller_thread_id,"callId":c.delivery.id,"turnId":c.delivery.id,"arguments":{"threadId":session.registration.session_id,"prompt":notification_prompt(&c.event)}});
                 let response = tokio::time::timeout(
                     std::time::Duration::from_secs(15),
-                    rpc(&mut stream, 2, "tools/call", args),
+                    rpc(&mut stream, next_rpc_id, "tools/call", args),
                 )
                 .await;
                 let unknown = || {
@@ -206,7 +421,7 @@ async fn desktop(session: &AgentSession, operation: DesktopOperation<'_>) -> Res
                     _ => return Err(unknown().into()),
                 };
                 match result["success"].as_bool() {
-                    Some(true) => Ok(Value::Null),
+                    Some(true) => Ok((Value::Null, verified)),
                     Some(false) => bail!("Desktop explicitly declined send_message_to_thread"),
                     None => Err(unknown().into()),
                 }
@@ -215,36 +430,314 @@ async fn desktop(session: &AgentSession, operation: DesktopOperation<'_>) -> Res
     }
     #[cfg(not(any(unix, windows)))]
     {
-        let _ = (session, operation);
+        let _ = (session, operation, allow_restart_follow);
         bail!("experimental Desktop transport requires a verified native platform implementation")
     }
 }
+
 #[cfg(any(unix, windows))]
-async fn open_desktop(
+enum OriginalOpen {
+    Connected {
+        stream: crate::platform::ClientStream,
+        endpoint: VerifiedDesktopEndpoint,
+    },
+    Unavailable(anyhow::Error),
+    HostProtocolError(anyhow::Error),
+}
+
+#[cfg(any(unix, windows))]
+async fn open_original_desktop(
     session: &AgentSession,
-    endpoint: &std::path::Path,
+    endpoint: &Path,
     require_activity: bool,
-) -> Result<crate::platform::ClientStream> {
-    let mut stream = crate::platform::connect_host(endpoint)
-        .await
-        .context("Desktop connection unavailable")?;
-    ensure!(
-        crate::platform::connected_endpoint_identity(&stream, endpoint)
-            .ok()
-            .as_ref()
-            == session.endpoint_identity.as_ref(),
-        DeliveryError(
-            FailureKind::RebindRequired,
-            "Desktop endpoint changed while connecting; refresh registration"
-        )
-    );
-    let catalog = rpc(
-        &mut stream,
-        1,
-        "tools/list",
-        json!({"threadStartKind":"all"}),
+) -> OriginalOpen {
+    // Unix can inspect the socket without opening it. A Windows fingerprint
+    // consumes a pipe instance; authenticate the actual connection below so
+    // a temporarily busy instance gets the bounded asynchronous wait.
+    #[cfg(unix)]
+    {
+        let current = match crate::platform::endpoint_identity(endpoint) {
+            Ok(current) => current,
+            Err(_) => {
+                return OriginalOpen::Unavailable(anyhow::anyhow!(
+                    "Desktop endpoint unavailable; refresh registration after host restart"
+                ));
+            }
+        };
+        if session.endpoint_identity.as_ref() != Some(&current) {
+            return OriginalOpen::Unavailable(
+                DeliveryError(
+                    FailureKind::RebindRequired,
+                    "Desktop endpoint instance changed; explicitly refresh registration or rebind",
+                )
+                .into(),
+            );
+        }
+    }
+    let connected = tokio::time::timeout(
+        std::time::Duration::from_secs(3),
+        crate::platform::connect_host(endpoint),
     )
-    .await?;
+    .await;
+    let mut stream = match connected {
+        Ok(Ok(stream)) => stream,
+        Ok(Err(error)) => {
+            return OriginalOpen::Unavailable(error.context("Desktop connection unavailable"));
+        }
+        Err(_) => {
+            return OriginalOpen::Unavailable(anyhow::anyhow!(
+                "Desktop registration/capability deadline exceeded"
+            ));
+        }
+    };
+    let identity = match crate::platform::connected_endpoint_identity(&stream, endpoint) {
+        Ok(identity) if session.endpoint_identity.as_ref() == Some(&identity) => identity,
+        _ => {
+            return OriginalOpen::Unavailable(
+                DeliveryError(
+                    FailureKind::RebindRequired,
+                    "Desktop endpoint changed while connecting; refresh registration",
+                )
+                .into(),
+            );
+        }
+    };
+    match tokio::time::timeout(
+        std::time::Duration::from_secs(3),
+        check_desktop_catalog(&mut stream, require_activity),
+    )
+    .await
+    {
+        Ok(Ok(())) => OriginalOpen::Connected {
+            stream,
+            endpoint: VerifiedDesktopEndpoint::new(endpoint.to_path_buf(), identity, false),
+        },
+        Ok(Err(error)) => OriginalOpen::HostProtocolError(error),
+        Err(_) => OriginalOpen::HostProtocolError(anyhow::anyhow!(
+            "Desktop registration/capability deadline exceeded"
+        )),
+    }
+}
+
+#[cfg(any(unix, windows))]
+struct RestartMatch {
+    stream: crate::platform::ClientStream,
+    endpoint: VerifiedDesktopEndpoint,
+    snapshot: Value,
+    loaded: bool,
+}
+
+#[cfg(unix)]
+fn collect_private_tools_sockets(dir: &Path, out: &mut Vec<(std::time::SystemTime, PathBuf)>) {
+    use std::os::unix::fs::{FileTypeExt, MetadataExt};
+    let Ok(meta) = std::fs::symlink_metadata(dir) else {
+        return;
+    };
+    let uid = unsafe { libc::geteuid() };
+    if !meta.is_dir()
+        || meta.file_type().is_symlink()
+        || meta.uid() != uid
+        || meta.mode() & 0o077 != 0
+    {
+        return;
+    }
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.take(128).flatten() {
+        let path = entry.path();
+        if path.extension().and_then(|e| e.to_str()) != Some("sock") {
+            continue;
+        }
+        let Ok(m) = std::fs::symlink_metadata(&path) else {
+            continue;
+        };
+        if m.file_type().is_socket() && !m.file_type().is_symlink() && m.uid() == uid {
+            out.push((m.modified().unwrap_or(std::time::UNIX_EPOCH), path));
+        }
+    }
+}
+
+#[cfg(unix)]
+fn desktop_restart_candidates(original: &Path) -> Vec<PathBuf> {
+    let mut found = Vec::new();
+    if is_unix_tools_socket(original) {
+        if let Some(parent) = original.parent() {
+            collect_private_tools_sockets(parent, &mut found);
+        }
+    } else if is_legacy_ipc_socket(original) {
+        if let Ok(m) = std::fs::symlink_metadata(original) {
+            use std::os::unix::fs::{FileTypeExt, MetadataExt};
+            if m.file_type().is_socket()
+                && !m.file_type().is_symlink()
+                && m.uid() == unsafe { libc::geteuid() }
+            {
+                found.push((
+                    m.modified().unwrap_or(std::time::UNIX_EPOCH),
+                    original.to_path_buf(),
+                ));
+            }
+        }
+        collect_private_tools_sockets(
+            &std::env::temp_dir().join(unix_tools_dir_name()),
+            &mut found,
+        );
+    }
+    found.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+    let mut paths = Vec::new();
+    for (_, path) in found {
+        if !paths.contains(&path) {
+            paths.push(path);
+            if paths.len() >= 64 {
+                break;
+            }
+        }
+    }
+    paths
+}
+
+#[cfg(windows)]
+fn desktop_restart_candidates(original: &Path) -> Vec<PathBuf> {
+    if is_desktop_socket_layout(original) {
+        vec![original.to_path_buf()]
+    } else {
+        Vec::new()
+    }
+}
+
+/// Locate a live restarted Desktop host in the same owner-verified Desktop
+/// socket layout and prove via `read_thread` that it owns or knows the exact
+/// original thread. Ambiguous live hosts or missing threads fail closed.
+#[cfg(any(unix, windows))]
+async fn resolve_restarted_desktop(
+    session: &AgentSession,
+    original_endpoint: &Path,
+) -> Result<RestartMatch> {
+    let candidates = desktop_restart_candidates(original_endpoint);
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
+    let mut matches: Vec<RestartMatch> = Vec::new();
+    for candidate in candidates {
+        let now = tokio::time::Instant::now();
+        if now >= deadline {
+            break;
+        }
+        #[cfg(unix)]
+        let pre_identity = match crate::platform::endpoint_identity(&candidate) {
+            Ok(identity) => {
+                if candidate == original_endpoint
+                    && session.endpoint_identity.as_ref() == Some(&identity)
+                {
+                    continue;
+                }
+                Some(identity)
+            }
+            Err(_) => continue,
+        };
+        #[cfg(windows)]
+        let pre_identity: Option<String> = None;
+        let remaining = deadline.saturating_duration_since(now);
+        let budget = remaining.min(std::time::Duration::from_secs(2));
+        let verified = tokio::time::timeout(budget, async {
+            let mut stream = crate::platform::connect_host(&candidate).await?;
+            let identity = crate::platform::connected_endpoint_identity(&stream, &candidate)?;
+            if let Some(expected) = &pre_identity {
+                ensure!(&identity == expected, "candidate Desktop endpoint changed");
+            } else if candidate == original_endpoint
+                && session.endpoint_identity.as_ref() == Some(&identity)
+            {
+                bail!("original Desktop endpoint already failed");
+            }
+            check_desktop_catalog(&mut stream, true).await?;
+            let snapshot = read_thread_snapshot(&mut stream, session, 2).await?;
+            ensure!(
+                snapshot["schemaVersion"] == 1
+                    && snapshot["thread"]["id"] == session.registration.session_id,
+                "candidate Desktop does not match the original thread"
+            );
+            let status = snapshot["thread"]["status"]["type"]
+                .as_str()
+                .context("candidate Desktop snapshot missing runtime status")?;
+            ensure!(
+                matches!(status, "idle" | "notLoaded" | "active" | "systemError"),
+                "candidate Desktop returned an unsupported thread status"
+            );
+            Ok::<_, anyhow::Error>(RestartMatch {
+                stream,
+                endpoint: VerifiedDesktopEndpoint::new(candidate, identity, true),
+                loaded: status != "notLoaded",
+                snapshot,
+            })
+        })
+        .await;
+        if let Ok(Ok(matched)) = verified {
+            matches.push(matched);
+            if matches.iter().filter(|m| m.loaded).count() >= 2 {
+                break;
+            }
+        }
+    }
+    match matches.len() {
+        0 => Err(DeliveryError(
+            FailureKind::Temporary,
+            "Desktop endpoint unavailable; waiting for restarted Desktop host",
+        )
+        .into()),
+        1 => Ok(matches.remove(0)),
+        _ => {
+            let loaded_count = matches.iter().filter(|m| m.loaded).count();
+            if loaded_count == 1 {
+                Ok(matches.into_iter().find(|m| m.loaded).unwrap())
+            } else {
+                Err(DeliveryError(
+                    FailureKind::Temporary,
+                    "multiple live Desktop endpoints match this chat; keep one Desktop instance running or explicitly recover",
+                )
+                .into())
+            }
+        }
+    }
+}
+
+#[cfg(any(unix, windows))]
+async fn read_thread_snapshot(
+    stream: &mut crate::platform::ClientStream,
+    session: &AgentSession,
+    id: u32,
+) -> Result<Value> {
+    let call_id = crate::core::id();
+    let result = tokio::time::timeout(
+        std::time::Duration::from_secs(3),
+        rpc(
+            stream,
+            id,
+            "tools/call",
+            json!({
+                "callerSource": "codex",
+                "namespace": "codex_app",
+                "tool": "read_thread",
+                "threadId": session.registration.caller_thread_id,
+                "callId": call_id,
+                "turnId": call_id,
+                "arguments": {
+                    "threadId": session.registration.session_id,
+                    "turnLimit": 1,
+                    "includeOutputs": false,
+                    "maxOutputCharsPerItem": 0
+                }
+            }),
+        ),
+    )
+    .await
+    .context("Desktop activity read timed out")??;
+    desktop_activity_snapshot(&result)
+}
+
+#[cfg(any(unix, windows))]
+async fn check_desktop_catalog(
+    stream: &mut crate::platform::ClientStream,
+    require_activity: bool,
+) -> Result<()> {
+    let catalog = rpc(stream, 1, "tools/list", json!({"threadStartKind":"all"})).await?;
     let tools = catalog
         .get("tools")
         .or_else(|| catalog.get("toolsList"))
@@ -270,7 +763,7 @@ async fn open_desktop(
         !require_activity || advertised("read_thread"),
         "Desktop does not advertise read_thread; goal restoration deferred without guessing turn completion"
     );
-    Ok(stream)
+    Ok(())
 }
 
 pub(crate) fn notification_prompt(event: &Value) -> String {

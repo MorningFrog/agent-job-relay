@@ -101,8 +101,8 @@ When the user requests mid-run feedback alongside Goal waiting, configure `notif
 | Controller read fails | Fails current call without invalidating consent or cancelling waits |
 | Daemon lost after pause confirmation | Continues observing original runs upon restart |
 | Restore ACK lost or interrupted | Closes with `attention` without replaying the mutation |
-| Codex updated in-place at its original path | Uses the updated executable at the same canonical path for feedback and restoration, retrying brief gaps while preserving approval |
-| Executable path, profile, or binding changed | Requires manual Goal controls; Relay never searches for another installation or chat |
+| Codex and/or ChatGPT Desktop updated or restarted in place | Uses the updated executable at the same canonical path and, for opted-in Desktop bindings in Desktop's private per-user socket layout, resolves the restarted Desktop host after verifying the same OS user, exact original thread, and unchanged Goal; retries brief update gaps and preserves Goal pause approval across rounds |
+| Executable path, profile, chat, or invalidated binding changed | Requires manual Goal controls; Relay never switches to another installation, unrelated socket directory, or different chat |
 | Backup restored | Invalidates consent and fences all restored controls and grouped notifications |
 
 ### Recover a final message with a missing ACK
@@ -118,4 +118,4 @@ A matched preview records `notification_observed=true` and settles the live hand
 
 ## Host limits
 
-The controller uses documented [Codex Goal RPCs](https://learn.chatgpt.com/docs/app-server#manage-a-thread-goal) through the Desktop-selected executable for bounded reads and status-only restoration; it never invokes a model, alters objectives/budgets, or recreates deleted Goals. Because host Goal RPCs lack generation/CAS and use second-resolution timestamps, identical same-second replacement and narrow verification/write races remain possible. Windows Goal/controller, direct MCP form UI, full real-model multi-round acceptance, and real-Desktop intermediate re-pause still require live qualification. See [live verification](live-e2e.md#goal-waiting-protocol-proof).
+The controller uses documented [Codex Goal RPCs](https://learn.chatgpt.com/docs/app-server#manage-a-thread-goal) through the Desktop-selected executable for bounded reads and status-only restoration; it never invokes a model, alters objectives/budgets, or recreates deleted Goals. Because host Goal RPCs lack generation/CAS and use second-resolution timestamps, identical same-second replacement and narrow verification/write races remain possible. Windows Goal/controller, direct MCP form UI, full real-model multi-round acceptance, real-Desktop intermediate re-pause, and live joint Codex + Desktop update/restart continuation still require live qualification. See [live verification](live-e2e.md#goal-waiting-protocol-proof).

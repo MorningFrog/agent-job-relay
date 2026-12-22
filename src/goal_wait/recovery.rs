@@ -95,20 +95,35 @@ impl Store {
             let observed = observed.clone();
             let result = self.read(move |db| {
                 let tx = db.transaction()?;
-                let id: Option<String> = tx.query_row(
-                    "SELECT id FROM goal_waits WHERE session_key=?1 AND (status IN ('prepared','sealed','pausing','waiting','resuming') OR (status='resumed' AND notified=0)) AND (status<>'prepared' OR expires>?2) ORDER BY rowid LIMIT 1",
-                    params![key,now()], |r| r.get(0),
-                ).optional()?;
+                let keys = crate::session::related_restarted_desktop_keys(&tx, &key)?;
+                let mut id: Option<String> = None;
+                for candidate_key in &keys {
+                    id = tx.query_row(
+                        "SELECT id FROM goal_waits WHERE session_key=?1 AND (status IN ('prepared','sealed','pausing','waiting','resuming') OR (status='resumed' AND notified=0)) AND (status<>'prepared' OR expires>?2) ORDER BY rowid LIMIT 1",
+                        params![candidate_key, now()],
+                        |r| r.get(0),
+                    ).optional()?;
+                    if id.is_some() {
+                        break;
+                    }
+                }
                 // After an initial pause timeout, an unscoped reconnect must
                 // not issue an ordinary job binding for that same paused Goal.
                 let id = match id {
                     Some(id) => id,
                     None if observed.as_ref().is_some_and(|(_, goal)| goal.status == "paused") => {
-                        let latest = tx.query_row(
-                            "SELECT id FROM (SELECT id,status,consent_id FROM goal_waits WHERE session_key=? ORDER BY rowid DESC LIMIT 1)
-                             WHERE status='attention' AND consent_id IS NOT NULL",
-                            [&key], |row| row.get(0),
-                        ).optional()?;
+                        let mut latest = None;
+                        for candidate_key in &keys {
+                            latest = tx.query_row(
+                                "SELECT id FROM (SELECT id,status,consent_id FROM goal_waits WHERE session_key=? ORDER BY rowid DESC LIMIT 1)
+                                 WHERE status='attention' AND consent_id IS NOT NULL",
+                                [candidate_key],
+                                |row| row.get(0),
+                            ).optional()?;
+                            if latest.is_some() {
+                                break;
+                            }
+                        }
                         let Some(id) = latest else { return Ok(None) };
                         id
                     }
@@ -122,8 +137,14 @@ impl Store {
                         && controller.same_installation(&record.controller),
                     None => false,
                 };
-                let same_binding = serde_json::to_string(&json!({"registration":session.registration,"endpoint_identity":session.endpoint_identity}))? == record.session_snapshot
-                    && session.connected;
+                let same_binding = if record.session_key == key {
+                    serde_json::to_string(&json!({"registration":session.registration,"endpoint_identity":session.endpoint_identity}))? == record.session_snapshot
+                        && session.connected
+                } else {
+                    let original = crate::session::read_session(&tx, &record.session_key)?;
+                    serde_json::to_string(&json!({"registration":original.registration,"endpoint_identity":original.endpoint_identity}))? == record.session_snapshot
+                        && crate::adapters::same_restarted_desktop_chat(&original, &session)
+                };
                 let status = observed.as_ref().map(|(_, goal)| goal.status.as_str());
                 if record.status == "attention" && !(same_goal && same_binding && value["late_pause"].is_object()) {
                     return Ok(None);

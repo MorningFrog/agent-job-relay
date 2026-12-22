@@ -132,19 +132,24 @@ pub(crate) async fn recover(
     let key = wait.clone();
     let turn_key = turn.clone();
     let supplied = proof.clone();
-    let (w, previous, sealed_at) = store
+    let (w, orig_session, previous, sealed_at) = store
         .read(move |db| {
             let tx = db.transaction()?;
             let w = read(&tx, &key)?;
+            let orig_session = crate::session::read_session(&tx, &w.session_key)?;
             if supplied.is_some() {
+                let caller_matches = caller.as_deref() == Some(&w.session_snapshot)
+                    || caller.as_deref().is_some_and(|snapshot| {
+                        crate::adapters::same_restarted_desktop_snapshot(&orig_session, snapshot)
+                    });
                 ensure!(
-                    caller.as_deref() == Some(&w.session_snapshot),
+                    caller_matches,
                     "apply recovery from the original Desktop chat terminal"
                 );
             }
             let previous = prior(&tx, &key, revision, &turn_key, supplied.as_deref())?;
             if previous.is_some() {
-                return Ok((w, previous, 0));
+                return Ok((w, orig_session, previous, 0));
             }
             eligible(&tx, &w, revision)?;
             let at = tx.query_row(
@@ -152,11 +157,14 @@ pub(crate) async fn recover(
                 params![key, revision - 1],
                 |row| row.get::<_, i64>(0),
             )?;
-            Ok((w, None, at))
+            Ok((w, orig_session, None, at))
         })
         .await?;
     if let Some(previous) = previous {
         return Ok(previous);
+    }
+    if crate::adapters::can_follow_desktop_restart(&orig_session) {
+        crate::adapters::verify_desktop_host(&orig_session).await?;
     }
     let controller = w.controller.current_installation().await?;
     let evidence = controller

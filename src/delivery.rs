@@ -298,7 +298,8 @@ async fn deliver_claim(store: Store, mut claim: Claim) -> Result<()> {
         return Ok(());
     }
     let outcome = async {
-        tokio::time::timeout(std::time::Duration::from_secs(3), store.renew_delivery_session(&mut claim)).await.context("delivery session renewal timed out")??;
+        let renewal_budget = if claim.session.registration.adapter == crate::session::Adapter::DesktopExperimental {6} else {3};
+        tokio::time::timeout(std::time::Duration::from_secs(renewal_budget), store.renew_delivery_session(&mut claim)).await.context("delivery session renewal timed out")??;
         let current = claim.clone();
         let transport_budget = if current.session.registration.adapter == crate::session::Adapter::DesktopExperimental {20_000} else {3_000};
         anyhow::ensure!(

@@ -3820,3 +3820,6 @@ mod feedback_receipts;
 
 #[path = "goal_wait/late_pause.rs"]
 mod late_pause;
+
+#[path = "goal_wait/desktop_restart.rs"]
+mod desktop_restart;

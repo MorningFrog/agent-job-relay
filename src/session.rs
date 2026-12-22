@@ -253,6 +253,40 @@ pub fn read_session(db: &Connection, key: &str) -> Result<AgentSession> {
         connected,
     })
 }
+
+/// Return `key` plus any connected prior registrations for the exact same
+/// Desktop chat within the same owner-verified Desktop socket layout.
+pub(crate) fn related_restarted_desktop_keys(db: &Connection, key: &str) -> Result<Vec<String>> {
+    let mut keys = vec![key.to_owned()];
+    let Ok(current) = read_session(db, key) else {
+        return Ok(keys);
+    };
+    if !crate::adapters::can_follow_desktop_restart(&current) {
+        return Ok(keys);
+    }
+    let mut q = db.prepare(
+        "SELECT key FROM sessions WHERE agent=? AND logical=? AND host=? AND key<>? AND connected=1 ORDER BY rowid DESC LIMIT 64",
+    )?;
+    let candidates = q
+        .query_map(
+            params![
+                current.registration.agent_kind,
+                current.registration.session_id,
+                current.registration.host_id,
+                key
+            ],
+            |r| r.get::<_, String>(0),
+        )?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    for candidate in candidates {
+        if let Ok(other) = read_session(db, &candidate)
+            && crate::adapters::same_restarted_desktop_chat(&other, &current)
+        {
+            keys.push(candidate);
+        }
+    }
+    Ok(keys)
+}
 pub fn add_target(db: &Connection, j: &str, key: &str) -> Result<String> {
     ensure!(
         crate::goal_wait::target_allowed(db, j, key)?,
