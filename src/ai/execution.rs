@@ -56,7 +56,13 @@ pub(crate) fn input(job: &Job) -> Result<Vec<u8>> {
     Ok(format!("{data}\n").into_bytes())
 }
 
-fn codex_exec(cmd: &mut Command, permission: Permission, model: &str) -> Result<()> {
+fn codex_exec(
+    cmd: &mut Command,
+    permission: Permission,
+    model: &str,
+    effort: Option<&str>,
+    session: Option<&str>,
+) -> Result<()> {
     cmd.args(["exec", "--json"]);
     match permission {
         // The top-level approval flag can leave exec at on-request even with
@@ -66,7 +72,21 @@ fn codex_exec(cmd: &mut Command, permission: Permission, model: &str) -> Result<
         Permission::Edit => cmd.args(["--sandbox", "workspace-write"]),
         _ => anyhow::bail!("invalid Codex permission"),
     };
+    // Keep sandboxed runs from inheriting automatic approval review. Local
+    // exec declines interactive requests when there is no human reviewer.
+    if permission != Permission::FullAccess {
+        cmd.args(["--approvals-reviewer", "user"]);
+    }
     cmd.args(["--model", model]);
+    if let Some(effort) = effort {
+        cmd.args(["--effort", effort]);
+    }
+    if let Some(id) = session {
+        cmd.args(["resume", id]);
+    } else {
+        cmd.args(["--no-subagents", "--no-read-memories"]);
+    }
+    cmd.arg("-");
     Ok(())
 }
 
@@ -85,14 +105,13 @@ pub(crate) fn command(config: &Config, job: &Job) -> Result<Command> {
     environment(&mut cmd, tool);
     match tool {
         "codex" => {
-            codex_exec(&mut cmd, plan.permission(), &plan.model)?;
-            if let Some(e) = &plan.effort {
-                cmd.args(["-c", &format!("model_reasoning_effort=\"{e}\"")]);
-            }
-            if let Some(id) = &plan.session_id {
-                cmd.args(["resume", id]);
-            }
-            cmd.arg("-");
+            codex_exec(
+                &mut cmd,
+                plan.permission(),
+                &plan.model,
+                plan.effort.as_deref(),
+                plan.session_id.as_deref(),
+            )?;
         }
         "agy" => {
             if plan.permission() == Permission::Turbo {
@@ -486,14 +505,34 @@ mod tests {
                 &["--dangerously-bypass-approvals-and-sandbox"],
             ),
         ] {
-            let mut cmd = Command::new("codex");
-            codex_exec(&mut cmd, permission, "model").unwrap();
-            let args: Vec<_> = cmd.get_args().filter_map(|s| s.to_str()).collect();
-            assert_eq!(
-                args,
-                [&["exec", "--json"], policy, &["--model", "model"]].concat()
-            );
+            for session in [None, Some("pinned-id")] {
+                let mut cmd = Command::new("codex");
+                codex_exec(&mut cmd, permission, "model", Some("high"), session).unwrap();
+                let args: Vec<_> = cmd.get_args().filter_map(|s| s.to_str()).collect();
+                let mut expected = vec!["exec", "--json"];
+                expected.extend_from_slice(policy);
+                if permission != Permission::FullAccess {
+                    expected.extend(["--approvals-reviewer", "user"]);
+                }
+                expected.extend(["--model", "model", "--effort", "high"]);
+                if let Some(id) = session {
+                    expected.extend(["resume", id]);
+                } else {
+                    expected.extend(["--no-subagents", "--no-read-memories"]);
+                }
+                expected.push("-");
+                assert_eq!(args, expected);
+            }
         }
-        assert!(codex_exec(&mut Command::new("codex"), Permission::Turbo, "model").is_err());
+        assert!(
+            codex_exec(
+                &mut Command::new("codex"),
+                Permission::Turbo,
+                "model",
+                None,
+                None
+            )
+            .is_err()
+        );
     }
 }

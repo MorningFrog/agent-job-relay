@@ -15,8 +15,23 @@ pub(super) fn decode(plan: &Plan, bytes: &[u8]) -> Result<(Value, String)> {
     let mut usage = Value::Null;
     let mut session = None;
     let mut reported = None;
+    let codex = plan.binary.tool == "codex";
+    let mut in_turn = false;
+    let mut warnings = 0u64;
     for frame in serde_json::Deserializer::from_slice(bytes).into_iter::<Value>() {
         let v = frame.context("invalid or truncated CLI JSON")?;
+        // A local Goal can produce several complete turns in one exec stream.
+        // Only a typed new turn can supersede the preceding answer.
+        if codex && v["type"] == "turn.started" {
+            ensure!(
+                !in_turn && !failed && (done || summary.is_empty()),
+                "conflicting Codex turn"
+            );
+            in_turn = true;
+            done = false;
+            summary.clear();
+            continue;
+        }
         ensure!(!done, "unexpected record after final result");
         match plan.binary.tool.as_str() {
             "agy" => match v["event"].as_str() {
@@ -71,13 +86,51 @@ pub(super) fn decode(plan: &Plan, bytes: &[u8]) -> Result<(Value, String)> {
                 _ => {}
             },
             "codex" => match v["type"].as_str() {
-                Some("thread.started") => session = v["thread_id"].as_str().map(String::from),
-                Some("item.completed") if v["item"]["type"] == "agent_message" => {
-                    summary = v["item"]["text"].as_str().unwrap_or_default().into()
+                Some("thread.started") => {
+                    ensure!(
+                        session.is_none() && !in_turn,
+                        "conflicting Codex thread receipt"
+                    );
+                    session = Some(
+                        v["thread_id"]
+                            .as_str()
+                            .context("missing Codex thread ID")?
+                            .to_owned(),
+                    );
                 }
+                Some("item.completed") if v["item"]["type"] == "agent_message" => {
+                    let phase = &v["item"]["phase"];
+                    if phase.is_null() || phase == "final_answer" {
+                        summary = v["item"]["text"].as_str().unwrap_or_default().into()
+                    }
+                }
+                Some("item.completed") if v["item"]["type"] == "error" => {
+                    if v["item"]["severity"] == "warning" {
+                        warnings += 1;
+                    } else {
+                        failed = true;
+                    }
+                }
+                Some("error") => failed = true,
                 Some("turn.completed") => {
                     done = true;
-                    usage = v["usage"].clone();
+                    in_turn = false;
+                    for key in [
+                        "input_tokens",
+                        "output_tokens",
+                        "cached_input_tokens",
+                        "reasoning_output_tokens",
+                        "cache_write_input_tokens",
+                    ] {
+                        if let Some(count) = v["usage"][key].as_u64() {
+                            let total = usage[key]
+                                .as_u64()
+                                .unwrap_or_default()
+                                .checked_add(count)
+                                .context("Codex usage overflow")?;
+                            usage[key] = json!(total);
+                        }
+                    }
                 }
                 Some("turn.failed") => {
                     done = true;
@@ -142,6 +195,13 @@ pub(super) fn decode(plan: &Plan, bytes: &[u8]) -> Result<(Value, String)> {
             output["error"] = json!("CLI reported a different model");
         }
     }
+    if warnings > 0 {
+        output["warning_count"] = json!(warnings);
+    }
+    if codex && failed {
+        output["error"] =
+            json!("Codex reported an error. Inspect the original run before retrying.");
+    }
     output["success"] = json!(!failed && !summary.trim().is_empty());
     if output["error"].is_null() && summary.trim().is_empty() {
         output["error"] = json!("CLI returned no final answer");
@@ -156,6 +216,8 @@ pub(super) fn decode(plan: &Plan, bytes: &[u8]) -> Result<(Value, String)> {
         "output_tokens",
         "thinking_tokens",
         "cached_input_tokens",
+        "reasoning_output_tokens",
+        "cache_write_input_tokens",
         "cache_read_tokens",
         "total_tokens",
     ] {
@@ -207,6 +269,39 @@ mod tests {
             false
         );
     }
+    #[test]
+    fn codex_uses_last_turn_answer_and_accumulates_usage_without_accepting_commentary() {
+        let plan = plan("codex", "small");
+        let turns = br#"{"type":"thread.started","thread_id":"pinned"}
+{"type":"turn.started"}
+{"type":"item.completed","item":{"type":"agent_message","phase":"final_answer","text":"earlier"}}
+{"type":"turn.completed","usage":{"input_tokens":11,"output_tokens":2}}
+{"type":"turn.started"}
+{"type":"item.completed","item":{"type":"error","severity":"warning","message":"warning"}}
+{"type":"item.completed","item":{"type":"agent_message","phase":"commentary","text":"intermediate"}}"#;
+        assert!(parse(&plan, turns).is_err());
+        let end =
+            br#"{"type":"turn.completed","usage":{"input_tokens":10,"reasoning_output_tokens":1}}"#;
+        let result = parse(&plan, &[&turns[..], end].concat()).unwrap();
+        assert_eq!(result["success"], false);
+        assert_eq!(result["summary"], "");
+        let answer = br#"{"type":"item.completed","item":{"type":"agent_message","phase":"final_answer","text":"answer"}}"#;
+        let result = parse(&plan, &[&turns[..], answer, end].concat()).unwrap();
+        assert_eq!(result["summary"], "answer");
+        assert_eq!(result["warning_count"], 1);
+        assert_eq!(result["success"], true);
+        assert_eq!(
+            result["usage"],
+            json!({"input_tokens":21,"output_tokens":2,"reasoning_output_tokens":1})
+        );
+        let error = br#"{"type":"error","message":"failed"}"#;
+        assert_eq!(
+            parse(&plan, &[&turns[..], answer, error, end].concat()).unwrap()["success"],
+            false
+        );
+        assert!(parse(&plan, &[&turns[..], turns].concat()).is_err());
+    }
+
     #[test]
     fn partial_and_conflicting_turns_are_inconclusive() {
         let plan = plan("codex", "small");
