@@ -6,7 +6,7 @@ Only maintainers initiate releases. Release All and its standalone Prepare Relea
 
 ## Current release handoff
 
-[GitHub Release 0.2.0](https://github.com/MorningFrog/agent-job-relay/releases/tag/v0.2.0) is public and the runtime is on npm’s `latest` channel. Verify it against the [original Prepare Release run](https://github.com/MorningFrog/agent-job-relay/actions/runs/51053147303). **0.3.0** is in development. Keep changes under Unreleased until [formal preparation](#prepare-and-review) rechecks availability and finalizes the version. [Release verification](IMPLEMENTATION_STATUS.md#current-verification)
+[GitHub Release 0.3.0](https://github.com/MorningFrog/agent-job-relay/releases/tag/v0.3.0) and [npm `latest`](https://www.npmjs.com/package/agent-job-relay-runtime/v/0.3.0) match the [original Prepare Release run](https://github.com/MorningFrog/agent-job-relay/actions/runs/51514638194). Use that candidate for [verification](IMPLEMENTATION_STATUS.md#current-verification). Keep new changes under Unreleased until [formal preparation](#prepare-and-review) selects an unused version.
 
 ## Prepare and review
 
