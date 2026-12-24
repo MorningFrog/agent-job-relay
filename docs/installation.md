@@ -18,7 +18,7 @@ Already installed? See [updating & repair](updating.md) or [uninstalling](uninst
 
 ### ChatGPT Desktop / Codex
 
-**Prerequisites:** Node.js 20+/npm (user-writable global prefix on `PATH`), Codex CLI, and Git on `PATH`; ChatGPT Desktop requires a local executor.
+**Prerequisites:** Node.js 20+/npm (user-writable global prefix on `PATH`), Codex CLI 0.180.0+ (run `codex update` first if older), and Git on `PATH`; ChatGPT Desktop requires a local executor.
 
 **Bash (Linux):**
 

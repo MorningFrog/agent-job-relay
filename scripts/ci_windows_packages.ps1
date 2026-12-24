@@ -9,6 +9,6 @@ function Invoke-Checked([string]$Program, [string[]]$Arguments) {
     if ($LASTEXITCODE -ne 0) { throw "$Program failed (exit $LASTEXITCODE)" }
 }
 $env:npm_config_cache = Join-Path $PWD '.tmp/npm-cache'
-Invoke-Checked 'npm.cmd' @('install','--prefix','.tmp/host-tools','--ignore-scripts','--no-audit','--no-fund','--prefer-offline','--registry=https://registry.npmjs.org','@openai/codex@0.164.0')
+Invoke-Checked 'npm.cmd' @('install','--prefix','.tmp/host-tools','--ignore-scripts','--no-audit','--no-fund','--prefer-offline','--registry=https://registry.npmjs.org','@openai/codex@0.180.0')
 $codex = Join-Path $PWD '.tmp/host-tools/node_modules/@openai/codex/bin/codex.js'
 Invoke-Checked 'node' @('scripts/check_windows_packages.mjs','--release',$releaseDirectory,'--codex-entry',$codex)

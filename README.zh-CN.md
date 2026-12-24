@@ -26,7 +26,7 @@ AgentJobRelay 让耗时命令和常驻后台服务独立于 AI 聊天连接运�
 
 ## 快速开始
 
-在线安装需要 **Node.js 20+/npm** 和网络，并将 npm 全局命令目录加入 `PATH`。ChatGPT Desktop / Codex 还需要 **Codex CLI** 和 **Git**（Desktop 需本地执行环境）。无需 Rust 编译器。PowerShell 命令、GitHub Release ZIP、离线包及[源码安装](docs/source-install.zh-CN.md)见[安装指南](docs/installation.md)。
+在线安装需要 **Node.js 20+/npm** 和网络，并将 npm 全局命令目录加入 `PATH`。ChatGPT Desktop / Codex 还需要 **Codex CLI 0.180.0+** 和 **Git**（Desktop 需本地执行环境）。无需 Rust 编译器。PowerShell 命令、GitHub Release ZIP、离线包及[源码安装](docs/source-install.zh-CN.md)见[安装指南](docs/installation.md)。
 
 ### ChatGPT Desktop / Codex
 
@@ -82,7 +82,7 @@ ajr stop <job-id>                              # 优雅停止任务或本地服�
 
 ## 更新与卸载
 
-在线 ChatGPT Desktop / Codex 安装使用以下命令：
+更新 Relay 前请先运行 `codex --version`。若版本低于 **0.180.0**，请先运行 `codex update` 升级 Codex。在线安装可使用以下命令。
 
 | 操作 | 预览 | 执行 |
 |---|---|---|

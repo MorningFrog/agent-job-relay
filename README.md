@@ -26,7 +26,7 @@ AgentJobRelay runs long-running commands and persistent background services inde
 
 ## Quick start
 
-Online installation requires **Node.js 20+/npm** and network access, with npm's global bin directory on `PATH`. ChatGPT Desktop / Codex also needs **Codex CLI** and **Git** (Desktop requires a local executor). No Rust compiler is needed. See [Installation](docs/installation.md) for PowerShell commands, GitHub Release ZIPs, offline bundles, and [source builds](docs/source-install.md).
+Online installation requires **Node.js 20+/npm** and network access, with npm's global bin directory on `PATH`. ChatGPT Desktop / Codex also needs **Codex CLI 0.180.0+** and **Git** (Desktop requires a local executor). No Rust compiler is needed. See [Installation](docs/installation.md) for PowerShell commands, GitHub Release ZIPs, offline bundles, and [source builds](docs/source-install.md).
 
 ### ChatGPT Desktop / Codex
 
@@ -82,7 +82,7 @@ The first submission starts the background daemon automatically. In the Web UI, 
 
 ## Update & uninstall
 
-For the online ChatGPT Desktop / Codex installation:
+Before updating Relay, check `codex --version`. If it is below **0.180.0**, run `codex update` first. Then use the commands below for the online installation.
 
 | Action | Preview | Apply |
 |---|---|---|

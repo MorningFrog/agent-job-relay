@@ -27,7 +27,7 @@ pub(super) enum Commands {
         #[command(subcommand)]
         command: super::ai::Action,
     },
-    /// Update the global npm CLI and matching ChatGPT Desktop/Codex plugin
+    /// Update the global npm CLI and matching plugin. For Codex below 0.180.0, run `codex update` first
     Update {
         /// Preview the resolved version and changes without applying them
         #[arg(long)]

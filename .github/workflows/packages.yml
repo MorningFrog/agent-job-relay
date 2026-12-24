@@ -97,7 +97,7 @@ jobs:
         if: inputs.preparation
         run: |
           node scripts/ci_artifacts.mjs extract linux-native
-          npm install --prefix .tmp/host-tools --cache .tmp/npm-cache --ignore-scripts --no-audit --no-fund --registry=https://registry.npmjs.org @openai/codex@0.164.0
+          npm install --prefix .tmp/host-tools --cache .tmp/npm-cache --ignore-scripts --no-audit --no-fund --registry=https://registry.npmjs.org @openai/codex@0.180.0
       - name: Check installed release candidates and host loaders
         if: inputs.preparation
         run: |

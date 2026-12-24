@@ -55,7 +55,12 @@ def check_online_update(root, prefix, env, meta, registry, command, job_id):
 const fs = require('node:fs');
 const path = process.env.AJR_TEST_CODEX_STATE;
 const s = JSON.parse(fs.readFileSync(path));
-const a = process.argv.slice(2); s.calls.push(a);
+const a = process.argv.slice(2);
+if (a[0] === '--version') {
+  console.log('codex-cli ' + (s.codexVersion || '0.180.0'));
+  process.exit(0);
+}
+s.calls.push(a);
 const save = () => fs.writeFileSync(path, JSON.stringify(s));
 const out = x => { save(); console.log(JSON.stringify(x)); };
 if (a[1] === 'marketplace') {
@@ -101,6 +106,17 @@ else process.exit(2);
     running = json.loads(command(["ajr", "start", "--cwd", work, "--shell", "echo once >> launches; echo ready; while [ ! -f finish ]; do sleep 0.05; done"], "update-running-job"))["job"]
     state = root / "agent-job-relay/codex"
     journal = state / "online-update.json"
+    host = json.loads(fixture.read_text())
+    fixture.write_text(json.dumps(dict(host, codexVersion="0.179.0")))
+    for action, flags in (("preview", ["--dry-run"]), ("apply", []), ("cli-only", ["--cli-only"])):
+        name = "update-old-codex-" + action
+        command(["ajr", "update", *flags], name, expected=1)
+        error = (root / (name + ".stderr")).read_text()
+        if not all(text in error for text in ("0.179.0", "0.180.0", "codex update")):
+            raise RuntimeError("old Codex was not given actionable update instructions")
+        if journal.exists() or json.loads(fixture.read_text())["calls"] != host["calls"]:
+            raise RuntimeError("old Codex reached the update journal or marketplace")
+    fixture.write_text(json.dumps(host))
     # Reproduce a schema-v11 active profile without changing its job records.
     # Preflight must retain the old daemon/run and avoid inventing retry state.
     with sqlite3.connect(state / "relay.sqlite3") as database:

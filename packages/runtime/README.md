@@ -11,7 +11,7 @@ npm install --global --ignore-scripts --registry=https://registry.npmjs.org agen
 ajr update
 ```
 
-Requires Codex CLI and Git on `PATH`. Restart or reconnect Desktop/Codex and select **AgentJobRelay** in a local chat. (In PowerShell, use `npm.cmd` and `ajr.cmd`.)
+Requires Codex CLI 0.180.0+ and Git on `PATH`. Restart or reconnect Desktop/Codex and select **AgentJobRelay** in a local chat. (In PowerShell, use `npm.cmd` and `ajr.cmd`.)
 
 **Terminal & Web UI only:**
 
@@ -32,6 +32,8 @@ ajr ui
 `ajr` targets the online `codex` profile by default (full command `agent-job-relay codex`). Persistent profiles live under `$XDG_STATE_HOME/agent-job-relay/codex` (Linux) or `%LOCALAPPDATA%\AgentJobRelay\profiles\codex` (Windows), outside npm and host caches. Commands run with your OS permissions, and the bundled Web UI uses authenticated loopback access (`127.0.0.1`).
 
 ## Update & uninstall
+
+Run `codex --version` before updating Relay. If it is below 0.180.0, run `codex update` first.
 
 | Task | Preview | Apply |
 |---|---|---|

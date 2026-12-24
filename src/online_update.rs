@@ -142,6 +142,10 @@ pub async fn guard(
         crate::plugin::version(target)? >= crate::plugin::version(env!("CARGO_PKG_VERSION"))?,
         "runtime downgrade refused"
     );
+    // Older npm launchers run the staged target's guard before replacing files.
+    if matches!(mode, GuardMode::Update { .. }) {
+        crate::codex_version::check_update(false).await?;
+    }
     profiles.sort();
     profiles.dedup();
     ensure!(

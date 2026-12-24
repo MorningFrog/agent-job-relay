@@ -4,6 +4,10 @@ All notable changes to AgentJobRelay are documented in this file. The format fol
 
 ## [Unreleased]
 
+### Changed
+
+- Codex users need CLI 0.180.0 or later. Relay checks the installed version before updating and explains how to upgrade Codex first.
+
 ## [0.2.0] - 2026-12-22
 
 ### Removed

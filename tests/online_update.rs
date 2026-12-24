@@ -410,3 +410,54 @@ async fn compatible_daemon_handover_preserves_active_run_and_refuses_schema_mism
         "once\n"
     );
 }
+
+#[tokio::test]
+async fn staged_update_rejects_old_codex_before_shutdown_but_allows_removal() {
+    use std::os::unix::fs::PermissionsExt;
+    let r = Rig::new();
+    r.cli(&["daemon", "start"]).await;
+    let peer = r.peer().await;
+    let codex = r.dir.path().join("codex");
+    std::fs::write(
+        &codex,
+        "#!/bin/sh\ntest \"$1\" = --version || exit 2\necho codex-cli 0.179.0\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&codex, std::fs::Permissions::from_mode(0o700)).unwrap();
+    for apply in [false, true] {
+        let mut guard = r.guard();
+        if apply {
+            guard.arg("--apply");
+        }
+        let output = guard.env("PATH", r.dir.path()).output().await.unwrap();
+        assert!(!output.status.success());
+        let error = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            error.contains("0.179.0")
+                && error.contains("0.180.0")
+                && error.contains("codex update"),
+            "{error}"
+        );
+        assert_eq!(r.peer().await, peer);
+    }
+    assert!(
+        r.guard()
+            .env("PATH", r.dir.path())
+            .arg("--remove")
+            .output()
+            .await
+            .unwrap()
+            .status
+            .success()
+    );
+    std::fs::remove_file(codex).unwrap();
+    let absent = r
+        .command()
+        .env("PATH", r.dir.path())
+        .env("AJR_NPM_LAUNCHER", "1")
+        .args(["update", "--cli-only"])
+        .output()
+        .await
+        .unwrap();
+    assert!(absent.status.success());
+}

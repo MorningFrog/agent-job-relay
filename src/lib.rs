@@ -4,6 +4,7 @@ pub mod archive;
 pub mod batch;
 pub mod client;
 pub mod codex_sessions;
+pub mod codex_version;
 pub mod config;
 pub mod core;
 pub mod daemon;
