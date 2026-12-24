@@ -4,6 +4,8 @@ All notable changes to AgentJobRelay are documented in this file. The format fol
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-24
+
 ### Added
 
 - Follow a running job in Codex with live progress and a final result in one MCP call. Interrupting the wait leaves the job running.
