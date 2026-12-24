@@ -4,6 +4,10 @@ All notable changes to AgentJobRelay are documented in this file. The format fol
 
 ## [Unreleased]
 
+### Added
+
+- Follow a running job in Codex with live progress and a final result in one MCP call. Interrupting the wait leaves the job running.
+
 ### Changed
 
 - Delegated Codex runs use native reasoning effort and explicit sandbox approval settings. Relay distinguishes commentary, warnings and final answers across multiple turns.

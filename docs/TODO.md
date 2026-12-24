@@ -46,7 +46,7 @@ This is the sole project backlog. Current functionality, completed acceptance an
 - [ ] **P1:** strengthen per-call identity authentication for shared hosts. Current caller identity is trusted input; never infer it from a latest-session record.
 - [ ] **P1:** extend the ten-minute Linux maintenance/load baseline to multi-day, physical disk-pressure and Windows soak scenarios. Independent-storage backup automation and destructive history purge need separate designs; uninstall remains data-preserving.
 - [ ] **P1:** extend interrupted-operation handling to setup/marketplace cross-file writes, native offline uninstall and pre-journal/legacy remnants. Existing per-directory install/cache repair finishes recorded replacements forward and preserves backups/history.
-- [ ] **P2:** negotiated standard MCP Tasks and optional public Codex writer integration for explicitly owned sessions. Tasks alone do not wake chats; progress work is tracked under [runtime inspection and monitoring](#runtime-inspection-and-monitoring).
+- [ ] **P2:** Qualify [MCP Task progress](protocol.md#foreground-observation-with-mcp-tasks) and interruption in installed Desktop and Windows Codex. Evaluate optional public Codex writer integration separately for explicitly owned sessions.
 
 ## Parallel task submission
 

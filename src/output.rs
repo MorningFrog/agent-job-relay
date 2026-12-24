@@ -653,6 +653,7 @@ pub fn compact(op: &str, value: Value) -> Value {
                     "codex_cli_minimum",
                     "automatic_goal_pause_reason",
                     "managed_mcp_updates_supported",
+                    "mcp_task_follow",
                     "runtime_workflow_sha256",
                     "runtime_topics_sha256",
                     "goal_waits",

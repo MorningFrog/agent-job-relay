@@ -2281,7 +2281,7 @@ async fn shared_mcp_uses_only_the_bound_wait_and_exposes_revision_fenced_cancell
         .await
         .unwrap()
     }
-    rpc(&mut input,&mut lines,1,"initialize",json!({"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"goal-binding-fixture","version":"1"}})).await;
+    rpc(&mut input,&mut lines,1,"initialize",json!({"protocolVersion":"2025-06-18","capabilities":{"extensions":{"io.modelcontextprotocol/tasks":{}}},"clientInfo":{"name":"goal-binding-fixture","version":"1"}})).await;
     input
         .write_all(b"{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n")
         .await
@@ -2320,6 +2320,15 @@ async fn shared_mcp_uses_only_the_bound_wait_and_exposes_revision_fenced_cancell
     let result: Value =
         serde_json::from_str(started["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
     assert_eq!(result["goal_wait"]["status"], "sealed");
+    assert_eq!(report["mcp_task_follow"], true);
+    let follow=rpc(&mut input,&mut lines,21,"tools/call",json!({"name":"job_wait","arguments":{"job_id":result["job"]["job_id"],"follow_run_id":result["job"]["run_id"]}})).await;
+    assert_eq!(follow["result"]["isError"], true, "{follow}");
+    assert!(
+        follow["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("Goal")
+    );
     f.native_pause();
     let confirmed=rpc(&mut input,&mut lines,5,"tools/call",json!({"name":"job_goal_wait","arguments":{"goal_wait_id":wait,"confirm_paused":true,"expected_revision":result["goal_wait"]["revision"]}})).await;
     assert_ne!(confirmed["result"]["isError"], true, "{confirmed}");

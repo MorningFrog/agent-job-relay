@@ -14,6 +14,7 @@ AgentJobRelay runs long-running commands and persistent background services inde
 ## Key features
 
 - **Durable background jobs & local services:** Run builds, tests, training, data processing, or persistent local services (such as a preview web server started to demonstrate a web page) so they keep running after a chat or viewer closes and remain easy to inspect and cleanly stop later.
+- **[Live progress in Codex](docs/usage.md#follow-a-job-in-codex) (Relay 0.3.0+):** Follow an existing job in one foreground tool call. Interrupt the wait without stopping the job.
 - **Same-chat notifications:** Route completion and alert notifications back to the exact initiating session, automatically resuming the chat on supported hosts.
 - **Goal waiting & mid-run feedback:** Pause an active ChatGPT Desktop Goal with one scoped approval while tasks run, receive bounded stage/step/metric or threshold updates mid-run, and restore the original Goal when work finishes. See [Goal waiting](docs/goal-waiting.md) and [mid-run feedback](docs/progress.md).
 - **Batch submission & bounded queue:** Submit 1–16 independent commands together with per-item retries; beyond eight concurrent execution slots, new jobs wait in a bounded FIFO queue by default. See [usage](docs/usage.md).

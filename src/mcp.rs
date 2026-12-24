@@ -1,3 +1,4 @@
+mod follow;
 use crate::{config::Config, ipc::Request};
 use anyhow::Result;
 use rmcp::{
@@ -127,6 +128,7 @@ struct Relay {
     config: Config,
     tools: Vec<Tool>,
     shared_host: bool,
+    observers: follow::Observers,
     managed: Option<std::sync::Arc<crate::mcp_runtime::Managed>>,
 }
 // Only ship definitions reachable from this tool. Copying the complete Request
@@ -212,6 +214,9 @@ pub fn tools() -> Vec<Tool> {
             }
         }
         if matches!(op.as_str(), "start"|"start_batch") {schema["properties"]["wake_me"]=json!({"type":"boolean","default":false,"description":"Bind inherited Desktop context in dedicated MCP mode."});}
+        if op=="wait" {
+            schema["properties"]["follow_run_id"]=json!({"type":"string","description":"Pass only job_id and its exact follow_run_id to follow in the foreground with negotiated MCP Tasks. Cancellation stops observation only. Never replace a Goal handoff."});
+        }
         let description=match op.as_str(){
             "start"=>"Submit a durable background job and get its admission, feedback and next action. Shared hosts use the actual caller binding.",
             "start_batch"=>"Submit independent jobs with partial admission. After response loss, retry the original keys and specifications.",
@@ -221,7 +226,7 @@ pub fn tools() -> Vec<Tool> {
             "stop"=>"Stop a controlled run or end read-only observation while the external job continues.",
             "status"=>"Read the current state and exit outcome of an exact job.",
             "list"=>"Page through job history by admission cursor.",
-            "wait"=>"Wait once for events on a short job, up to 30 seconds. Yield for long jobs.",
+            "wait"=>"Wait up to 30 seconds for events, or set follow_run_id for live progress until completion. Yield for background notifications.",
             "logs"=>"Read bounded stdout or stderr by byte cursor.",
             "events"=>"Read lifecycle and monitor evidence after an event cursor.",
             "search"=>"Find active or archived jobs by text, status, directory or time. Follow next_cursor while has_more.",
@@ -291,6 +296,7 @@ impl ServerHandler for Relay {
         ServerConfig::new(
             ServerCapabilities::builder()
                 .enable_tools()
+                .enable_tasks()
                 .enable_tool_list_changed()
                 .build(),
         )
@@ -342,6 +348,44 @@ impl ServerHandler for Relay {
         r: CallToolRequestParams,
         context: RequestContext<RoleServer>,
     ) -> std::result::Result<CallToolResponse, ErrorData> {
+        if r.name == "job_wait"
+            && r.arguments
+                .as_ref()
+                .is_some_and(|a| a.contains_key("follow_run_id"))
+        {
+            return Ok(self
+                .follow(r.arguments.unwrap_or_default(), context)
+                .await
+                .unwrap_or_else(|error| {
+                    CallToolResult::error(vec![ContentBlock::text(format!("{error:#}"))]).into()
+                }));
+        }
+        self.invoke(r, context).await
+    }
+
+    async fn get_task(
+        &self,
+        request: GetTaskParams,
+        context: RequestContext<RoleServer>,
+    ) -> Result<GetTaskResult, ErrorData> {
+        self.observe(&request.task_id, context).await
+    }
+
+    async fn cancel_task(
+        &self,
+        request: CancelTaskParams,
+        _: RequestContext<RoleServer>,
+    ) -> Result<(), ErrorData> {
+        self.cancel_observer(&request.task_id).await
+    }
+}
+
+impl Relay {
+    async fn invoke(
+        &self,
+        r: CallToolRequestParams,
+        context: RequestContext<RoleServer>,
+    ) -> Result<CallToolResponse, ErrorData> {
         let mut install_guard = None;
         if let Some(managed) = &self.managed {
             let value = async {
@@ -459,6 +503,7 @@ impl ServerHandler for Relay {
             if matches!(&request, Request::Doctor) {
                 let mut value = crate::diagnostics::report(&self.config, !self.shared_host).await?;
                 let current_workflow=workflow(None)?;
+                value["mcp_task_follow"] = json!(follow::supported(&context));
                 value["managed_mcp_updates_supported"] = json!(true);
                 value["goal_wait_policy"] = current_workflow["goal_wait_policy"].clone();
                 value["automatic_goal_pause_supported"] = current_workflow["automatic_goal_pause_supported"].clone();
@@ -517,6 +562,7 @@ pub async fn serve_mode(config: Config, shared_host: bool, forward: bool) -> Res
         }
     }
     let server = Relay {
+        observers: Default::default(),
         managed: if forward {
             crate::mcp_runtime::Managed::capture()?.map(std::sync::Arc::new)
         } else {

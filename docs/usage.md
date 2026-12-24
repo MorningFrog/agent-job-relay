@@ -13,6 +13,10 @@ In a local ChatGPT Desktop chat with **AgentJobRelay** selected, describe your t
 
 The plugin obtains a fresh caller binding from the initiating chat's terminal (never from the shared MCP process), submits the job, opens the bundled task manager beside the chat when supported, and ends the turn. If host binding is unavailable, the Agent reports that limitation instead of guessing a chat. Host acceptance (`accepted_by_host`) is separate from observed Agent continuation, and Codex CLI provides an inbox only.
 
+## Follow a job in Codex
+
+With Relay 0.3.0 and Codex CLI 0.180.0 or later, ask “Follow this job here and show progress until it finishes.” When `job_doctor` reports `mcp_task_follow`, the Agent can pass the original Job and Run IDs to [one foreground wait](protocol.md#foreground-observation-with-mcp-tasks). Codex displays numeric progress when available and returns the job outcome. Interrupting the wait leaves the job running. For background work, persistent services and active Desktop Goals, use the normal notification or inbox workflow. Following a job keeps the current turn open and cannot wake a closed chat.
+
 ## Run and inspect tasks from the CLI
 
 ```bash

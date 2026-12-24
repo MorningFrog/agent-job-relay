@@ -89,7 +89,7 @@ Rule conditions (also accepted once on `start`): `--no-output <dur>`, `--elapsed
 
 ## Install, update, and remove integrations
 
-Online `update` and `uninstall` apply by default (`--dry-run` previews). Native local management commands preview by default (`--apply` writes).
+Check `codex --version` before upgrading. Below 0.180.0, run `codex update` first. Online `update` and `uninstall` apply by default (`--dry-run` previews). Native local management commands preview by default (`--apply` writes).
 
 | Command | Purpose |
 |---|---|
@@ -118,7 +118,7 @@ Online `update` and `uninstall` apply by default (`--dry-run` previews). Native 
 
 ## MCP tools by purpose
 
-The 35 job and session tools accept optional `full=true` for complete diagnostic records (common job/doctor/recovery responses are compact by default). Shared-host mode rejects `job_connect_session` and `wake_me=true`. See [protocol](protocol.md) for schemas and limits.
+For [foreground observation](protocol.md#foreground-observation-with-mcp-tasks), pass only `job_id` and `follow_run_id` to `job_wait`. Ordinary job and session calls accept optional `full=true` for complete diagnostic records (common job/doctor/recovery responses are compact by default). Shared-host mode rejects `job_connect_session` and `wake_me=true`. See [protocol](protocol.md) for schemas and limits.
 
 | Category | Tools |
 |---|---|

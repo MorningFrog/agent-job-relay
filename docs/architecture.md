@@ -10,7 +10,7 @@ One package and executable; CLI, stdio MCP, daemon and runner modes.
 |---|---|
 | Process initialization | `src/main.rs` |
 | CLI syntax and dispatch | `src/cli/args.rs`, `src/cli/mod.rs` (binary-private) |
-| MCP tools and client convenience | `src/mcp.rs`, `src/mcp_runtime.rs`, `src/client.rs`, `src/diagnostics.rs`, `src/output.rs`, `src/feedback.rs`, `src/notifications.rs`, `src/monitor.rs`, `src/progress.rs` |
+| MCP tools and client convenience | `src/mcp.rs`, `src/mcp/follow.rs` (connection-local MCP Tasks over pinned inspection), `src/mcp_runtime.rs`, `src/client.rs`, `src/diagnostics.rs`, `src/output.rs`, `src/feedback.rs`, `src/notifications.rs`, `src/monitor.rs`, `src/progress.rs` |
 | Bounded hot/cold and log search | `src/search.rs`, `src/log_retention.rs`; read-only CLI/MCP/Web queries, original cursors/gaps |
 | Local AI delegation | `src/ai/{catalog,probe,delegation,execution,result,transcript}.rs`, optional `claude-models.mjs`, `src/cli/ai.rs`, `src/web/ai.rs`, `web/src/components/{AiPage,AiResult}.jsx` |
 | External execution and observation | `src/remote/` (pinned contract/stdio helper, bounded transport, native observer, transactional alert bridge in `feedback.rs` and read-only GitHub Actions adapter) |
