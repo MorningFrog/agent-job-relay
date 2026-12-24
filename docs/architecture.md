@@ -25,7 +25,10 @@ One package and executable; CLI, stdio MCP, daemon and runner modes.
 | Disk pressure and admission | `src/maintenance/pressure.rs`; fresh profile-volume samples and policy checks after idempotency lookup |
 | Local Web UI and bundled assets | `src/web.rs`, `src/web/sampling.rs`, `web/src/{App,components,LocaleProvider,i18n,transport,useTaskStream,view,zh-CN}`, `build.rs` |
 | Local transport and OS primitives | `src/ipc.rs`, `src/platform/` |
+| External CLI version checks | `src/tool_version.rs` defines tool requirements and bounded probes. `src/platform/` resolves PATH executables. |
 | Configuration and plugin lifecycle | `src/config.rs`, `src/integration.rs`, `src/deployment.rs`, `src/plugin.rs`, `src/lifecycle.rs`, `src/online_update.rs` |
+
+Define a `Requirement` for each versioned tool with its command, version argument, output prefix, minimum and upgrade guidance. The same SemVer comparison handles a bounded executable probe and a pinned banner. The updater checks the PATH installation before replacement, including when a previous launcher invokes a staged guard. Delegation checks the selected instance. Doctor reports the minimum without executing a host command.
 
 The binary owns argument parsing, profile selection and dispatch. CLI and MCP share library behavior; OS-specific operations belong in `platform/`. Host entry points live in `plugins/`, the npm launcher in `packages/runtime/`, and developer verification scripts in `scripts/`.
 

@@ -29,6 +29,7 @@ pub async fn report(config: &Config, inspect_context: bool) -> Result<Value> {
         json!("not observed by CLI; invoke job_doctor from the host to verify tool connectivity");
     report["wake_verification"] =
         json!("context availability only; no host probe or message was sent");
+    report["codex_cli_minimum"] = json!(crate::tool_version::CODEX.minimum.to_string());
     report["state_dir"] = json!(config.root);
     report["management"] = json!({"program":std::env::current_exe()?,"args":["--state-dir",config.root,"ui"],"inspect_args":["--state-dir",config.root,"inspect"]});
     if let Err(error) = crate::client::verify_runner_launch(&report) {

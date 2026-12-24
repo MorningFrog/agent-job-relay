@@ -373,15 +373,20 @@ pub fn open_browser(url: &str) -> Result<()> {
     }
 }
 
-pub(crate) fn codex_on_path() -> Option<std::path::PathBuf> {
-    let names: &[&str] = if cfg!(windows) {
-        &["codex.exe", "codex.cmd", "codex.bat", "codex"]
+/// Match the npm launcher's search order, including Windows npm shims.
+pub(crate) fn executable_on_path(command: &str) -> Option<std::path::PathBuf> {
+    let suffixes: &[&str] = if cfg!(windows) {
+        &[".exe", ".cmd", ".bat", ""]
     } else {
-        &["codex"]
+        &[""]
     };
     std::env::split_paths(&std::env::var_os("PATH")?)
         .filter(|dir| !dir.as_os_str().is_empty())
-        .flat_map(|dir| names.iter().map(move |name| dir.join(name)))
+        .flat_map(|dir| {
+            suffixes
+                .iter()
+                .map(move |suffix| dir.join(format!("{command}{suffix}")))
+        })
         .find(|path| {
             #[cfg(unix)]
             {

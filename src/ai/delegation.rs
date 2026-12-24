@@ -255,6 +255,9 @@ impl Plan {
             .unwrap_or_else(|| Permission::for_mode(self.mode))
     }
     pub fn verify(&self, config: &Config) -> Result<()> {
+        if self.binary.tool == "codex" {
+            crate::tool_version::CODEX.check(&self.version)?;
+        }
         let policy = catalog::settings(config, &self.binary.tool)?;
         ensure!(
             !policy.disabled && (policy.allow.is_empty() || policy.allow.contains(&self.model)),

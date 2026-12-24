@@ -370,3 +370,30 @@ async fn transcript_recovers_a_long_answer_across_pages_after_a_failed_audit() {
     fs::write(path, raw.replace("最后", "改写")).unwrap();
     assert!(read(None, true, None).await.is_err());
 }
+
+#[tokio::test]
+async fn obsolete_pinned_codex_is_rejected_before_model_discovery_or_admission() {
+    let (r, mut spec) = fixture().await;
+    let cli = r.dir.path().join("codex");
+    fs::write(
+        &cli,
+        "#!/bin/sh\ntest \"$1\" = --version || exit 17\necho codex-cli 0.179.1\n",
+    )
+    .unwrap();
+    fs::set_permissions(&cli, fs::Permissions::from_mode(0o700)).unwrap();
+    ai::configure(
+        &r.config,
+        "codex",
+        ai::Settings {
+            path: Some(cli),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    task(&mut spec).target.tool = "codex".into();
+    rejected(&r, &spec, "codex update").await;
+    task(&mut spec).target.tool = "agy".into();
+    let job = start(&r, &spec).await;
+    r.state(job["job_id"].as_str().unwrap(), &["completed"])
+        .await;
+}

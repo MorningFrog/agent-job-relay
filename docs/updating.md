@@ -16,7 +16,7 @@ Use the route matching your original installation. Every update route preserves 
 
 **Update Codex first** if `codex --version` reports a version below 0.180.0. Run `codex update` or use your original installation method, then confirm the version in the terminal where you run Relay. On Windows use `codex.cmd` for an npm installation. Relay never upgrades Codex for you.
 
-Relay 0.3.0 checks the stable CLI on `PATH` before online updates and native replacements, including previews. The staged runtime also checks when an older npm launcher upgrades to this version. A failed check leaves the package, plugin, journal and daemon alone. Check manually before direct npm or ZIP replacements. Removal works independently of this check.
+Relay 0.3.0 checks the CLI version on `PATH` before online updates and native replacements, including previews. The staged runtime also checks when an older npm launcher upgrades to this version. A failed check leaves the package, plugin, journal and daemon alone. Check manually before direct npm or ZIP replacements. Removal works independently of this check.
 
 Check `--version`, `doctor`, and `list` using your original launcher and profile.
 

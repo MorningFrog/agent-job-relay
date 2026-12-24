@@ -486,7 +486,7 @@ pub(crate) async fn change_artifacts(
         verify_owned(&root, old)?;
         if !remove {
             crate::plugin::guard_downgrade(&root, &files)?;
-            crate::codex_version::check_update(false).await?;
+            crate::tool_version::CODEX.check_path(false).await?;
         }
     }
     let desired = Receipt {

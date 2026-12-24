@@ -144,7 +144,7 @@ pub async fn guard(
     );
     // Older npm launchers run the staged target's guard before replacing files.
     if matches!(mode, GuardMode::Update { .. }) {
-        crate::codex_version::check_update(false).await?;
+        crate::tool_version::CODEX.check_path(false).await?;
     }
     profiles.sort();
     profiles.dedup();

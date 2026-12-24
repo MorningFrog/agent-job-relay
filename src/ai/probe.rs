@@ -113,13 +113,19 @@ async fn claude(binary: &Instance, root: &Path) -> Result<Vec<Model>> {
 }
 pub(super) async fn list(binary: &Instance, root: &Path) -> Result<Listing> {
     let mut cmd = Command::new(&binary.path);
-    cmd.arg("--version");
-    let version = output(cmd, root, &binary.tool)
-        .await?
-        .trim()
-        .chars()
-        .take(128)
-        .collect();
+    let version = if binary.tool == "codex" {
+        super::execution::environment(cmd.as_std_mut(), &binary.tool);
+        cmd.current_dir(root);
+        crate::tool_version::CODEX.probe(cmd).await?
+    } else {
+        cmd.arg("--version");
+        output(cmd, root, &binary.tool)
+            .await?
+            .trim()
+            .chars()
+            .take(128)
+            .collect()
+    };
     let (models, source) = match binary.tool.as_str() {
         "codex" => (codex(binary, root).await?, "model/list"),
         "custom" => {

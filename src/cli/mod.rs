@@ -92,7 +92,9 @@ pub(super) async fn run() -> Result<()> {
             if let Some(version) = &to {
                 agent_job_relay::online_update::validate_version(version)?;
             }
-            agent_job_relay::codex_version::check_update(!cli_only).await?;
+            agent_job_relay::tool_version::CODEX
+                .check_path(!cli_only)
+                .await?;
             println!(
                 "{}",
                 serde_json::json!({"operation":"online_update","dry_run":dry_run,"cli_only":cli_only,"to":to,"state_dir":config.root})

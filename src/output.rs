@@ -650,6 +650,7 @@ pub fn compact(op: &str, value: Value) -> Value {
                     "scoped_goal_consent",
                     "persistent_goal_consent",
                     "native_goal_consent_form",
+                    "codex_cli_minimum",
                     "automatic_goal_pause_reason",
                     "managed_mcp_updates_supported",
                     "runtime_workflow_sha256",
