@@ -14,7 +14,7 @@ Set AJR_BUNDLE to the new bundle's absolute directory and AJR_INSTALL_ROOT to th
 AJR_INSTALL_ROOT="${XDG_DATA_HOME:-$HOME/.local/share}/agent-job-relay"
 ```
 
-Keep the original root/profile if you previously chose a custom one. For an existing installation, finish active jobs and use the new bundle's launcher:
+Check `codex --version` when Codex is installed. If it is below 0.180.0, expect Relay to refuse replacement and direct you to [update Codex first](updating.md#before-updating). Keep the original root/profile if you previously chose a custom one. For an existing installation, finish active jobs and use the new bundle's launcher:
 
 ```bash
 "$AJR_BUNDLE/relay" plugin install --root "$AJR_INSTALL_ROOT" --from "$AJR_BUNDLE" --dry-run
@@ -37,7 +37,7 @@ Then check:
 "$AJR_INSTALL_ROOT/relay" doctor --client plugin --check-mcp
 ```
 
-Expected: version matches the bundle, owned marketplace entry matches, and `stdio_self_check.status=passed` with 40 tools in 0.1.35 and 0.2.0. `daemon=stopped` is normal before a submission; the check must not start a workload. This result establishes local installation/configuration/stdio only. For a source build, follow the [local installation walkthrough](source-install.md) ([简体中文](source-install.zh-CN.md)) first.
+Expected: version matches the bundle, owned marketplace entry matches, and `stdio_self_check.status=passed` with 40 tools in 0.3.0. `daemon=stopped` is normal before a submission; the check must not start a workload. This result establishes local installation/configuration/stdio only. For a source build, follow the [local installation walkthrough](source-install.md) ([简体中文](source-install.zh-CN.md)) first.
 
 ## 2. Refresh the plugin in ChatGPT Desktop
 
@@ -168,7 +168,7 @@ Expected: the last command fails with a modified-file error, leaving your edit a
 
 To qualify the latest published runtime and its matching marketplace, use a clean supported Linux ChatGPT Desktop profile:
 
-1. Confirm Node.js 20+/npm, Codex CLI and Git are on PATH. Follow [latest published installation](installation.md#chatgpt-desktop--codex): install the global CLI, then run `ajr update`. Restart ChatGPT Desktop and choose the **AgentJobRelay** marketplace. Expected: one AgentJobRelay entry matching the resolved published version, with an explicit experimental Linux/Windows support description.
+1. Confirm Node.js 20+/npm, Codex CLI 0.180.0+ and Git are on PATH. Follow [latest published installation](installation.md#chatgpt-desktop--codex): install the global CLI, then run `ajr update`. Restart ChatGPT Desktop and choose the **AgentJobRelay** marketplace. Expected: one AgentJobRelay entry matching the resolved published version, with an explicit experimental Linux/Windows support description.
 2. Install/enable it in a new local chat and invoke `job_doctor`. Expected: actual MCP connectivity and the reviewed packaged version; no developer executable path is requested. CLI loader discovery alone is insufficient.
 3. Ask for a harmless short background command and completion in that chat. Expected: a fresh current-terminal binding, one job/run, correct result and correlated completion/continuation. Distinguish admission from observed execution. An unrelated chat must receive nothing.
 4. Inspect the selected persistent profile before and after host refresh/removal. Expected: state stays outside caches and history is retained. `ajr uninstall` stops idle daemons by default and refuses active work unless explicitly stopped with `--force`; manual host removal does not stop daemons. If migrating an offline installation, explicitly review its recorded state rather than accepting a new profile as a repair.

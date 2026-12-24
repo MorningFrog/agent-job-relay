@@ -71,7 +71,7 @@ AJR_INSTALL_ROOT="${XDG_DATA_HOME:-$HOME/.local/share}/agent-job-relay"
 
 ### 已有安装
 
-更新既有运行时时，执行这一分支，不要重复首次安装分支。先让活动任务结束，再执行：
+若 `codex --version` 显示的版本低于 0.180.0，请先运行 `codex update`。保留原安装目录，等活动任务结束后再更新。
 
 ```bash
 "$AJR_BUNDLE/relay" plugin install --root "$AJR_INSTALL_ROOT" --from "$AJR_BUNDLE" --dry-run
@@ -87,7 +87,7 @@ AJR_INSTALL_ROOT="${XDG_DATA_HOME:-$HOME/.local/share}/agent-job-relay"
 "$AJR_INSTALL_ROOT/relay" doctor --client plugin --check-mcp
 ```
 
-预期：已安装版本与构建版本一致，受管理的 marketplace 条目匹配，`stdio_self_check.status` 为 `passed`，0.1.35 和 0.2.0 均有 40 个工具。首次提交任务前 daemon 处于 stopped 状态是正常的。该检查不提交任务，只验证本机 stdio 工具发现，不能证明 ChatGPT Desktop 已连接或聊天能自动续接。
+预期：已安装版本与构建版本一致，受管理的 marketplace 条目匹配，`stdio_self_check.status` 为 `passed`，0.3.0 版有 40 个工具。首次提交任务前 daemon 处于 stopped 状态是正常的。该检查不提交任务，只验证本机 stdio 工具发现，不能证明 ChatGPT Desktop 已连接或聊天能自动续接。
 
 请保留 AJR_INSTALL_ROOT：缓存中的 MCP 和终端启动器都使用该目录中的原生程序。仅重新编译 `target/release` 不会更新已安装运行时。任务状态和历史另行保存；[状态配置](installation.md#custom-directories-and-stored-data)、[更新](updating.md)和[卸载](uninstalling.md)分别见对应指南。
 
@@ -100,7 +100,7 @@ AJR_INSTALL_ROOT="${XDG_DATA_HOME:-$HOME/.local/share}/agent-job-relay"
 3. 如果在线候选入口 `agent-job-relay@agent-job-relay` 已启用，先通过 ChatGPT Desktop 停用该候选入口，再验收本地插件，保留其他插件不变。
 4. 新建一个**本地聊天**，输入 `@AgentJobRelay`，选择来自本地市场的条目。新建市场时，其引用为 `plugin://agent-job-relay@agent-job-relay-local`。
 
-如果已经安装 Codex CLI，新建本地市场的显式安装命令为：
+如果已经安装 Codex CLI 0.180.0 或更高版本，新建本地市场的显式安装命令为：
 
 ```bash
 codex plugin add agent-job-relay@agent-job-relay-local

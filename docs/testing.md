@@ -96,15 +96,15 @@ Copy the short task requests in [English](test-prompts.md) or [中文](test-prom
 
 ## Actual Codex plugin-loader check
 
-After the release build, with Codex CLI and Python available:
+After the release build, use Codex CLI 0.180.0+ and Python for this check.
 
 ```bash
 python3 scripts/check_codex_plugin.py
 ```
 
-This exports and relocates an offline bundle, bootstraps in disposable repository-local HOME/CODEX_HOME, removes the delivery artifact, installs through the actual loader, checks its returned cache path/profile and no-op refresh, and requires MCP discovery including job_recover_session, job_start_batch, job_goal_consent and job_goal_wait (25 tools in current source). It asserts that no daemon/workload state was created. Reports/logs remain in the printed ignored `.tmp/loader-...` directory. Python is a developer-check dependency only.
+This exports and relocates an offline bundle, bootstraps in disposable repository-local HOME/CODEX_HOME, removes the delivery artifact, installs through the actual loader, checks its returned cache path/profile and no-op refresh, and requires MCP discovery including job_recover_session, job_start_batch, job_goal_consent and job_goal_wait. It asserts that no daemon/workload state was created. Reports/logs remain in the printed ignored `.tmp/loader-...` directory. Python is a developer-check dependency only.
 
-The recorded loader is Codex CLI 0.164.0. Portable root and PLUGIN_ROOT command/args/cwd behavior differed from documentation; see [ADR 0004](adr/0004-loaded-image-and-codex-loader.md) and [ADR 0007](adr/0007-offline-plugin-runtime.md). The loader check starts no model turn and establishes neither ChatGPT Desktop browser discovery nor real MCP task/wake behavior.
+Codex CLI 0.180.0 discovered 40 tools on Linux. For the earlier portable root and PLUGIN_ROOT limitations, see [ADR 0004](adr/0004-loaded-image-and-codex-loader.md) and [ADR 0007](adr/0007-offline-plugin-runtime.md). The loader check starts no model turn and establishes neither ChatGPT Desktop browser discovery nor real MCP task/wake behavior.
 
 ## Evidence boundaries and live acceptance
 
@@ -131,7 +131,7 @@ Linux Goal tests replace the executable between operations, exercise a missing f
 
 The portable progress test verifies archival on every build platform, explicit atomic-backup refusal on unsupported platforms, and complete backup/restore evidence on Linux/Windows. The macOS source branch now uses exclusive directory rename, and native Mac backup/restore verification remains open.
 
-The Python MCP probes allow at most 1 MiB per JSON line so the full tool catalog fits (25 tools in the current runtime); asyncio's default 64-KiB reader limit is too small for the expanded schemas. The Claude scaffold check retains its request deadlines, required-tool checks, explicit caller-isolation assertions and inbox-only boundary.
+The Python MCP probes increase asyncio’s default 64 KiB reader limit to 1 MiB per JSON line to accommodate the full tool catalog. The Claude scaffold check retains its request deadlines, required-tool checks, explicit caller-isolation assertions and inbox-only boundary.
 
 ## Installed release-candidate checks
 

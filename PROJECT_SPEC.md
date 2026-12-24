@@ -22,6 +22,8 @@ WebUI 的 Codex 会话页支持按会话启用额度恢复后的原聊天续接�
 
 用户明确要求 goal 中间反馈时，运行时可在有界里程碑／告警到达后临时恢复原 goal，通知 Agent 汇报，再由同聊天原生暂停并以 revision 确认回到同一等待组。沿用原请求、成员与计量，不重复提交作业或逐次提问。中间投递不得占用最终通知状态；全部结束优先于尚未发送的中间反馈，汇报期间结束则完成再次暂停后恢复最终流程。恢复不确定或再次暂停未确认时保留作业并停止自动控制，禁止盲目重放。具体配额、恢复和宿主验收边界见[goal 等待](docs/goal-waiting.md)。
 
+外部 CLI 的版本要求、检测和升级提示由[共享模块](docs/architecture.md#source-map)维护。更新 Relay 时若检测到 Codex CLI 低于 0.180.0，须在替换文件、停止 daemon 或变更插件前提示用户先升级 Codex。Codex 委托按选定的实例校验版本。
+
 缓存技能和 MCP 初始化只提供稳定的当前运行时指引入口；受管连接按安装收据验证更新，同版本更新也沿用原 profile、调用者和任务 ID，不扫描缓存、不重放不确定提交。历史入口仅需一次受控迁移／重连。应用更新前检查活动任务，更新后从新安装重启在线 daemon；运行入口在启动锁内按原进程身份交接，禁止降级和迁移活动旧执行。诊断、缓存修复和原生离线移除不得隐式停 daemon；在线 `ajr uninstall` 默认停止所选及默认 profile 的空闲 daemon，有活动任务时拒绝，`--force` 按现有停止流程结束活动任务并确认本地 runner 退出后再卸载，始终保留数据。标准 npm 注册提供 `ajr`，在线 ChatGPT Desktop/Codex 安装要求先完成全局 CLI 注册；`ajr update` 统一选择已发布版本并通过 npm 与公开宿主 CLI 更新运行时及匹配插件，保留 profile、活动任务保护和前向重试。Linux 在目标运行时确认 schema／任务契约兼容后允许独立 runner 跨包更新继续运行；Windows 包替换和不兼容迁移仍要求先完成活动任务，绝不重放命令。原生离线安装保留独立入口，不使用自定义 PATH 或安装钩子。
 
 你是本项目的首席 Rust 工程师、系统架构师和测试负责人。**请实际创建、实现、编译、测试并文档化项目，而不是只提出方案、生成伪代码或 TODO 清单。** 在当前环境允许的权限范围内持续推进到本规范定义的可验证阶段；不必为非关键技术选择反复向用户提问。遇到权限、宿主协议或缺少设备导致无法验证的事项，应提供可运行的替代测试、明确标记限制，绝不伪称已完成端到端验证。
@@ -73,7 +75,7 @@ WebUI 的 Codex 会话页支持按会话启用额度恢复后的原聊天续接�
 
 - 单一核心语言：Rust stable / Edition 2024。
 - Tokio：异步 I/O、进程和任务协调。
-- `rmcp`：官方 Rust MCP SDK，优先 stdio；如客户端协商支持，可在后续阶段支持标准 MCP Tasks，**不得把 Tasks 误认为自动恢复 Agent 对话**。
+- `rmcp`：官方 Rust MCP SDK，优先 stdio；协商支持 MCP Tasks 后，`job_wait` 可在前台跟踪指定的 Job/Run/attempt。中断等待不停止作业，不代替后台通知、Goal 等待或自动续接。
 - `rusqlite` + SQLite：显式 SQL、schema migration、WAL、busy timeout、事务；使用单写者 DB Actor 或受控阻塞线程，避免直接在 Tokio runtime 上执行阻塞 SQL；不能跨 `.await` 长时间持有数据库锁。
 - `clap`：CLI；`serde` / `serde_json`：消息协议；`thiserror` / `anyhow`：分层错误；`tracing`：结构化日志。
 - Unix Domain Socket 与 Windows Named Pipe：本地 IPC；优先可维护的小型适配封装，必要时使用 `interprocess`；IPC 身份与权限必须按平台验证。

@@ -6,7 +6,7 @@ The Windows x86_64 native runtime supports durable background execution, bounded
 
 ## Install the latest published package
 
-In PowerShell with **Node.js 20+/npm**, **Codex CLI**, and **Git** on `PATH`:
+In PowerShell, check that **Node.js 20+/npm**, **Codex CLI 0.180.0+** and **Git** are on `PATH`. If an npm-installed Codex is older, run `codex.cmd update` first.
 
 ```powershell
 npm.cmd install --global --ignore-scripts --registry=https://registry.npmjs.org agent-job-relay-runtime@latest

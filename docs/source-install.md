@@ -71,7 +71,7 @@ Expected: the preview shows the intended `install.root`, `install.state_dir` and
 
 ### Existing installation
 
-Use the same plugin install entry for an existing runtime, selecting its original installation root. Finish active jobs, then run:
+If `codex --version` reports a version below 0.180.0, run `codex update` first. Keep the original installation root and finish active jobs before applying the update.
 
 ```bash
 "$AJR_BUNDLE/relay" plugin install --root "$AJR_INSTALL_ROOT" --from "$AJR_BUNDLE" --dry-run
@@ -87,7 +87,7 @@ Expected: the preview retains the original state directory; apply retains histor
 "$AJR_INSTALL_ROOT/relay" doctor --client plugin --check-mcp
 ```
 
-Expected: the installed version matches the build, the owned marketplace entry matches, and `stdio_self_check.status` is `passed` with 40 tools in 0.1.35 and 0.2.0. A stopped daemon before the first submission is normal. This check submits no job and establishes local stdio discovery, not ChatGPT Desktop tool connectivity or chat continuation.
+Expected: the installed version matches the build, the owned marketplace entry matches, and `stdio_self_check.status` is `passed` with 40 tools in 0.3.0. A stopped daemon before the first submission is normal. This check submits no job and establishes local stdio discovery, not ChatGPT Desktop tool connectivity or chat continuation.
 
 Keep AJR_INSTALL_ROOT present: cached MCP and terminal launchers use its native executable. Rebuilding `target/release` alone does not update this installation. Task state/history stays separate; [installation profiles](installation.md#custom-directories-and-stored-data), [updates](updating.md) and [uninstallation](uninstalling.md) cover later maintenance.
 
@@ -100,7 +100,7 @@ For first installation, enable the plugin below. Existing managed MCP connection
 3. If the online candidate `agent-job-relay@agent-job-relay` is enabled, disable that candidate through ChatGPT Desktop before testing the local plugin. Keep unrelated plugins unchanged.
 4. Open a new **local** chat. Type `@AgentJobRelay` and select the entry from the local marketplace. For a new catalog the reference is `plugin://agent-job-relay@agent-job-relay-local`.
 
-If Codex CLI is already available, the explicit installation command for a newly created local catalog is:
+If Codex CLI 0.180.0 or later is already available, the explicit installation command for a newly created local catalog is:
 
 ```bash
 codex plugin add agent-job-relay@agent-job-relay-local
