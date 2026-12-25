@@ -5,7 +5,7 @@ import React from "react";
 import { renderToStaticMarkup as renderMarkup } from "react-dom/server";
 import { createServer } from "vite";
 import { translator } from "./i18n.js";
-import { command, taskTitle } from "./view.js";
+import { age, command, elapsed, taskTitle } from "./view.js";
 
 const server = await createServer({
   root: fileURLToPath(new URL("../", import.meta.url)),
@@ -123,6 +123,35 @@ test("recovery command preserves argv quoting for the original profile", () => {
   assert.ok(recoveryCommand(command, "posix").includes("'/state/user'\\''s $(data)'"));
   assert.ok(recoveryCommand(command, "powershell").startsWith("& '/tools/relay'"));
   assert.ok(recoveryCommand(command, "powershell").includes("'/state/user''s $(data)'"));
+});
+
+test("task durations roll over at whole units and keep the two largest nonzero parts", () => {
+  for (const [seconds, expected] of [
+    [59.999, "59 s"], [60, "1 m"], [3599, "59 m 59 s"], [3600, "1 h"],
+    [3605, "1 h 5 s"], [4500, "1 h 15 m"], [86399, "23 h 59 m"],
+    [86400, "24 h"], [90900, "25 h 15 m"],
+  ]) {
+    const run = { started_at: 1000, ended_at: 1000 + seconds * 1000 };
+    assert.equal(elapsed({ run }), expected);
+  }
+});
+
+test("latest output and quiet feedback show localized time since output", (context) => {
+  const now = 10_000_000;
+  context.mock.method(Date, "now", () => now);
+  assert.equal(age(null), "No output yet");
+  assert.equal(age(now + 1000), "0 s ago");
+  const detail = {
+    job: { job_id: "a", status: "running", created_at: now - 3_601_000 },
+    observation: { stdout: { last_output_at: now - 2_678_999 } },
+  };
+  const output = React.createElement(TaskDetail, { selected: "a", detail, tab: "output", streamName: "stdout" });
+  assert.match(renderToStaticMarkup(output, "en"), /Latest output: 44 m 38 s ago/);
+  assert.match(renderToStaticMarkup(output), /最近输出 44 分钟 38 秒前/);
+  assert.equal(age(now - 4_500_000), "1 h 15 m ago");
+  assert.equal(age(now - 4_500_000, chinese), "1 小时 15 分钟前");
+  const feedback = { visibility: { status: "quiet", output_idle_seconds: 2678 } };
+  assert.match(renderToStaticMarkup(React.createElement(FeedbackStatus, { feedback }), "en"), /No output captured for 44 m 38 s/);
 });
 
 test("split detail components render output, editable rules and events from the runtime contract", () => {

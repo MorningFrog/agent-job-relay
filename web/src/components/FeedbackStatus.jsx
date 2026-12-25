@@ -1,6 +1,6 @@
 import React from "react";
 import { useLocale } from "../LocaleProvider.jsx";
-import { ruleSummary } from "../view.js";
+import { ruleSummary, taskDuration } from "../view.js";
 import { FeedbackDisclosure, FeedbackHeading } from "./FeedbackLayout.jsx";
 import { Icon } from "./Icons.jsx";
 
@@ -19,13 +19,6 @@ const advisories = {
   quiet_output: "Check the output destination or buffering. The task may still be running.",
   no_mid_run_notification: "This long-running task has no intermediate notifications. Keep these settings if you only need a completion notification.",
 };
-
-function idleDuration(seconds, t) {
-  if (seconds < 60) return t("{seconds} s", { seconds });
-  if (seconds < 3600) return t("{value} min", { value: Math.floor(seconds / 60) });
-  const minutes = Math.floor(seconds / 60) % 60;
-  return [t("{value} hr", { value: Math.floor(seconds / 3600) }), minutes && t("{minutes} min", { minutes })].filter(Boolean).join(" ");
-}
 
 function RuleEvidence({ rule }) {
   const { t } = useLocale();
@@ -51,6 +44,7 @@ export function FeedbackStatus({ feedback, active, external, configure }) {
   const rules = feedback.rules || [];
   const targets = feedback.targets || [];
   const output = feedback.visibility;
+  const idle = output?.output_idle_seconds == null ? null : taskDuration(output.output_idle_seconds, t);
   const quiet = output?.status === "quiet";
   const advisoriesToShow = (output?.advisories || []).filter(item => item.code !== "quiet_output" || !quiet);
   const pausedStages = feedback.activity?.pending_stages;
@@ -68,8 +62,8 @@ export function FeedbackStatus({ feedback, active, external, configure }) {
         {output && <div className={`feedback-signal${quiet || output.status === "stale" ? " warning" : ""}`}>
           <Icon name={quiet ? "clock" : "terminal"} size={15} />
           <div>
-            <strong>{quiet && output.output_idle_seconds != null
-              ? t("No output captured for {outputIdleSeconds}", { outputIdleSeconds: idleDuration(output.output_idle_seconds, t) })
+            <strong>{quiet && idle != null
+              ? t("No output captured for {outputIdleSeconds}", { outputIdleSeconds: idle })
               : t(visibility[output.status]) || t("Output status unverified")}</strong>
             {quiet && <p>{t(advisories.quiet_output)}</p>}
           </div>
@@ -96,7 +90,7 @@ export function FeedbackStatus({ feedback, active, external, configure }) {
             <p>{target.status === "configured" ? target.can_resume ? t("Same-chat continuation registered") : t("Inbox only") :
               target.status === "lease_expired" ? t("Lease expired. Renewal must be verified at delivery.") : t("Binding expired")}</p>
           </li>)}</ul>}
-          {output?.sampled_at != null && <p>{t("Sampled at {sampledAt}", { sampledAt: date(output.sampled_at) })}{output.output_idle_seconds != null && t(" · At sampling, no output for {outputIdleSeconds}", { outputIdleSeconds: idleDuration(output.output_idle_seconds, t) })}</p>}
+          {output?.sampled_at != null && <p>{t("Sampled at {sampledAt}", { sampledAt: date(output.sampled_at) })}{idle != null && t(" · At sampling, no output for {outputIdleSeconds}", { outputIdleSeconds: idle })}</p>}
           {feedback.reason && <p>{feedback.reason}</p>}
         </FeedbackDisclosure>}
       </div>}

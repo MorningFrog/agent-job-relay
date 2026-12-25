@@ -4,6 +4,10 @@ All notable changes to AgentJobRelay are documented in this file. The format fol
 
 ## [Unreleased]
 
+### Changed
+
+- The Web UI shows task runtimes and time since the last output in compact units such as `44 m 38 s`.
+
 ## [0.3.0] - 2026-12-24
 
 ### Added

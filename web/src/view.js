@@ -23,22 +23,27 @@ export const phaseNames = {
   forced: "Force stopped",
   finished: "Ended",
 };
-export const age = (n, t = english) =>
-  n == null
+export function taskDuration(seconds, t = english) {
+  const total = Math.max(0, Math.floor(seconds));
+  if (total < 60) return t("{seconds} s", { seconds: total });
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor(total / 60) % 60;
+  const remaining = total % 60;
+  return [
+    hours && t("{value} h", { value: hours }),
+    minutes && t("{value} m", { value: minutes }),
+    remaining && t("{seconds} s", { seconds: remaining }),
+  ].filter(Boolean).slice(0, 2).join(" ");
+}
+
+export const age = (timestamp, t = english) =>
+  timestamp == null
     ? t("No output yet")
-    : t("{count} s ago", { count: Math.max(0, Math.floor((Date.now() - n) / 1000)) });
+    : t("{duration} ago", { duration: taskDuration((Date.now() - timestamp) / 1000, t) });
 export const elapsed = (job, t = english) => {
-  const seconds = Math.max(
-    0,
-    Math.floor(
-      ((job.run?.ended_at || Date.now()) -
-        (job.run?.started_at || job.created_at)) /
-        1000,
-    ),
-  );
-  return seconds < 60
-    ? t("{seconds} s", { seconds })
-    : t("{value} min {value2} s", { value: Math.floor(seconds / 60), value2: seconds % 60 });
+  const start = job.run?.started_at ?? job.created_at;
+  const end = job.run?.ended_at ?? Date.now();
+  return taskDuration((end - start) / 1000, t);
 };
 const commandText = (spec) => spec?.kind === "shell" ? spec.script :
   [spec?.program, ...(spec?.args || [])].filter(Boolean).join(" ");
