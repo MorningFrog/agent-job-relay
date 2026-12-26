@@ -23,6 +23,7 @@ import {
 } from "./view.js";
 import { emptyAiDraft } from "./ai.js";
 import { Icon, Badge } from "./components/Icons.jsx";
+import { TaskGroups } from "./components/TaskGroups.jsx";
 import { TaskDetail } from "./components/TaskDetail.jsx";
 import { PageHeader } from "./components/PageHeader.jsx";
 import { RuntimeStatus, StorageNotice } from "./components/RuntimeStatus.jsx";
@@ -56,6 +57,8 @@ export default function App() {
     [tab, setTab] = useState("output"),
     [streamName, setStreamName] = useState("stdout"),
     [filter, setFilter] = useState(""),
+    [grouped, setGrouped] = useState(false),
+    [type, setType] = useState(""),
     [status, setStatus] = useState("all"),
     [page, setPage] = useState("tasks"),
     [sessionsConnection, setSessionsConnection] = useState("connecting"),
@@ -78,9 +81,10 @@ export default function App() {
   const returnFocusJob = useRef(null);
   const searchGeneration = useRef(0);
   const advancedFilterCount = Number(Boolean(session)) + Number(Boolean(project)) + Number(Boolean(createdAfter)) + Number(Boolean(createdBefore));
-  const searching = Boolean(filter || status !== "all" || advancedFilterCount > 0);
+  const searching = Boolean(filter || type || status !== "all" || advancedFilterCount > 0);
   function clearFilters() {
     setFilter("");
+    setType("");
     setStatus("all");
     setSession(null);
     setSameChat(true);
@@ -95,7 +99,18 @@ export default function App() {
       aiKeyRef.current = null;
     }
   }, [token]);
-  const searchQuery = { text: filter, status: status === "all" ? null : status, cwd: project || null,
+  const {
+    overview,
+    detail,
+    setDetail,
+    connection,
+    error: connectionError,
+    clearError: clearConnectionError,
+  } = useTaskStream(selected, token, navigation);
+  const liveSearch = ["active", "queued", "launching", "running"].includes(status);
+  const activeSnapshot = liveSearch && JSON.stringify(overview?.active_jobs?.map(j =>
+    [j.job_id, j.run_id, j.status, j.cancel_requested]));
+  const searchQuery = { text: filter, ...(type && { task_type: type }), status: status === "all" ? null : status, cwd: project || null,
     ...(session && { session_key: session.session, same_chat: sameChat }),
     created_after: createdAfter ? new Date(createdAfter).getTime() : null,
     created_before: createdBefore ? new Date(createdBefore).getTime() : null };
@@ -103,21 +118,22 @@ export default function App() {
   useEffect(() => {
     const generation = ++searchGeneration.current;
     const controller = new AbortController();
-    setSearchResult(null); setSearchError(""); setSearchScanned(0); setSearchBusy(searching);
+    setSearchResult(old => old?.key === searchKey ? old : null); setSearchError(""); setSearchScanned(0); setSearchBusy(searching);
     if (!searching) return () => { searchGeneration.current++; controller.abort(); };
     const timer = setTimeout(async () => {
       try {
         const result = await searchHistory(JSON.parse(searchKey), null, token, {
+          pageSize: liveSearch ? 100 : 50,
           send: (body, token) => api(body, token, fetch, controller.signal),
           isCurrent: () => generation === searchGeneration.current && !controller.signal.aborted,
           onProgress: setSearchScanned,
         });
-        if (generation === searchGeneration.current && !controller.signal.aborted) setSearchResult(result);
+        if (generation === searchGeneration.current && !controller.signal.aborted) setSearchResult({ ...result, key: searchKey });
       } catch (error) { if (generation === searchGeneration.current && !controller.signal.aborted) setSearchError(error); }
       finally { if (generation === searchGeneration.current && !controller.signal.aborted) setSearchBusy(false); }
     }, 250);
     return () => { searchGeneration.current++; clearTimeout(timer); controller.abort(); };
-  }, [searchKey, searching, token, navigation]);
+  }, [searchKey, searching, token, navigation, liveSearch, activeSnapshot]);
   useEffect(
     () =>
       subscribePanelNavigation((next) => {
@@ -132,14 +148,6 @@ export default function App() {
       }),
     [],
   );
-  const {
-    overview,
-    detail,
-    setDetail,
-    connection,
-    error: connectionError,
-    clearError: clearConnectionError,
-  } = useTaskStream(selected, token, navigation);
   const selection = useRef(selected);
   selection.current = selected;
 
@@ -157,7 +165,12 @@ export default function App() {
       Number(!terminal.has(b.status)) - Number(!terminal.has(a.status)) ||
       b.sequence - a.sequence,
   );
-  const displayed = searching ? searchResult?.jobs || [] : jobs;
+  // Preserve search matches on long commands while reflecting fresh run states.
+  const latest = new Map(jobs.map(j => [j.job_id, j]));
+  const displayed = searching ? (searchResult?.key === searchKey ? searchResult.jobs : []).map(j => {
+    const current = latest.get(j.job_id);
+    return current?.run_id === j.run_id && current.updated_at >= j.updated_at ? current : j;
+  }) : jobs;
   const registrations = new Map();
   for (const job of [...jobs, ...displayed]) {
     if (job.session) registrations.set(job.session, { session: job.session, origin: job.origin });
@@ -238,7 +251,7 @@ export default function App() {
         isCurrent: () => generation === searchGeneration.current,
         onProgress: count => setSearchScanned((searchResult.scanned || 0) + count),
       });
-      if (generation === searchGeneration.current) setSearchResult(old => ({ ...result, jobs: [...old.jobs, ...result.jobs], scanned: old.scanned + result.scanned }));
+      if (generation === searchGeneration.current) setSearchResult(old => ({ ...result, key: searchKey, jobs: [...old.jobs, ...result.jobs], scanned: old.scanned + result.scanned }));
     } catch (error) { if (generation === searchGeneration.current) setSearchError(error); }
     finally { if (generation === searchGeneration.current) setSearchBusy(false); }
   }
@@ -434,7 +447,7 @@ export default function App() {
             <div className={`workspace ${selected ? "with-detail" : ""}`}>
               <section className="panel task-panel">
                 <div className="section-heading">
-                  <h2>{t("Tasks")}<span className="count">{searching && !searchBusy ? displayed.length : jobs.length}</span>
+                  <h2>{t("Tasks")}<span className="count">{displayed.length}</span>
                   </h2>
                   <span className="muted small">
                     {date(overview?.sampled_at)}
@@ -466,7 +479,7 @@ export default function App() {
                 {searching && (
                   <div className="history-search-status" role="status">
                     <span className="muted small">
-                      {searchBusy ? t("Searching full history, including archives…") : t("Full history search, including archives")}
+                      {liveSearch ? t("Active tasks") : searchBusy ? t("Searching full history, including archives…") : t("Full history search, including archives")}
                       {!searchBusy && t(" · Matches: {count}", { count: displayed.length })}
                       {t(" · Records scanned: {count}", { count: searchScanned })}
                     </span>
@@ -476,7 +489,7 @@ export default function App() {
                   </div>
                 )}
                 {searchError && <p className="notice" role="alert">{formatError(searchError)}</p>}
-                <div className="toolbar">
+                <div className="toolbar task-filters">
                   <div className="search">
                     <Icon name="search" />
                     <input
@@ -496,6 +509,15 @@ export default function App() {
                       </button>
                     )}
                   </div>
+                  <select aria-label={t("Filter by task type")} value={type} onChange={e => setType(e.target.value)}>
+                    <option value="">{t("All task types")}</option>
+                    <option value="local">{t("Local task")}</option>
+                    <option value="background_server">{t("Background server")}</option>
+                    <option value="remote">{t("Remote task")}</option>
+                    <option value="github_actions">{t("GitHub Actions")}</option>
+                    <option value="ai">{t("AI delegation")}</option>
+                    <option value="retired_observation">{t("Retired workflow observation")}</option>
+                  </select>
                   <select
                     aria-label={t("Filter by task status")}
                     value={status}
@@ -503,6 +525,9 @@ export default function App() {
                   >
                     <option value="all">{t("All statuses")}</option>
                     <option value="active">{t("Active tasks")}</option>
+                    <option value="queued">{t("Queued")}</option>
+                    <option value="launching">{t("Launching")}</option>
+                    <option value="running">{t("Running")}</option>
                     <option value="completed">{t("Completed")}</option>
                     <option value="failed">{t("Failed")}</option>
                     <option value="cancelled">{t("Stopped")}</option>
@@ -537,52 +562,52 @@ export default function App() {
                 {compact && selected && !selectedInList && (
                   <div className="compact-orphan-detail">{detailPanel}</div>
                 )}
-                <div className="task-table">
-                  <div className="table-heading">
-                    <span>{t("Task / Working directory")}</span>
-                    <span>{t("Status")}</span>
-                    <span>{t("Elapsed time")}</span>
-                  </div>
-                  {displayed.map((j) => (
-                    <React.Fragment key={j.job_id}>
-                      <button
-                        data-job-id={j.job_id}
-                        className={`task-row ${selected === j.job_id ? "chosen" : ""}`}
-                        aria-expanded={
-                          compact ? selected === j.job_id : undefined
-                        }
-                        aria-controls={
-                          selected === j.job_id ? "task-detail" : undefined
-                        }
-                        aria-label={`${taskTitle(j, t)} · ${taskType(j, t)} · ${t(names[j.status]) || j.status} · ${submittingSession(j, t)}`}
-                        onClick={() =>
-                          compact && selected === j.job_id
-                            ? closeDetail()
-                            : choose(j.job_id)
-                        }
-                      >
-                        <span className="task-title">
-                          <span className="command-icon">
-                            <Icon name="terminal" />
+                <TaskGroups key={JSON.stringify([token, page, searchKey, navigation.jobId])}
+                  jobs={displayed} token={token} grouped={grouped} setGrouped={setGrouped}
+                  disabled={busy || searchBusy || connection !== "connected"}>
+                  {(j, checkbox) => (
+                    <>
+                      <div className="task-item">
+                        {checkbox}
+                        <button
+                          data-job-id={j.job_id}
+                          className={`task-row ${selected === j.job_id ? "chosen" : ""}`}
+                          aria-expanded={
+                            compact ? selected === j.job_id : undefined
+                          }
+                          aria-controls={
+                            selected === j.job_id ? "task-detail" : undefined
+                          }
+                          aria-label={`${taskTitle(j, t)} · ${taskType(j, t)} · ${t(names[j.status]) || j.status} · ${submittingSession(j, t)}`}
+                          onClick={() =>
+                            compact && selected === j.job_id
+                              ? closeDetail()
+                              : choose(j.job_id)
+                          }
+                        >
+                          <span className="task-title">
+                            <span className="command-icon">
+                              <Icon name="terminal" />
+                            </span>
+                            <span>
+                              <strong title={taskTitle(j, t)}>{taskTitle(j, t)}</strong>
+                              {j.command_kind === "remote" && <small title={command(j, t)}>{command(j, t)}</small>}
+                              <small title={j.cwd}>{j.cwd}</small>
+                              {!grouped && <small className="task-origin" title={submittingSession(j, t)}><bdi>{submittingSession(j, t)}</bdi></small>}
+                              <span className="task-meta"><span className="task-type">{taskType(j, t)}</span><code>{j.job_id.slice(0, 8)}</code></span>
+                            </span>
                           </span>
-                          <span>
-                            <strong title={taskTitle(j, t)}>{taskTitle(j, t)}</strong>
-                            {j.command_kind === "remote" && <small title={command(j, t)}>{command(j, t)}</small>}
-                            <small title={j.cwd}>{j.cwd}</small>
-                            <small className="task-origin" title={submittingSession(j, t)}><bdi>{submittingSession(j, t)}</bdi></small>
-                            <span className="task-meta"><span className="task-type">{taskType(j, t)}</span><code>{j.job_id.slice(0, 8)}</code></span>
+                          {j.cancel_requested && !terminal.has(j.status) ? <span className="badge">{t("Stop requested")}</span> : <Badge status={j.status} />}
+                          <span className="duration">{elapsed(j, t)}</span>
+                          <span className="task-chevron">
+                            <Icon name="arrow" size={15} />
                           </span>
-                        </span>
-                        <Badge status={j.status} />
-                        <span className="duration">{elapsed(j, t)}</span>
-                        <span className="task-chevron">
-                          <Icon name="arrow" size={15} />
-                        </span>
-                      </button>
+                        </button>
+                      </div>
                       {compact && selected === j.job_id && detailPanel}
-                    </React.Fragment>
-                  ))}
-                </div>
+                    </>
+                  )}
+                </TaskGroups>
                 {!displayed.length && !searchBusy && !searchError && (
                   <div className="empty">
                     <Icon name="terminal" size={32} />

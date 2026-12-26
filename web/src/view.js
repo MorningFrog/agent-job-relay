@@ -182,3 +182,28 @@ export const filterSessions = (sessions, { state = "all", workspace = "", mode =
   );
 export const bulkTargets = (sessions) =>
   (sessions || []).filter((s) => s.state === "usage_limited").slice(0, 64).map((s) => s.thread_id);
+
+// Group registrations only when all three parts of the original chat match.
+// An unbound task stays independent of any later notification destination.
+export function groupTasks(jobs) {
+  const groups = new Map();
+  for (const job of jobs) {
+    const o = job.origin;
+    const key = o ? JSON.stringify([o.agent_kind, o.host_id, o.session_id]) : job.session || "";
+    if (!groups.has(key)) groups.set(key, { key, jobs: [], active: 0, issues: 0 });
+    const group = groups.get(key);
+    group.jobs.push(job);
+    if (!terminal.has(job.status)) group.active++;
+    if (["failed", "timeout", "orphaned"].includes(job.status)) group.issues++;
+  }
+  return [...groups.values()];
+}
+
+export function selectableRuns(jobs) {
+  return jobs.filter(job => job.job_id && job.run_id && !job.cancel_requested &&
+    ["queued", "launching", "running"].includes(job.status));
+}
+
+export function selectedRuns(jobs, selection) {
+  return selectableRuns(jobs).filter(job => selection.get(job.job_id) === job.run_id);
+}

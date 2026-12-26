@@ -5,7 +5,7 @@ import React from "react";
 import { renderToStaticMarkup as renderMarkup } from "react-dom/server";
 import { createServer } from "vite";
 import { translator } from "./i18n.js";
-import { age, command, elapsed, taskTitle, taskType } from "./view.js";
+import { age, command, elapsed, groupTasks, selectedRuns, taskTitle, taskType } from "./view.js";
 
 const server = await createServer({
   root: fileURLToPath(new URL("../", import.meta.url)),
@@ -575,4 +575,29 @@ test("AI shortcuts show only delegated jobs from overview or detail without expo
   assert.match(html, /First review/);
   assert.match(html, /Second review/);
   assert.doesNotMatch(html, /private|Unrelated shell/);
+});
+
+test("task groups separate host identities and count only displayed outcomes", () => {
+  const origin = { agent_kind: "codex_desktop", host_id: "desktop", session_id: "chat" };
+  const rows = [
+    { session: "a", origin, status: "running" },
+    { session: "b", origin, status: "timeout" },
+    { session: "c", origin: { ...origin, host_id: "laptop" }, status: "failed" },
+    { session: "d", origin: { ...origin, agent_kind: "codex_cli" }, status: "queued" },
+    { session: null, status: "completed" },
+  ];
+  const groups = groupTasks(rows);
+  assert.equal(groups.length, 4);
+  assert.deepEqual(groups[0].jobs, rows.slice(0, 2));
+  assert.equal(groups[0].active, 1);
+  assert.equal(groups[0].issues, 1);
+});
+
+test("a selection cannot expand to new, replaced, ended or already stopping runs", () => {
+  const original = { job_id: "j", run_id: "old", status: "running" };
+  const selection = new Map([["j", "old"]]);
+  assert.deepEqual(selectedRuns([original, { ...original, job_id: "new" }], selection), [original]);
+  for (const change of [{ run_id: "new" }, { status: "completed" }, { cancel_requested: true }]) {
+    assert.deepEqual(selectedRuns([{ ...original, ...change }], selection), []);
+  }
 });

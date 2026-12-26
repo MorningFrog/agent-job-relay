@@ -27,12 +27,12 @@ export async function postJson(path, body, token, request = fetch, signal) {
 
 // A search page can contain no matches while still having unscanned history.
 // Continue bounded server pages until a useful result page or the true end.
-export async function searchHistory(query, before, token, { send = api, isCurrent = () => true, onProgress = () => {} } = {}) {
+export async function searchHistory(query, before, token, { send = api, isCurrent = () => true, onProgress = () => {}, pageSize = 50 } = {}) {
   const jobs = [];
   let scanned = 0, cursor = before ?? null, more = true;
-  while (more && jobs.length < 50) {
+  while (more && jobs.length < pageSize) {
     if (!isCurrent()) throw new LocalizedError("Search cancelled.");
-    const value = await send({ op: "search", query, before: cursor, limit: 50 - jobs.length }, token);
+    const value = await send({ op: "search", query, before: cursor, limit: pageSize - jobs.length }, token);
     if (!isCurrent()) throw new LocalizedError("Search cancelled.");
     more = value.has_more;
     const next = value.next_cursor;
