@@ -17,7 +17,7 @@ AgentJobRelay 让耗时命令和常驻后台服务独立于 AI 聊天连接运�
 - **[Codex 实时进度](docs/usage.md#follow-a-job-in-codex)（需 Relay 0.3.0 或更高版本）：** 一次前台工具调用即可跟踪已有任务，中断等待不影响任务执行。
 - **同聊天通知与续接：** 将结果和告警投递回发起任务的聊天。Relay 0.3.2 及以上版本支持在 [Codex 持续模式（Persistent）](docs/usage.md#use-codex-persistent-mode) 的当前轮次中等待结果。只有活动的原生 Goal 需要暂停。
 - **Goal 等待与中途反馈：** 经一次限定范围的授权后，在后台任务期间暂停活动的 ChatGPT Desktop Goal，按需接收有界阶段／步数／指标或阈值汇报，任务结束后自动恢复原 Goal。见 [Goal 等待](docs/goal-waiting.md) 与[中途反馈](docs/progress.md)。
-- **批量提交与排队** — 一次提交 1–16 项独立任务，支持逐项安全重试。开发版支持按任务类型和远程目标[独立排队、调整上限](docs/usage.md#execution-slots-and-fifo-queue)。
+- **批量提交与排队** — 一次提交 1–16 项独立任务，支持逐项安全重试。Relay 0.5.0 及以上版本支持按任务类型和远程目标[独立排队、调整上限](docs/usage.md#execution-slots-and-fifo-queue)。
 - **[任务管理器](docs/runtime-monitoring.md)** — 在终端或 Web 面板（支持英文与简体中文）中实时查看输出、搜索历史任务与保留日志、配置监控规则以及停止任务。Relay 0.4.0 及以上版本支持[按会话分组、按类型筛选并批量停止选中的任务](docs/runtime-monitoring.md#review-and-stop-several-tasks)。
 - **远程任务与 CI 观察：** 通过 SSH/stdio 在固定身份的远端运行时启动或附加命令、将远端告警直接回传原聊天，或只读观察固定的 GitHub Actions attempt。见[远程任务](docs/remote-execution.md)。
 - **[额度管理](docs/usage.md#weekly-quota-reminders)（需 0.2.0 或更高版本）：** 对比 Codex 和 Antigravity 各周期的剩余额度，按距离周重置的时间和剩余百分比设置多条提醒。

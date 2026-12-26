@@ -26,7 +26,7 @@ Commands are grouped below by task: [tasks](#start-and-read-tasks), [search](#se
 | `ai list` / `ai models` / `ai refresh` / `ai doctor` | Discover tools and compatible model/effort pairs, optionally filter by `--tool` or `--instance` |
 | `ai configure` / `ai delegate` / `ai continue` | Set policy, delegate authorized tasks or continue a pinned session. See [AI delegation](ai-delegation.md) |
 | `remote init` / `remote serve` | Provision a remote profile UUID / handle one authenticated stdio remote request |
-| `budgets [scope]` | Development builds show [limits and usage](usage.md#execution-slots-and-fifo-queue). Set a scope with `--parallel` or `--waiting`. Use `--reset` for the named scope or omit the scope to reset all. |
+| `budgets [scope]` | Relay 0.5.0+ shows [limits and usage](usage.md#execution-slots-and-fifo-queue). Set a scope with `--parallel` or `--waiting`. Use `--reset` for the named scope or omit the scope to reset all. |
 | `list` | List job history (`--after`, `--limit`) with optional [session filter](runtime-monitoring.md#find-a-chats-tasks) (`--session <key>`, `--same-chat`) |
 | `status <job-id>` | Show durable job/run state and exit outcome |
 | `logs <job-id>` | Read stdout/stderr (`--stream`, byte `--cursor`, `--limit`, `--follow`, or `--export <new-file>`) |

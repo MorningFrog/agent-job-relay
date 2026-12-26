@@ -190,7 +190,7 @@ Existing `logs` responses add `cursor`, `retained_ranges`, `gaps`, `retained_end
 
 ## Bounded execution queue
 
-Development builds use schema v18. Admission resolves `jobs.budget_key` from the declared command, server flag and target. It stores `jobs.queue_timeout_seconds` separately from the immutable spec. Omit `spec.queue_timeout_seconds` for 86400 seconds, set 1–604800 for a custom wait or 0 to reject if no slot is free. Legacy jobs, retries and archives retain their original IDs, sequence, policy and deadlines. Goal membership and budgets remain independent.
+Relay 0.5.0+ uses schema v18. Admission resolves `jobs.budget_key` from the declared command, server flag and target. It stores `jobs.queue_timeout_seconds` separately from the immutable spec. Omit `spec.queue_timeout_seconds` for 86400 seconds, set 1–604800 for a custom wait or 0 to reject if no slot is free. Legacy jobs, retries and archives retain their original IDs, sequence, policy and deadlines. Goal membership and budgets remain independent.
 
 An IMMEDIATE transaction reserves the oldest eligible job in each queue. Remote claims must fit both their target and the remote total. First-launch expiry at `created_at + timeout_seconds * 1000` records the terminal event and Outbox without running a command. Before first reservation, jobs with waiting enabled cancel locally even for controlled remote attachments. Uncertain native launches never requeue. Started observers retain their slots during recovery. Restore preserves settings and orphans unfinished intents.
 

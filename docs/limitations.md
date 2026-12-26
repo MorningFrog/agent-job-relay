@@ -25,7 +25,7 @@ Use a trusted committed Git root. Model catalogs can contain aliases or cached e
 - **Not a sandbox:** Workloads run with your normal OS user permissions and no CPU/memory quotas, interactive PTY/stdin, cron schedules, or artifact transfer service.
 - **Conservative non-replay:** Each job has `attempt=1`; ambiguous launches become `orphaned` and are never replayed. Machine reboots stop OS processes without resuming them.
 - **Process cleanup:** Windows uses runner-owned Job Objects; Linux cleans process groups plus adopted descendants of a *live* runner via parent-verified pidfds. Abrupt runner `SIGKILL` or power loss prevents Rust cleanup and can leave escaped descendants.
-- **Queue limits** — Development builds support [per-type and per-target limits](usage.md#execution-slots-and-fifo-queue) totaling up to 64 parallel and 256 extra waiting slots per profile. Scheduling and expiry require a running daemon. There are no priorities or job dependencies.
+- **Queue limits** — Relay 0.5.0+ supports [per-type and per-target limits](usage.md#execution-slots-and-fifo-queue) totaling up to 64 parallel and 256 extra waiting slots per profile. Scheduling and expiry require a running daemon. There are no priorities or job dependencies.
 
 ## Logs, search, monitoring, and storage
 

@@ -68,7 +68,7 @@ Use `ajr ui`, `ajr inspect [job-id] [--watch]`, `ajr monitor add/list/update/ena
 
 ## Execution slots and FIFO queue
 
-**Development builds** schedule each type independently. Relay 0.4.1 uses one shared queue with 8 parallel and 64 extra waiting jobs. Use a separate state directory to try the development build because it upgrades the [task database](data-maintenance.md).
+**Relay 0.5.0+** schedules each type independently. Finish older runs before upgrading the [task database](data-maintenance.md) to schema v18. Relay 0.4.1 uses one shared queue with 8 parallel and 64 extra waiting jobs.
 
 | Task | CLI scope | Parallel | Extra waiting |
 |---|---|---:|---:|

@@ -9,7 +9,7 @@ Read [PROJECT_SPEC.md](../PROJECT_SPEC.md), [architecture](architecture.md), and
 | Baseline | Current state |
 |---|---|
 | Published baseline | [0.4.1](release.md#current-release-handoff) supports [multi-select filters](runtime-monitoring.md#review-and-stop-several-tasks) for task types and statuses in the Web UI and MCP. Grouping by chat collapses inactive tasks until you expand them, filter by outcome or open a task. [Changelog](../CHANGELOG.md) |
-| In development | [Independent queues](usage.md#execution-slots-and-fifo-queue) with Web and CLI settings, MCP inspection, complete active views and [shared GitHub request pacing](remote-execution.md). The published 0.4.1 runtime uses schema v17. |
+| 0.5.0 candidate | [Independent queues](usage.md#execution-slots-and-fifo-queue) with Web and CLI settings, MCP inspection, complete active views and [shared GitHub request pacing](remote-execution.md). The published 0.4.1 runtime uses schema v17. |
 | Storage & interfaces | One Rust executable, SQLite **v18**, IPC **v1**, and **41 MCP tools** (plus authenticated Web controls for Codex chats and AI tasks). Finish older runs before schema migration. |
 | CI/CD | GitHub Actions runs native and installed-package gates on Linux/Windows, plus Rust 1.89 and macOS ARM64 compilation. Manual **Release All** defaults to dry-run and supports direct npm Trusted Publishing (OIDC), GitHub finalization, and independent Check Release. |
 | Native platforms | Linux and Windows x86_64 retain version-specific evidence. macOS ARM64 task continuation is user-verified on 0.1.28 (development builds only; process-group containment limits remain—see [macOS guide](macos-arm64.md)). |

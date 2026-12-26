@@ -4,6 +4,8 @@ All notable changes to AgentJobRelay are documented in this file. The format fol
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-26
+
 ### Added
 
 - Local commands, background servers, AI delegations, GitHub Actions and remote targets have separate queues. View and edit limits in the Web UI or with `ajr budgets`. MCP reports availability, queue position and the reason for waiting.

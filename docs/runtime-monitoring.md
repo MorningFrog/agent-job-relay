@@ -45,9 +45,9 @@ For MCP, call `job_list` with `{"session_key":"<key>","same_chat":true}` or `job
 
 ## Review and stop several tasks
 
-In development builds, expand **Parallelism and queues** to see [usage by type and remote target](usage.md#execution-slots-and-fifo-queue). Choose **Edit limits**, adjust values or restore defaults, then **Save limits**. Each waiting row shows its queue position and why it is waiting.
+In Relay 0.5.0+, expand **Parallelism and queues** to see [usage by type and remote target](usage.md#execution-slots-and-fifo-queue). Choose **Edit limits**, adjust values or restore defaults, then **Save limits**. Each waiting row shows its queue position and why it is waiting.
 
-With only active states selected, the development Web UI loads all matching pages. Running and launching tasks appear first, followed by queued tasks in submission order. History remains paginated. If a selection would exceed 100 runs, your existing selection stays unchanged. Narrow the filters and review the runs again.
+With only active states selected, the Relay 0.5.0+ Web UI loads all matching pages. Running and launching tasks appear first, followed by queued tasks in submission order. History remains paginated. If a selection would exceed 100 runs, your existing selection stays unchanged. Narrow the filters and review the runs again.
 
 With Relay 0.4.0+, choose **Group by chat** to group matching tasks by agent, host and chat across reconnects. Each heading counts matching tasks, active tasks and those needing review (failed, timed out or outcome unknown). **No session** groups unbound jobs.
 
