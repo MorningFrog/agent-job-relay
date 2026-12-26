@@ -59,8 +59,8 @@ export const command = (job, t = english) => {
   if (spec?.kind === "github_actions") {
     return `GitHub Actions ${spec.workflow.repository} · ${spec.workflow.run_id} / ${spec.workflow.attempt}`;
   }
-  if (spec?.kind === "retired_observation") {
-    return [t("Retired workflow observation"), spec.pipeline?.repository, spec.pipeline?.pipeline_number].filter(Boolean).join(" · ");
+  if ((spec?.kind ?? job?.command_kind) === "retired_observation") {
+    return [taskType(job, t), spec?.pipeline?.repository, spec?.pipeline?.pipeline_number].filter(Boolean).join(" · ");
   }
   return spec ? commandText(spec) : job?.command_preview || "";
 };
@@ -76,7 +76,7 @@ export const taskTypeNames = {
   remote: "Remote task",
   github_actions: "GitHub Actions",
   ai: "AI delegation",
-  retired_observation: "Retired workflow observation",
+  retired_observation: "Other (deprecated)",
 };
 export function taskType(job, t = english) {
   let type = job.task_type ?? job.command_kind ?? job.command?.kind;

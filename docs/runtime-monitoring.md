@@ -24,6 +24,8 @@ ajr ui <job-id> --no-open
 
 With Relay 0.4.0+, rows and details distinguish **Local task**, **Remote task**, **GitHub Actions**, **AI delegation** and **Background server**. The type stays the same after completion. GitHub Actions is read-only, and a remote task may be an attached observation.
 
+In the development Web UI, **Other (deprecated)** identifies historical Woodpecker workflow observations (`retired_observation`). You can review these records but cannot start a new observation of this type.
+
 For a local server, use `ajr start --background-server -- <program> <args...>` or set `spec.background_server=true` on an `exec` or `shell` task. Keep the server in the foreground of the submitted command. The flag labels the job without changing how it starts or stops. Unmarked local commands, including earlier servers, remain **Local task**.
 
 ## Find a chat’s tasks

@@ -31,12 +31,15 @@ const { TaskProgress } = await server.ssrLoadModule("/src/components/TaskProgres
 const { PageHeader } = await server.ssrLoadModule("/src/components/PageHeader.jsx");
 const { TaskGroups } = await server.ssrLoadModule("/src/components/TaskGroups.jsx");
 
-test("Retired workflow observations retain their historical command and status", () => {
+test("Deprecated observations use a localized title and retain pipeline details and status", () => {
+  const summary = { command_kind: "retired_observation", command_preview: "old observer preview" };
+  assert.equal(taskTitle(summary, chinese), "其他（已弃用）");
+  assert.equal(taskTitle({ ...summary, title: "Build 42" }, chinese), "Build 42");
   const job = { job_id: "observer", status: "orphaned", created_at: Date.now(),
     command: { kind: "retired_observation", pipeline: { repository: "owner/repo", pipeline_number: 42 } } };
   const detail = { job, observation: { external: { evidence_stale: true, connection: "disconnected" } } };
   const html = renderToStaticMarkup(React.createElement(TaskDetail, { selected: job.job_id, detail, tab: "progress" }));
-  assert.match(html, /已停用的工作流观察 · owner\/repo · 42/);
+  assert.match(html, /其他（已弃用） · owner\/repo · 42/);
   assert.match(html, /工作流观察/);
   assert.match(html, /历史观察/);
   assert.doesNotMatch(html, /停止观察|停止任务/);
@@ -415,7 +418,7 @@ test("summary and detail use the same type and never guess a server from command
     ["remote", false, "Remote task", "远程任务"],
     ["github_actions", false, "GitHub Actions", "GitHub Actions"],
     ["agent", false, "AI delegation", "AI 任务委托"],
-    ["retired_observation", false, "Retired workflow observation", "已停用的工作流观察"],
+    ["retired_observation", false, "Other (deprecated)", "其他（已弃用）"],
   ]) {
     const summary = { command_kind: kind, background_server, command_preview: "python -m http.server" };
     const detail = { command: { kind }, background_server };

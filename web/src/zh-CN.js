@@ -289,7 +289,7 @@ export default {
   "{value} m": "{value} 分钟",
   "{value} h": "{value} 小时",
   "Remote command unavailable for attached observation": "未提供远端命令（附加观察）",
-  "Retired workflow observation": "已停用的工作流观察",
+  "Other (deprecated)": "其他（已弃用）",
   "{nameValue} script": "{nameValue} 脚本",
   "Shell script": "Shell 脚本",
   "Background task": "后台任务",
