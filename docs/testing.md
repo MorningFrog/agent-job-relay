@@ -167,6 +167,17 @@ For runtime 0.1.20+ direct remote feedback, run `cargo test --lib remote::feedba
 
 For a real remote host, follow [remote task setup](remote-execution.md), choose isolated profiles, emit a unique milestone and record a launch counter. Expected: disconnecting the transport or losing the local observer preserves remote work; reconnect keeps the original run IDs and byte cursors, the counter remains one, read-only stop leaves work alive and a control stop observes the exact remote terminal result. Use only the created profile’s daemon/owned workload for cleanup. SSH authentication/shell deployments, real host continuation and prolonged/machine-loss tests need separate qualification. For Actions, select a real existing repository/run/attempt and compare retained conclusion/URL with a read-only API result; never dispatch or cancel a workflow for this check.
 
+## Codex Persistent mode
+
+On Linux, build the release executable and use a Codex runtime that advertises Persistent effort and a Node version with built-in WebSocket support.
+
+```bash
+cargo test --test desktop ordinary_desktop
+python3 scripts/check_codex_goal.py --persistent
+```
+
+The script uses the Desktop-selected runtime or accepts `--codex <executable>`. It simulates the model and Desktop endpoint under `.tmp/`. Expect one launch across a shared MCP reconnect, a single result in the original open turn despite a dropped acknowledgement and delayed history, and no native Goal. In a second Persistent turn with an explicit active Goal, expect a consent request without admission. The Rust test also checks abandoned claims, invalidated bindings, unrelated or incomplete evidence, idle retries and archived receipts. Run the full native Goal checks separately.
+
 ## Goal-waiting verification
 
 Goal fixtures and the actual-Codex script use the observed Desktop `inputText` envelope; a separate compatibility test verifies normalized `text`, and unsupported content remains deferred. The native-envelope regression fails on published 0.1.26 after the owning turn ends and passes with the 0.1.27 parser fix. For the fast-completion race, `cargo test --test goal_wait` verifies that a failure before pause confirmation stays retained while its owning turn is active, reopening the profile retains the gate, and restoration preserves final usage/accounting and the original delivery ID. Feedback and final restoration both wait through an active reporting turn without consuming feedback cycles. Missing activity capability, rejected/disconnected reads, malformed/foreign/unknown snapshots and inconsistent in-progress history cause no restoration or delivery consumption. The actual-Codex script below holds a simulated model response while the native member fails, verifies no early restoration/message, then releases the original turn and checks original-chat continuation. This remains isolated protocol evidence, separate from real Desktop/model or Windows acceptance.

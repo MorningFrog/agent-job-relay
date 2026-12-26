@@ -11,7 +11,7 @@
 | `prepare_release.py`, `check_release.py` | Pack Linux/Windows bytes and test the exact installed packages in an isolated registry/profile. Use `--allow-unreleased` for development packaging only |
 | `finalize_release.py`, `release_metadata.py` | Check version availability, synchronize Cargo/npm/plugin pins, run local gates, finalize notes and validate sealed candidate metadata |
 | `release_actions.py`, `release_pipeline.py`, `test_release.py` | Bind manual GitHub Actions source/run identity, prepare/reuse and preview, publish the exact npm tarball using OIDC, finalize GitHub and independently check the public release |
-| `check_codex_plugin.py`, `check_codex_goal.py`, `check_desktop_restart.py` | Exercise actual Codex loading, isolated Goal fixtures and version-specific Desktop restart checks. See [live verification](../docs/live-e2e.md) for limits |
+| `check_codex_plugin.py`, `check_codex_goal.py`, `check_desktop_restart.py` | Exercise actual Codex loading, isolated native Goal or [Persistent mode](../docs/testing.md#codex-persistent-mode) fixtures and version-specific Desktop restart checks. See [live verification](../docs/live-e2e.md) for limits |
 | `check_claude_scaffold.py` | Check the Claude scaffold without a Claude account |
 | `check_online_update.py`, `test_online_update.mjs`, `test_online_uninstall.mjs` | Qualify isolated online upgrade/removal and public host CLI command behavior |
 | `build_macos_arm64.py` | Build and describe experimental Darwin ARM64 bytes from a supplied toolchain. See [macOS development](../docs/macos-arm64.md) |

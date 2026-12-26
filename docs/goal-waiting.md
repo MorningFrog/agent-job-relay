@@ -14,7 +14,7 @@ From the initiating chat's terminal (using your launcher as `AJR_RELAY`):
 "$AJR_RELAY" connect --cwd "<absolute-project>" --request-label "Three separate scans"
 ```
 
-- If no Goal is active, use the returned ordinary binding and submit normally.
+- If no Goal is active and no handoff is pending, use the returned ordinary binding and submit normally. This includes [Codex Persistent mode](usage.md#use-codex-persistent-mode) on its own.
 - If an active Goal lacks pause permission, `connect` succeeds with `status=needs_confirmation`, `session_key`, and a `consent` record (`request_id`, `revision`, scope, deadline). No wait, job, or Goal change is created yet.
 - Keep the `request_id`. Default approval covers later rounds of the same request for the lifetime of the Goal (pass `--job-count <1..16>` only for an explicitly bounded request). If the user's initial message already granted pause permission for this scope, `--wait-goal` records it and skips the question.
 

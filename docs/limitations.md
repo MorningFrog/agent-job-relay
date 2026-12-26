@@ -17,7 +17,7 @@ Use a trusted committed Git root. Model catalogs can contain aliases or cached e
 ## Caller identity, Goal waiting, and delivery
 
 - **Cooperative identity:** Caller/session identities come from the trusted local host terminal or tool hook—they are not cryptographic host attestation. Cloud chats without a local terminal cannot bind.
-- **At-least-once delivery:** A lost ACK may cause a retry even if the host already processed the message. Stable delivery IDs are sent, but host-side deduplication is not proven. Rebinding stops future claims only.
+- **At-least-once delivery:** After a lost acknowledgement an ordinary notification can wait for a matching chat record, an idle turn or expiry. Hosts without history access and records outside the [bounded lookup](adr/0006-notification-recovery.md#ordinary-notifications-during-an-active-turn) can still produce duplicates. Host-side deduplication remains unverified. Rebinding stops future claims only.
 - **Goal waiting:** Consent assertions and native pause confirmation are cooperative; host Goal RPCs lack generation/CAS and use second-resolution timestamps, leaving narrow same-second replacement and write/send races. Direct MCP form UI, full real-model multi-round acceptance, real-Desktop intermediate re-pause, live installed Desktop joint update/restart continuation, and Windows Goal/controller behavior remain unqualified. See [Goal waiting](goal-waiting.md).
 
 ## Execution, containment, and queues

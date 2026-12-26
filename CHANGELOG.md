@@ -4,6 +4,10 @@ All notable changes to AgentJobRelay are documented in this file. The format fol
 
 ## [Unreleased]
 
+### Fixed
+
+- Codex Persistent mode can wait for background results in the open turn without a Goal pause. After a lost acknowledgement, Relay checks the original chat for an existing notification before retrying on supported Desktop hosts.
+
 ## [0.3.1] - 2026-12-25
 
 ### Changed

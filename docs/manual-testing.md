@@ -104,6 +104,12 @@ Use an isolated machine or container, separate host and Relay profiles, test cre
 3. In fresh test projects, set the tool's model, effort and elevated permission defaults. Omit the permission on submission. Expect rejection before launch. For the positive test explicitly authorize the relevant permission and ask the model to run a test script that writes one random value inside the project and the same value to a designated sibling directory inside the container.
 4. Compare native receipts and files. Expect Codex Full access to record `danger-full-access` and `never`, and Antigravity Turbo to report `always-proceed`. Verify both copies match. Repeat with Codex workspace-write and with the same Antigravity CLI input under request-review with no command approval or sandbox auto-approval. Expect the sibling write to fail for Codex and a denied command for Antigravity. Check native denials even after a successful exit.
 
+## Optional: Codex Persistent mode
+
+1. In a disposable Desktop chat with the development plugin, enable ∞ on a supported model. Start without an active native Goal. Ask the Agent to run one short delayed command through Relay, stay in the current turn and report its exit status once.
+2. Expect an ordinary host binding, one Job/Run pair and no Goal pause question, polling or repeated submission. Let the command finish while the original turn is still open.
+3. Verify one report for those IDs in that turn. Record a later turn, a host acknowledgement alone or a task panel update separately. None establishes that the Agent handled the result during the original turn. See [isolated coverage](live-e2e.md#codex-persistent-mode).
+
 ## Optional: multi-round Goal recovery
 
 Use a user-created disposable goal chat and a runtime whose Doctor advertises `goal_wait_recovery=true`. This checks changed recovery behavior; it does not repeat the unchanged ordinary completion baseline.

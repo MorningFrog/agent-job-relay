@@ -11,7 +11,7 @@ In a local ChatGPT Desktop chat with **AgentJobRelay** selected, describe your t
 - **Long-running work:** builds, test suites, training jobs, or large scans.
 - **Persistent local services:** for example, when you ask the Agent to start a local web server to preview or demonstrate a web page, running it through AgentJobRelay gives it a tracked Job ID, live logs, and clean process-tree shutdown via `job_stop` or the task manager.
 
-The plugin obtains a fresh caller binding from the initiating chat's terminal (never from the shared MCP process), submits the job, opens the bundled task manager beside the chat when supported, and ends the turn. If host binding is unavailable, the Agent reports that limitation instead of guessing a chat. Host acceptance (`accepted_by_host`) is separate from observed Agent continuation, and Codex CLI provides an inbox only.
+The plugin obtains a fresh caller binding from the initiating chat's terminal, submits the job and opens the bundled task manager beside the chat when supported. The Agent can then yield or continue independent work in [Persistent mode](#use-codex-persistent-mode). If host binding is unavailable, the Agent reports that limitation instead of guessing a chat. Host acceptance (`accepted_by_host`) is separate from observed Agent continuation, and standalone Codex CLI provides an inbox only.
 
 ## Follow a job in Codex
 
@@ -85,10 +85,16 @@ ajr start-batch --file batch.json
 
 1. From the initiating chat's terminal, obtain a fresh caller/workspace binding: `ajr connect --cwd <absolute-project>`.
 2. Pass the returned `binding` object unchanged to `job_start` alongside `spec.command` (and optional `spec.title`, `spec.idempotency_key`, or overrides).
-3. Inspect the compact admission receipt (`job.job_id`, `wake.mode`, `feedback`), open the task panel beside the chat when supported, and end the turn.
+3. Inspect the compact admission receipt (`job.job_id`, `wake.mode`, `feedback`), open the task panel beside the chat when supported and follow the returned handoff.
 4. On completion notification, read the outcome directly; call `job_inspect` (or `full=true`) only if more evidence is needed.
 
 Shared-host MCP rejects `wake_me=true` and `job_connect_session` because its process environment cannot identify a chat. Load topic-specific runtime guidance with `ajr instructions [topic]` (`delegate`, `goal`, `feedback`, `remote`, `recovery`).
+
+## Use Codex Persistent mode
+
+In [Persistent mode (∞)](https://learn.chatgpt.com/docs/long-running-work), Codex can keep one turn open. In the development build, use the ordinary binding when `ajr connect` reports `status=ready`, `goal_state_verified=true`, `goal_status=null` and no outstanding handoff. No pause permission is needed. Always follow a returned [native Goal](../GLOSSARY.md) handoff, regardless of the mode or the slash command used to enter it.
+
+With `wake.mode=host`, continue independent work or use the host's interruptible rest. Handle each result once using its Job and Run IDs, even if it arrives during the current turn. Avoid polling or restarting work after a disconnect. If the transport acknowledgement was lost, `delivery_observed` means Relay found the notification in the original chat. It does not prove the Agent acted on it. See [verification limits](live-e2e.md#codex-persistent-mode).
 
 ## Wait with an active Goal
 
