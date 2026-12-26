@@ -306,6 +306,9 @@ pub(super) enum Commands {
     Status { job_id: String },
     /// Search all hot/archived history; continue with next_cursor even on an empty page
     Search {
+        /// Find jobs from this Desktop chat without registering or starting work
+        #[arg(long, conflicts_with_all = ["session_key", "same_chat"])]
+        current_chat: bool,
         #[command(flatten)]
         session: SessionFilter,
         #[arg(long, default_value = "")]

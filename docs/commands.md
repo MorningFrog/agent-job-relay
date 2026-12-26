@@ -39,7 +39,7 @@ Jobs default to FIFO queuing when all 8 execution slots are full (up to 64 waiti
 
 | Command | Purpose and common options |
 |---|---|
-| `search` | Search hot and archived history (`--session <key>`, `--same-chat`, `--text`, `--status <state\|active>`, `--cwd`, `--created-after`, `--created-before`, `--before`, `--limit <1..100>`) |
+| `search` | Search hot and archived history (`--current-chat` in Desktop or `--session <key>`, `--same-chat`, `--text`, `--status <state\|active>`, `--cwd`, `--created-after`, `--created-before`, `--before`, `--limit <1..100>`) |
 | `search-logs <job-id> --text <literal>` | Case-sensitive literal byte search over retained logs (`--stream stdout\|stderr`, `--cursor`, `--end`, `--limit <1..100>`) |
 
 Both commands are read-only, work on stopped profiles without starting a daemon, and return pagination cursors. See [retained logs & search](runtime-monitoring.md#read-and-export-retained-logs).

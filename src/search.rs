@@ -16,6 +16,9 @@ pub struct TaskQuery {
     /// Include other registrations of this key's agent, host and logical session.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub same_chat: bool,
+    /// Exact origin from a previous result, as an alternative to session_key.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub origin: Option<crate::session::JobOrigin>,
     pub status: Option<String>,
     pub cwd: Option<String>,
     pub created_after: Option<i64>,
@@ -23,6 +26,14 @@ pub struct TaskQuery {
 }
 impl TaskQuery {
     fn validate(&self) -> Result<()> {
+        if let Some(origin) = &self.origin {
+            ensure!(self.session_key.is_none(), "choose origin or session_key");
+            crate::session::validate_identity([
+                &origin.agent_kind,
+                &origin.session_id,
+                &origin.host_id,
+            ])?;
+        }
         if let Some(key) = &self.session_key {
             validate_id(key)?;
         } else {
@@ -57,8 +68,8 @@ impl TaskQuery {
         Ok(())
     }
     fn matches(&self, job: &Job, origin: Option<&crate::session::JobOrigin>) -> bool {
-        if self.same_chat {
-            if job.origin.as_ref() != origin {
+        if self.same_chat || self.origin.is_some() {
+            if job.origin.as_ref() != self.origin.as_ref().or(origin) {
                 return false;
             }
         } else if self.session_key.is_some() && self.session_key != job.session {

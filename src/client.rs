@@ -42,6 +42,18 @@ fn desktop_registration() -> Result<(Registration, String)> {
     Ok((registration, fingerprint))
 }
 
+/// CLI-only lookup. No registration, renewal, Goal preflight or host mutation.
+pub fn desktop_history_origin() -> Result<crate::session::JobOrigin> {
+    let (registration, _) = desktop_registration().context(
+        "run --current-chat in the originating Desktop terminal, or use --session <key>",
+    )?;
+    Ok(crate::session::JobOrigin {
+        agent_kind: registration.agent_kind,
+        session_id: registration.session_id,
+        host_id: registration.host_id,
+    })
+}
+
 /// Capture only the invoking terminal's registration for an explicit recovery.
 fn desktop_snapshot() -> Result<String> {
     let (registration, fingerprint) = desktop_registration()?;

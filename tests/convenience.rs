@@ -1167,6 +1167,15 @@ async fn concurrent_callers_are_bound_to_their_own_threads() {
     }
     destinations.sort();
     assert_eq!(destinations, vec!["thread-a", "thread-b"]);
+    let search = ["search", "--current-chat"];
+    assert!(!r.cli(&search, None).await.status.success());
+    let own = success(r.cli(&search, Some(("thread-b", &host.endpoint))).await);
+    assert_eq!(own["jobs"].as_array().unwrap().len(), 1);
+    assert_eq!(own["jobs"][0]["job_id"], b["job"]["job_id"]);
+    let empty = success(r.cli(&search, Some(("thread-c", &host.endpoint))).await);
+    assert_eq!(empty["jobs"], json!([]));
+    let records = Store::new(r.config.clone()).sessions(0, 20).await.unwrap();
+    assert_eq!(records["sessions"].as_array().unwrap().len(), 2);
     assert!(ipc::call(&r.config, Request::Doctor).await.is_ok());
 }
 #[tokio::test]

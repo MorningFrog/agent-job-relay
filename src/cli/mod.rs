@@ -832,6 +832,7 @@ pub(super) async fn run() -> Result<()> {
             return Ok(());
         }
         Commands::Search {
+            current_chat,
             session,
             text,
             status,
@@ -845,6 +846,9 @@ pub(super) async fn run() -> Result<()> {
                 &config,
                 Request::Search {
                     query: agent_job_relay::search::TaskQuery {
+                        origin: current_chat
+                            .then(agent_job_relay::client::desktop_history_origin)
+                            .transpose()?,
                         session_key: session.session_key,
                         same_chat: session.same_chat,
                         text,

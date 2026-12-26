@@ -84,12 +84,7 @@ pub fn capabilities(adapter: &Adapter) -> Capabilities {
 }
 impl Store {
     pub async fn register(&self, r: Registration) -> Result<AgentSession> {
-        for s in [&r.agent_kind, &r.session_id, &r.instance_id, &r.host_id] {
-            ensure!(
-                !s.is_empty() && s.len() <= 256 && !s.contains('\0'),
-                "session identities must be 1..256 bytes"
-            );
-        }
+        validate_identity([&r.agent_kind, &r.session_id, &r.instance_id, &r.host_id])?;
         ensure!(
             (1..=86400).contains(&r.lease_seconds),
             "lease must be 1..86400 seconds"
@@ -232,9 +227,20 @@ impl Store {
     }).await
     }
 }
+pub(crate) fn validate_identity<const N: usize>(values: [&str; N]) -> Result<()> {
+    ensure!(
+        values
+            .iter()
+            .all(|s| !s.is_empty() && s.len() <= 256 && !s.contains('\0')),
+        "session identities must be 1..256 bytes"
+    );
+    Ok(())
+}
+
 /// Stable identity shared by registrations of one chat. For history only:
 /// this conveys no endpoint, lease or authority to deliver messages.
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq, rmcp::schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct JobOrigin {
     pub agent_kind: String,
     pub session_id: String,

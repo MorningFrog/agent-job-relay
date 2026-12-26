@@ -30,7 +30,9 @@ For a local server, use `ajr start --background-server -- <program> <args...>` o
 
 In the development build, choose **Show chat tasks** in a bound task’s details. The list includes earlier registrations of the same chat. Clear **Include other registrations of this chat** to narrow it to one key. **Session, directory and dates** lists registrations from loaded tasks. Search by session ID or key to find older ones. **No session** means the job was submitted without a binding.
 
-Use the original `binding.session_key` or the **Session key** under **Command and execution details**. The first command lists one registration. The second searches active jobs across reconnects.
+In the originating ChatGPT Desktop terminal, run `ajr search --current-chat` for this chat’s history across reconnects. Add `--status active` for unfinished work. This reads history without registering a session, requesting Goal consent or starting a daemon.
+
+For a specific registration, use the original `binding.session_key` or the **Session key** under **Command and execution details**. The first command lists one registration. The second searches active jobs across reconnects.
 
 ```bash
 ajr list --session <key>
