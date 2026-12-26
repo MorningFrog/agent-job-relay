@@ -23,6 +23,8 @@ fn job(value: &Value) -> Value {
             "run_id",
             "status",
             "queue",
+            "scheduling",
+            "reconnecting",
             "exit_code",
             "signal",
             "cancel_requested",
@@ -488,7 +490,7 @@ fn admission(value: &Value, wait: &Value) -> Value {
     {
         feedback["visibility"]["advisories"] = json!(advisories);
     }
-    let mut result = json!({"accepted":true,"job":fields(&value["job"], &["job_id","run_id","title","background_server","session","origin","status","queue","exit_code","signal"]),
+    let mut result = json!({"accepted":true,"job":fields(&value["job"], &["job_id","run_id","title","background_server","session","origin","status","queue","scheduling","exit_code","signal"]),
         "wake":wake,"feedback":feedback});
     if let Some(storage) = value.get("storage").filter(|v| v["status"] != "ok") {
         result["storage"] = fields(storage, &["status", "available_bytes", "new_jobs_allowed"]);

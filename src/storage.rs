@@ -44,7 +44,7 @@ impl Store {
     }
     pub fn readonly(config: Config) -> Self {
         let mut store = Self::new(config);
-        store.readonly_min_schema = Some(17);
+        store.readonly_min_schema = Some(18);
         store
     }
     /// Receipt preview reads only the Goal/outbox tables shared by 0.1.29 and
@@ -120,8 +120,8 @@ impl Store {
                         let version =
                             db.pragma_query_value::<i64, _>(None, "user_version", |r| r.get(0))?;
                         ensure!(
-                            (min_schema..=17).contains(&version),
-                            "database schema {version} does not match runtime {} (requires schema 17); use the matching AgentJobRelay runtime",
+                            (min_schema..=18).contains(&version),
+                            "database schema {version} does not match runtime {} (requires schema 18); use the matching AgentJobRelay runtime",
                             env!("CARGO_PKG_VERSION")
                         );
                     }
@@ -163,7 +163,7 @@ impl Store {
             .await?;
         // Older daemons allocate rowids independently of the archive high-water
         // marks. Never migrate underneath one or an older in-flight runner.
-        let _migration_lock = if version < 17 {
+        let _migration_lock = if version < 18 {
             Some(
                 self.config
                     .daemon_lock()
@@ -175,10 +175,10 @@ impl Store {
         self.call(|db| {
             let v: i64 = db.pragma_query_value(None, "user_version", |r| r.get(0))?;
             ensure!(
-                v <= 17,
+                v <= 18,
                 "database schema is newer than this executable; downgrade refused"
             );
-            if v > 0 && v < 17 {
+            if v > 0 && v < 18 {
                 let running:bool=db.query_row("SELECT EXISTS(SELECT 1 FROM jobs WHERE status IN ('launching','running'))",[],|r|r.get(0))?;
                 ensure!(!running,"finish active runs with the previous runtime before upgrading the data schema");
             }
@@ -239,6 +239,7 @@ impl Store {
             if v < 15 { db.execute_batch(include_str!("codex_sessions.sql"))?; }
             if v < 16 { db.execute_batch(include_str!("codex_sessions_v16.sql"))?; }
             if v < 17 { db.execute_batch(include_str!("ai/schema.sql"))?; }
+            if v < 18 { crate::budgets::migrate(db)?; }
             Ok(())
         })
         .await
@@ -266,8 +267,8 @@ impl Store {
                 ensure!(hash==crate::archive::hash(raw.as_bytes()),"idempotency key already used with a different specification");crate::goal_wait::check_retry(&tx, &id, goal_wait.as_deref())?;return read_job(&tx,&id);
             }
             crate::maintenance::admit_disk(&tx, &disk_root)?;
-            ensure!(tx.pragma_query_value::<i64, _>(None, "user_version", |r| r.get(0))? == 17,
-                "default queuing requires schema 17; finish older runs and upgrade this profile first");
+            ensure!(tx.pragma_query_value::<i64, _>(None, "user_version", |r| r.get(0))? == 18,
+                "default queuing requires schema 18; finish older runs and upgrade this profile first");
             let queue_timeout = spec.queue_timeout_seconds.unwrap_or(crate::scheduling::DEFAULT_QUEUE_TIMEOUT_SECONDS);
             if goal_wait.is_none() && let Some(session)=&spec.session {
                 for related in crate::session::related_restarted_desktop_keys(&tx, session)? {
@@ -275,17 +276,13 @@ impl Store {
                     ensure!(!tx.query_row("SELECT EXISTS(SELECT 1 FROM goal_waits WHERE session_key=? AND (status IN ('prepared','sealed','pausing','waiting','resuming') OR (status='resumed' AND feedback_delivery IS NOT NULL)) AND expires>?)",params![related,now()],|r|r.get::<_,bool>(0))?,"this chat has a required goal handoff; preserve its goal_wait_id binding instead of submitting ordinary work");
                 }
             }
-            let active:i64=tx.query_row("SELECT count(*) FROM jobs WHERE status IN ('queued','launching','running')",[],|r|r.get(0))?;
-            if queue_timeout > 0 {
-                ensure!(active < i64::from(crate::scheduling::EXECUTION_LIMIT + crate::scheduling::WAITING_LIMIT), "waiting job quota (64 beyond 8 execution slots) reached; wait or cancel a queued job");
-            } else {
-                ensure!(active<8,"active job quota (8) reached; waiting was explicitly disabled; wait or stop a job");
-            }
+            let key=crate::budgets::scope(&spec);
+            crate::budgets::Snapshot::load(&tx)?.admit(&key,queue_timeout>0)?;
             let total:i64=tx.query_row("SELECT count(*) FROM jobs",[],|r|r.get(0))?;
             ensure!(total<10000,"job history quota (10000) reached; archive state before starting more jobs");
             let j=id(); let r=id(); let nonce=id(); let t=now();
             let sequence=next_sequence(&tx,"jobs")?;
-            tx.execute("INSERT INTO jobs(rowid,id,run_id,spec,idem,status,created,updated,queue_timeout_seconds) VALUES(?,?,?,?,?,'queued',?,?,?)",params![sequence,j,r,raw,spec.idempotency_key,t,t,(queue_timeout > 0).then_some(queue_timeout as u32)])?;
+            tx.execute("INSERT INTO jobs(rowid,id,run_id,spec,idem,status,created,updated,queue_timeout_seconds,budget_key) VALUES(?,?,?,?,?,'queued',?,?,?,?)",params![sequence,j,r,raw,spec.idempotency_key,t,t,(queue_timeout > 0).then_some(queue_timeout as u32),key])?;
             tx.execute("INSERT INTO runs(id,job_id,attempt,nonce) VALUES(?,?,1,?)",params![r,j,nonce])?;
             crate::ai::admit(&tx,&spec,plan?,&j,&r)?;
             if let Some(wait) = &goal_wait { crate::goal_wait::attach(&tx, wait, &j, &r, &spec)?; }
@@ -310,15 +307,18 @@ impl Store {
             let ids = s
                 .query_map(params![after, limit], |r| r.get::<_, String>(0))?
                 .collect::<rusqlite::Result<Vec<_>>>()?;
-            ids.iter().map(|j| read_job(db, j)).collect()
+            let snapshot = crate::budgets::Snapshot::load(db)?;
+            ids.iter().map(|j| read_scheduled(db, j, Some(&snapshot))).collect()
         })
         .await
     }
     pub async fn active(&self) -> Result<Vec<Job>> {
         self.read(|db| {
-            let mut q=db.prepare("SELECT id FROM jobs WHERE status IN ('queued','launching','running') ORDER BY rowid")?;
+            let tx=db.transaction()?;
+            let snapshot=crate::budgets::Snapshot::load(&tx)?;
+            let mut q=tx.prepare("SELECT id FROM jobs WHERE status IN ('queued','launching','running') ORDER BY rowid")?;
             let ids=q.query_map([],|r|r.get::<_,String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
-            ids.iter().map(|j|read_job(db,j)).collect()
+            ids.iter().map(|j|read_scheduled(&tx,j,Some(&snapshot))).collect()
         }).await
     }
     pub async fn cancel_requested(&self, j: String) -> Result<bool> {
@@ -371,6 +371,13 @@ impl Store {
     }
 }
 pub fn read_job(db: &Connection, j: &str) -> Result<Job> {
+    read_scheduled(db, j, None)
+}
+pub(crate) fn read_scheduled(
+    db: &Connection,
+    j: &str,
+    snapshot: Option<&crate::budgets::Snapshot>,
+) -> Result<Job> {
     let version: i64 = db.pragma_query_value(None, "user_version", |r| r.get(0))?;
     let queue_column = if version >= 14 {
         "j.queue_timeout_seconds"
@@ -378,7 +385,7 @@ pub fn read_job(db: &Connection, j: &str) -> Result<Job> {
         "json_extract(j.spec,'$.queue_timeout_seconds')"
     };
     let sql = format!(
-        "SELECT j.id,j.run_id,j.status,j.spec,j.created,j.updated,j.cancel,r.runner_pid,r.runner_identity,r.workload_pid,r.workload_identity,r.exit_code,r.signal,r.detail,j.rowid,r.attempt,r.status,r.started,r.ended,CASE WHEN j.status='queued' THEN (SELECT count(*) FROM jobs q WHERE q.status='queued' AND q.rowid<=j.rowid) END,{queue_column} FROM jobs j JOIN runs r ON r.id=j.run_id WHERE j.id=?"
+        "SELECT j.id,j.run_id,j.status,j.spec,j.created,j.updated,j.cancel,r.runner_pid,r.runner_identity,r.workload_pid,r.workload_identity,r.exit_code,r.signal,r.detail,j.rowid,r.attempt,r.status,r.started,r.ended,{queue_column} FROM jobs j JOIN runs r ON r.id=j.run_id WHERE j.id=?"
     );
     let row = db
         .query_row(&sql, [j], |r| {
@@ -403,7 +410,6 @@ pub fn read_job(db: &Connection, j: &str) -> Result<Job> {
                 r.get::<_, Option<i64>>(17)?,
                 r.get::<_, Option<i64>>(18)?,
                 r.get::<_, Option<u32>>(19)?,
-                r.get::<_, Option<u32>>(20)?,
             ))
         })
         .optional()?;
@@ -427,7 +433,6 @@ pub fn read_job(db: &Connection, j: &str) -> Result<Job> {
         run_status,
         started_at,
         ended_at,
-        queue_position,
         queue_timeout,
     )) = row
     else {
@@ -450,20 +455,37 @@ pub fn read_job(db: &Connection, j: &str) -> Result<Job> {
         exit_code,
         signal,
     };
+    let scheduling = if status == "queued" && version >= 18 {
+        let loaded;
+        let state = match snapshot {
+            Some(v) => v,
+            None => {
+                loaded = crate::budgets::Snapshot::load(db)?;
+                &loaded
+            }
+        };
+        state.queued.get(j).cloned()
+    } else {
+        None
+    };
     let queue = queue_timeout
         .filter(|seconds| *seconds > 0)
         .map(|seconds| QueueInfo {
             timeout_seconds: u64::from(seconds),
             expires_at: created_at.saturating_add(i64::from(seconds) * 1000),
-            position: queue_position,
+            position: scheduling.as_ref().map(|s| s.position),
         });
+    let reconnecting = version >= 18 && status == "running" && spec.command.is_external()
+        && db.query_row("SELECT EXISTS(SELECT 1 FROM runtime_observations WHERE job_id=? AND json_extract(data,'$.external.connection')='disconnected')", [j], |r|r.get::<_,bool>(0))?;
     Ok(Job {
+        reconnecting,
         ai: if matches!(spec.command, CommandSpec::Agent { .. }) {
             Some(crate::ai::record(db, &run_id)?)
         } else {
             None
         },
         queue,
+        scheduling,
         title: spec.title,
         background_server: spec.background_server,
         run,

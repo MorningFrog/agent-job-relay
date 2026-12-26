@@ -9,6 +9,8 @@
 2. Omit status for history. Narrow `query.task_type` or CLI `--task-type` to `local`, `background_server`, `remote`, `github_actions` or `ai`. While `has_more`, pass `next_cursor` as `before` even on empty pages. For oldest first use `job_list` with top-level `session_key`, `same_chat` and cursor `after`.
 3. Summarize by purpose and state. Include unfinished work, failures, timeouts and unknown outcomes. Use `job_inspect` for a specific job’s evidence. Check Job/Run IDs, workspace and command before reusing existing work. Similar titles alone cannot establish identity.
 
+Check `job.scheduling` for queue position and cause. `job_doctor.bounded_queue.groups` shows free slots by type and remote target. Targets also share a remote total. Reconnecting observers keep their slots. Leave limits to the operator.
+
 The submitting chat is independent of delivery targets. `job_inbox` reads notifications. `job_sessions` lists registrations. `job_codex_sessions` manages Codex session visibility and resume policy. None identifies the current caller. Unbound jobs have no chat history.
 
 ## Stop only the requested runs

@@ -106,6 +106,10 @@ impl Sampler {
                 self.health = Some((at, health));
             }
             overview["health"] = self.health.as_ref().expect("health sampled").1.clone();
+            // Capacity changes at the same rate as task rows, independently
+            // of the slower health probes. Use the same read transaction.
+            let limits = overview.as_object_mut().unwrap().remove("bounded_queue");
+            overview["health"]["bounded_queue"] = limits.expect("overview has queue limits");
             self.overview = Some((at, overview));
         }
         if let Some(frame) = self.frames.get(&job) {
@@ -205,6 +209,10 @@ mod tests {
         assert_eq!(overview["detail"], Value::Null);
         assert_eq!(overview["overview"]["jobs"].as_array().unwrap().len(), 2);
         assert_eq!(overview["overview"]["health"]["active_jobs"], 1);
+        assert_eq!(
+            overview["overview"]["health"]["bounded_queue"]["groups"]["local"]["queued"],
+            2
+        );
         let doctor = crate::ipc::dispatch(&store, Request::Doctor).await.unwrap();
         assert_eq!(
             doctor["active_jobs"], 2,

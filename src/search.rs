@@ -238,10 +238,11 @@ impl Store {
             let rows = q.query_map(params![cursor], |r| Ok((r.get::<_,String>(0)?, r.get::<_,i64>(1)?)))?
                 .collect::<rusqlite::Result<Vec<_>>>()?;
             let mut jobs = Vec::new();
+            let snapshot=crate::budgets::Snapshot::load(&tx)?;
             let mut scanned = 0;
             let deadline = std::time::Instant::now() + std::time::Duration::from_millis(500);
             for (id, sequence) in rows.iter().take(128) {
-                let job = crate::storage::read_job(&tx, id)?;
+                let job = crate::storage::read_scheduled(&tx,id,Some(&snapshot))?;
                 scanned += 1;
                 cursor = Some(*sequence);
                 if query.matches(&job, origin.as_ref()) {

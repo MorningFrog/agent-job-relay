@@ -10,11 +10,6 @@ pub async fn tick(store: &Store) -> Result<()> {
 async fn reconcile(store: &Store) -> Result<bool> {
     let active = store.active().await?;
     let has_active = !active.is_empty();
-    let occupied = active
-        .iter()
-        .filter(|job| matches!(job.status, JobState::Launching | JobState::Running))
-        .count() as u32;
-    let mut slots = crate::scheduling::EXECUTION_LIMIT.saturating_sub(occupied);
     for job in active {
         match job.status {
             JobState::Queued => {
@@ -22,12 +17,19 @@ async fn reconcile(store: &Store) -> Result<bool> {
                 // claim still rechecks capacity before every real launch.
                 let expired = job.run.started_at.is_none()
                     && job.queue.as_ref().is_some_and(|q| q.expires_at <= now());
-                if slots == 0 && !expired && !job.command.is_retired() {
+                if !expired
+                    && !job.command.is_retired()
+                    && job.scheduling.as_ref().is_some_and(|s| {
+                        matches!(
+                            s.reason,
+                            crate::budgets::Reason::PoolFull | crate::budgets::Reason::RemoteFull
+                        )
+                    })
+                {
                     continue;
                 }
                 let nonce = store.claim_queued(job.job_id.clone()).await?;
                 if let Some(nonce) = nonce {
-                    slots = slots.saturating_sub(1);
                     let mut c = std::process::Command::new(crate::platform::self_image()?);
                     c.arg("--state-dir")
                         .arg(&store.config.root)

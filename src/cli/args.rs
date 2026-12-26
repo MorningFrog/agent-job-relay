@@ -304,6 +304,20 @@ pub(super) enum Commands {
     },
     /// Show durable job/run state, exit outcome and process identity
     Status { job_id: String },
+    /// Show queue capacity, set a scope's limits, or --reset one or all scopes
+    Budgets {
+        /// local, background_server, ai, github_actions, remote, remote_default or remote:<target_id>
+        scope: Option<String>,
+        /// Execution slots (at least 1)
+        #[arg(long, requires = "scope", conflicts_with = "reset")]
+        parallel: Option<u32>,
+        /// Extra waiting slots (0 disables queueing)
+        #[arg(long, requires = "scope", conflicts_with = "reset")]
+        waiting: Option<u32>,
+        /// Restore defaults for this scope (or all scopes when omitted)
+        #[arg(long)]
+        reset: bool,
+    },
     /// Search all hot/archived history; continue with next_cursor even on an empty page
     Search {
         /// Find jobs from this Desktop chat without registering or starting work

@@ -302,6 +302,10 @@ pub struct Job {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub queue: Option<QueueInfo>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scheduling: Option<crate::budgets::Placement>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub reconnecting: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub background_server: bool,
@@ -356,7 +360,7 @@ impl Job {
 pub struct QueueInfo {
     pub timeout_seconds: u64,
     pub expires_at: i64,
-    /// One-based position among queued jobs; absent once launching or terminal.
+    /// One-based position within this budget; absent once launching or terminal.
     pub position: Option<u32>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]

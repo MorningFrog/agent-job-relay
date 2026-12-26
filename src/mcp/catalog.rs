@@ -180,7 +180,9 @@ fn description(op: &str) -> &'static str {
         "monitor" => {
             "Read or edit durable runner rules. Pass mutation.expected_revision when editing an existing rule. Adding a rule needs no revision."
         }
-        "doctor" => "Diagnose the selected runtime, storage, capabilities and delivery health.",
+        "doctor" => {
+            "Check runtime health and bounded_queue for parallel slots, queue limits and availability by task type and remote target."
+        }
         "register_session" => "Register or refresh an explicit agent session and host instance.",
         "sessions" => {
             "List registrations and leases. Use job_list with session_key for submitted jobs."

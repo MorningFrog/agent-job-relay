@@ -349,6 +349,7 @@ impl Relay {
                 serde_json::to_vec(&args)?.len() <= 131072,
                 "arguments exceed 128 KiB"
             );
+            anyhow::ensure!(op!="budgets","use job_doctor to inspect limits; settings are read-only in MCP");
             args["op"] = json!(op);
             full = match args.as_object_mut().unwrap().remove("full") {
                 None => false,

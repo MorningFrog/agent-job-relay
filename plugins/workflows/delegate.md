@@ -19,7 +19,7 @@ Call `job_start`. Replace the example binding with the complete object from the 
 - For 1–16 independent jobs call `job_start_batch` with one binding and a `specs` array with distinct keys. Review each indexed result. Keep sequential rounds separate.
 - For a local server or web preview set `spec.background_server=true` on exec or shell. Keep the process in the foreground of the job. Verify readiness separately.
 - For long work capture output and plan a few flushed milestones or an elapsed report for quiet work. Honor completion-only requests. Read `instructions feedback` for rules and permissions.
-- Queued jobs are accepted. Eight slots serve up to 64 additional FIFO jobs. Queue wait defaults to 24 hours. Set `spec.queue_timeout_seconds` to 1–604800 or 0 to reject when full. Execution timeout begins at launch.
+- Queued means accepted. Keep the original IDs. Check `job.scheduling` for position and cause. Queue wait defaults to 24 hours. Set `spec.queue_timeout_seconds` to 1–604800 or 0 to reject when full. Execution timeout begins at launch.
 - After a lost submission receipt retry only the original inputs, keys and binding. Preserve original deadlines. A sealed Goal batch cannot admit rejected items.
 
 ## Follow the receipt

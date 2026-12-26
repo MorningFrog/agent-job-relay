@@ -58,7 +58,9 @@ async fn queued_native_jobs_resume_fifo_after_restart_without_replay_or_early_ti
     }
     assert!(!r.dir.path().join("order").exists());
     let health = r.call(Request::Doctor).await;
-    assert_eq!(health["bounded_queue"]["waiting_limit"], 64);
+    assert_eq!(health["bounded_queue"]["groups"]["local"]["waiting"], 64);
+    assert_eq!(health["bounded_queue"]["execution_limit"], 48);
+    assert_eq!(health["bounded_queue"]["waiting_limit"], 128);
     assert_eq!(health["queued_jobs"], 4);
     assert_eq!(health["active_jobs"], 12);
     r.crash();
@@ -159,6 +161,22 @@ async fn queued_native_jobs_resume_fifo_after_restart_without_replay_or_early_ti
 async fn cli_and_shared_mcp_report_queued_admission_and_cancel_without_starting() {
     let r = Rig::new().await;
     occupied(&r).await;
+    let settings = tokio::process::Command::new(env!("CARGO_BIN_EXE_agent-job-relay"))
+        .arg("--state-dir")
+        .arg(&r.config.root)
+        .args(["budgets", "background_server", "--parallel", "2"])
+        .output()
+        .await
+        .unwrap();
+    assert!(settings.status.success());
+    let limits: Value = serde_json::from_slice(&settings.stdout).unwrap();
+    assert_eq!(limits["groups"]["background_server"]["waiting"], 8);
+    let mut server = r.spec("echo independent");
+    server.background_server = true;
+    server.queue_timeout_seconds = Some(0);
+    let launched = r.call(Request::Start { spec: server }).await;
+    r.state(launched["job"]["job_id"].as_str().unwrap(), &["completed"])
+        .await;
     let output = tokio::process::Command::new(env!("CARGO_BIN_EXE_agent-job-relay"))
         .arg("--state-dir")
         .arg(&r.config.root)
@@ -210,6 +228,12 @@ async fn cli_and_shared_mcp_report_queued_admission_and_cancel_without_starting(
             "tools/call",
             json!({"name":"job_start","arguments":{"spec":{"command":{"kind":"exec","program":"must-not-execute"},"cwd":r.dir.path(),"idempotency_key":"mcp-queue"}}}),
         ),
+        (3, "tools/call", json!({"name":"job_doctor","arguments":{}})),
+        (
+            4,
+            "tools/call",
+            json!({"name":"job_budgets","arguments":{"edit":{"expected_revision":1,"reset_all":true}}}),
+        ),
     ] {
         input
             .write_all(
@@ -228,6 +252,20 @@ async fn cli_and_shared_mcp_report_queued_admission_and_cancel_without_starting(
             .unwrap();
         let reply: Value = serde_json::from_str(&line).unwrap();
         assert!(reply.get("error").is_none(), "{reply}");
+        if id == 4 {
+            assert_eq!(reply["result"]["isError"], true);
+            continue;
+        }
+        if id == 3 {
+            let report: Value =
+                serde_json::from_str(reply["result"]["content"][0]["text"].as_str().unwrap())
+                    .unwrap();
+            assert_eq!(
+                report["bounded_queue"]["groups"]["background_server"]["parallel"],
+                2
+            );
+            assert_eq!(report["bounded_queue"]["groups"]["local"]["available"], 0);
+        }
         assert_ne!(reply["result"]["isError"], true, "{reply}");
         if id == 2 {
             result = serde_json::from_str(reply["result"]["content"][0]["text"].as_str().unwrap())
@@ -238,6 +276,12 @@ async fn cli_and_shared_mcp_report_queued_admission_and_cancel_without_starting(
     child.wait().await.unwrap();
     assert_eq!(result["job"]["status"], "queued");
     assert_eq!(result["job"]["queue"]["position"], 2);
+    assert_eq!(result["job"]["scheduling"]["reason"], "pool_full");
+    assert_eq!(result["job"]["scheduling"]["scope"], "local");
+    assert_eq!(
+        r.call(Request::Doctor).await["bounded_queue"]["revision"],
+        1
+    );
     assert_eq!(result["job"]["queue"]["timeout_seconds"], 86400);
     for value in [cli, result] {
         let id = value["job"]["job_id"].as_str().unwrap();

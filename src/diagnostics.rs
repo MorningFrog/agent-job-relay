@@ -16,6 +16,11 @@ pub async fn report(config: &Config, inspect_context: bool) -> Result<Value> {
         }
         Err(e) => return Err(e),
     };
+    if report["daemon"] == "stopped"
+        && let Ok(limits) = crate::budgets::offline(config).await
+    {
+        report["bounded_queue"] = limits;
+    }
     #[cfg(windows)]
     {
         report["automatic_startup"] = json!({"mode":std::env::var("AJR_WINDOWS_STARTUP").unwrap_or_else(|_| "auto".into()),"broker":"verified same-user local CIM when a cleanup job blocks direct launch","persistent_registration":false,"outside_terminal_command":crate::platform::outside_start_command(config)?});

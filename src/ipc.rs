@@ -181,6 +181,10 @@ pub enum Request {
         seconds: u32,
     },
     Doctor,
+    #[schemars(skip)]
+    Budgets {
+        edit: Option<crate::budgets::Edit>,
+    },
     UiInfo,
     Shutdown,
     Inbox {
@@ -740,11 +744,15 @@ pub async fn dispatch(store: &Store, req: Request) -> Result<Value> {
             .lock()
             .map_err(|_| anyhow::anyhow!("UI state poisoned"))?
             .clone()),
+        Request::Budgets { edit } => store.budgets(edit).await,
         Request::Doctor => {
             let mut value=store.read(|db|{let _:i64=db.query_row("PRAGMA schema_version",[],|r|r.get(0))?;
             let integrity="ok";
+            let tx = db.transaction()?;
+            let db = &tx;
+            let snapshot = crate::budgets::Snapshot::load(db)?;
             let active:i64=db.query_row("SELECT count(*) FROM jobs WHERE status IN ('queued','launching','running')",[],|r|r.get(0))?;
-            Ok(json!({"daemon":"reachable","runner_launch_from_loaded_image":cfg!(target_os="linux")&&crate::platform::self_image().is_ok(),"runner_launch_path_matches_loaded_image":!cfg!(target_os="macos")||crate::platform::self_image().is_ok(),"protocol_version":1,"version":env!("CARGO_PKG_VERSION"),"store":integrity,"capacity":crate::maintenance::capacity(db)?,"store_check":"connection and schema; use data check for full integrity","active_jobs":active,"orphaned_jobs":db.query_row("SELECT count(*) FROM jobs WHERE status='orphaned'",[],|r|r.get::<_,i64>(0))?,"delivery_recovery":true,"same_chat_recovery":true,"plugin_bridge":true,"delivery_time_renewal":true,"rebind_required":db.query_row("SELECT count(*) FROM deliveries WHERE status='retry_wait' AND failure_kind='rebind_required'",[],|r|r.get::<_,i64>(0))?,"retrying_deliveries":db.query_row("SELECT count(*) FROM deliveries WHERE status='retry_wait'",[],|r|r.get::<_,i64>(0))?,"sessions":db.query_row("SELECT count(*) FROM sessions WHERE connected=1 AND expires>?",[now()],|r|r.get::<_,i64>(0))?,"dead_letters":db.query_row("SELECT count(*) FROM deliveries WHERE status='dead_letter'",[],|r|r.get::<_,i64>(0))?,"runtime":std::env::consts::OS,"experimental_runtime":cfg!(all(target_os="macos",target_arch="aarch64")),"native_test_status":if cfg!(target_os="macos"){"not-run"}else{"see platform evidence"},"workload_containment":if cfg!(target_os="macos"){"process group only; escaped descendants and runner-loss cleanup are not guaranteed"}else{"platform native"},"daemon_launch_method":std::env::var("AJR_DAEMON_LAUNCH_METHOD").unwrap_or_else(|_| "foreground".into()),"auto_resume":"not verified","next_step":"Use start --wake or job_start with wake_me=true from the current Desktop host context; no service is installed."})) }).await?;
+            Ok(json!({"daemon":"reachable","runner_launch_from_loaded_image":cfg!(target_os="linux")&&crate::platform::self_image().is_ok(),"runner_launch_path_matches_loaded_image":!cfg!(target_os="macos")||crate::platform::self_image().is_ok(),"protocol_version":1,"version":env!("CARGO_PKG_VERSION"),"store":integrity,"capacity":crate::maintenance::capacity(db)?,"store_check":"connection and schema; use data check for full integrity","active_jobs":active,"queued_jobs":snapshot.queued.len(),"bounded_queue":snapshot.report(),"orphaned_jobs":db.query_row("SELECT count(*) FROM jobs WHERE status='orphaned'",[],|r|r.get::<_,i64>(0))?,"delivery_recovery":true,"same_chat_recovery":true,"plugin_bridge":true,"delivery_time_renewal":true,"rebind_required":db.query_row("SELECT count(*) FROM deliveries WHERE status='retry_wait' AND failure_kind='rebind_required'",[],|r|r.get::<_,i64>(0))?,"retrying_deliveries":db.query_row("SELECT count(*) FROM deliveries WHERE status='retry_wait'",[],|r|r.get::<_,i64>(0))?,"sessions":db.query_row("SELECT count(*) FROM sessions WHERE connected=1 AND expires>?",[now()],|r|r.get::<_,i64>(0))?,"dead_letters":db.query_row("SELECT count(*) FROM deliveries WHERE status='dead_letter'",[],|r|r.get::<_,i64>(0))?,"runtime":std::env::consts::OS,"experimental_runtime":cfg!(all(target_os="macos",target_arch="aarch64")),"native_test_status":if cfg!(target_os="macos"){"not-run"}else{"see platform evidence"},"workload_containment":if cfg!(target_os="macos"){"process group only; escaped descendants and runner-loss cleanup are not guaranteed"}else{"platform native"},"daemon_launch_method":std::env::var("AJR_DAEMON_LAUNCH_METHOD").unwrap_or_else(|_| "foreground".into()),"auto_resume":"not verified","next_step":"Use start --wake or job_start with wake_me=true from the current Desktop host context; no service is installed."})) }).await?;
             value["runtime_monitoring"] = json!(true);
             value["capacity"]["disk_pressure"] = store.disk_pressure().await?;
             value["disk_pressure_admission"] = json!(true);
@@ -754,20 +762,6 @@ pub async fn dispatch(store: &Store, req: Request) -> Result<Value> {
             value["remote_alert_feedback"] = json!(true);
             value["batch_submission"] = json!(true);
             value["batch_stop"] = json!(true);
-            value["bounded_queue"] = json!({"execution_limit":crate::scheduling::EXECUTION_LIMIT,
-                "waiting_limit":crate::scheduling::WAITING_LIMIT,"policy":"fifo",
-                "enabled_by_default":true,"default_timeout_seconds":crate::scheduling::DEFAULT_QUEUE_TIMEOUT_SECONDS,
-                "disable_waiting":"spec.queue_timeout_seconds=0","maximum_timeout_seconds":604800});
-            value["queued_jobs"] = store
-                .read(|db| {
-                    Ok(db.query_row(
-                        "SELECT count(*) FROM jobs WHERE status='queued'",
-                        [],
-                        |r| r.get::<_, u32>(0),
-                    )?)
-                })
-                .await?
-                .into();
             value["goal_waiting"] = json!(true);
             value["goal_wait_host_pause"] = json!(true);
             value["goal_wait_feedback"] = json!(true);

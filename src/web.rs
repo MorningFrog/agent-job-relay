@@ -183,6 +183,7 @@ async fn request(State(state): State<Web>, Json(req): Json<Request>) -> Response
             | Request::Status { .. }
             | Request::Logs { .. }
             | Request::Events { .. }
+            | Request::Budgets { .. }
             | Request::Doctor
             | Request::Deliveries { .. }
             | Request::DeliveryAttempts { .. }

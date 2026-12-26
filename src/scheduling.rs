@@ -3,8 +3,6 @@
 use std::time::Duration;
 use tokio::{sync::Notify, time::Instant};
 
-pub(crate) const EXECUTION_LIMIT: u32 = 8;
-pub(crate) const WAITING_LIMIT: u32 = 64;
 pub(crate) const DEFAULT_QUEUE_TIMEOUT_SECONDS: u64 = 86400;
 
 /// Persist resolved defaults separately from the immutable caller specification.
@@ -60,9 +58,7 @@ impl crate::storage::Store {
                 tx.commit()?;
                 return Ok(None);
             }
-            let occupied: u32 = tx.query_row("SELECT count(*) FROM jobs WHERE status IN ('launching','running')", [], |r| r.get(0))?;
-            let older: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM jobs WHERE status='queued' AND rowid<?)", [job.sequence], |r| r.get(0))?;
-            if occupied >= EXECUTION_LIMIT || older { return Ok(None); }
+            if !job.scheduling.is_some_and(|s|matches!(s.reason,crate::budgets::Reason::Dispatching|crate::budgets::Reason::Reconnecting)) {return Ok(None);}
             tx.execute("UPDATE jobs SET status='launching',updated=? WHERE id=? AND status='queued'", params![now(),job_id])?;
             tx.execute("UPDATE runs SET status='launching' WHERE job_id=?", [&job_id])?;
             let nonce = tx.query_row("SELECT nonce FROM runs WHERE job_id=?", [&job_id], |r| r.get(0))?;
@@ -326,7 +322,7 @@ mod tests {
                 .unwrap()
                 .is_none()
         );
-        let recovery = store.start(spec).await.unwrap();
+        let recovery = store.start(spec.clone()).await.unwrap();
         let key = recovery.job_id.clone();
         store
             .call(move |db| {
@@ -338,6 +334,24 @@ mod tests {
             .unwrap();
         // A recovered observer has already started once; first-launch expiry
         // cannot replace its remote outcome or prevent exact-run reconnect.
+        let live = set_limits(
+            &store,
+            serde_json::json!({"remote":{"parallel":1,"waiting":0}}),
+        )
+        .await;
+        assert_eq!(live["groups"]["remote"]["occupied"], 1);
+        assert_eq!(live["groups"]["remote"]["queued"], 0);
+        assert!(store.start(spec).await.is_err());
+        assert_eq!(
+            store
+                .status(recovery.job_id.clone())
+                .await
+                .unwrap()
+                .scheduling
+                .unwrap()
+                .reason,
+            crate::budgets::Reason::Reconnecting
+        );
         assert!(
             store
                 .claim_queued(recovery.job_id.clone())
@@ -351,9 +365,217 @@ mod tests {
         assert_eq!(claimed.run.attempt, 1);
     }
 
+    async fn set_limits(store: &Store, changes: serde_json::Value) -> serde_json::Value {
+        let revision = store.budgets(None).await.unwrap()["revision"].clone();
+        let edit = serde_json::from_value(
+            serde_json::json!({"expected_revision":revision,"changes":changes}),
+        )
+        .unwrap();
+        store.budgets(Some(edit)).await.unwrap()
+    }
+
+    #[tokio::test]
+    async fn admission_and_dispatch_are_isolated_and_edits_preserve_waiters() {
+        use serde_json::json;
+        let (_dir, store, mut spec) = fixture().await;
+        set_limits(&store, json!({"local":{"parallel":1,"waiting":1}})).await;
+        let first = store.start(spec.clone()).await.unwrap();
+        let next = store.start(spec.clone()).await.unwrap();
+        let deadline = next.queue.unwrap().expires_at;
+        assert!(store.start(spec.clone()).await.is_err());
+        let stale =
+            serde_json::from_value(json!({"expected_revision":0,"reset_all":true})).unwrap();
+        assert!(store.budgets(Some(stale)).await.is_err());
+        spec.background_server = true;
+        spec.queue_timeout_seconds = Some(0);
+        let server = store.start(spec.clone()).await.unwrap();
+        assert!(server.queue.is_none());
+        assert!(store.claim_queued(server.job_id).await.unwrap().is_some());
+        assert!(
+            store
+                .claim_queued(first.job_id.clone())
+                .await
+                .unwrap()
+                .is_some()
+        );
+        assert!(
+            store
+                .claim_queued(next.job_id.clone())
+                .await
+                .unwrap()
+                .is_none()
+        );
+        let queued = store.status(next.job_id.clone()).await.unwrap();
+        assert_eq!(queued.queue.unwrap().position, Some(1));
+        assert_eq!(
+            queued.scheduling.unwrap().reason,
+            crate::budgets::Reason::PoolFull
+        );
+        spec.background_server = false;
+        assert!(store.start(spec).await.is_err());
+        let state = set_limits(&store, json!({"local":{"parallel":2,"waiting":0}})).await;
+        assert_eq!(state["groups"]["local"]["available"], 0);
+        assert!(
+            store
+                .claim_queued(next.job_id.clone())
+                .await
+                .unwrap()
+                .is_some()
+        );
+        let lower = set_limits(&store, json!({"local":{"parallel":1,"waiting":0}})).await;
+        assert_eq!(lower["groups"]["local"]["occupied"], 2);
+        assert_eq!(
+            store
+                .status(next.job_id)
+                .await
+                .unwrap()
+                .queue
+                .unwrap()
+                .expires_at,
+            deadline
+        );
+        let exceeds = serde_json::from_value(
+            json!({"expected_revision":3,"changes":{"remote":{"parallel":39,"waiting":0}}}),
+        )
+        .unwrap();
+        assert!(
+            store
+                .budgets(Some(exceeds))
+                .await
+                .unwrap_err()
+                .to_string()
+                .contains("wait for accepted")
+        );
+        assert_eq!(store.budgets(None).await.unwrap()["revision"], 3);
+    }
+
+    #[tokio::test]
+    async fn limits_cannot_reassign_unfinished_capacity_until_waiters_drain() {
+        use serde_json::json;
+        let (_dir, store, spec) = fixture().await;
+        let _first = store.start(spec.clone()).await.unwrap();
+        let second = store.start(spec).await.unwrap();
+        set_limits(&store, json!({"local":{"parallel":1,"waiting":0}})).await;
+        // Four non-remote groups now reserve 25 parallel and 32 waiting.
+        let edit = |parallel: u32, waiting: u32| {
+            serde_json::from_value(json!({
+                "expected_revision":1,"changes":{"remote":{"parallel":parallel,"waiting":waiting}}
+            }))
+            .unwrap()
+        };
+        for (parallel, waiting) in [(40, 224), (39, 225)] {
+            let error = store
+                .budgets(Some(edit(parallel, waiting)))
+                .await
+                .unwrap_err();
+            assert!(error.to_string().contains("combined limits"));
+        }
+        let error = store.budgets(Some(edit(39, 224))).await.unwrap_err();
+        assert!(error.to_string().contains("accepted tasks in local"));
+        store.stop(second.job_id).await.unwrap();
+        let limits = store.budgets(Some(edit(39, 224))).await.unwrap();
+        assert_eq!(limits["execution_limit"], 64);
+        assert_eq!(limits["waiting_limit"], 256);
+    }
+
+    #[tokio::test]
+    async fn upgrade_classifies_accepted_jobs_without_changing_ids_or_inputs() {
+        let (_dir, store, mut spec) = fixture().await;
+        let _local = store.start(spec.clone()).await.unwrap();
+        spec.idempotency_key = Some("old-server".into());
+        spec.background_server = true;
+        let before = store.start(spec.clone()).await.unwrap();
+        store.call(|db|{
+            db.execute_batch("DROP INDEX jobs_unfinished; ALTER TABLE jobs DROP COLUMN budget_key; DROP TABLE queue_policy; DROP TABLE github_pacing; PRAGMA user_version=17")?;
+            Ok(())
+        }).await.unwrap();
+        store.init().await.unwrap();
+        let after = store.start(spec).await.unwrap();
+        assert_eq!(after.job_id, before.job_id);
+        assert_eq!(after.run_id, before.run_id);
+        assert_eq!(
+            after.queue.unwrap().expires_at,
+            before.queue.unwrap().expires_at
+        );
+        let scheduled = after.scheduling.unwrap();
+        assert_eq!(scheduled.scope, "background_server");
+        assert_eq!(scheduled.position, 1);
+        assert!(store.claim_queued(after.job_id).await.unwrap().is_some());
+    }
+
+    #[tokio::test]
+    async fn saturated_target_does_not_block_another_or_lose_its_order() {
+        use serde_json::json;
+        let (_dir, store, spec) = fixture().await;
+        let (a, b, c) = (id(), id(), id());
+        let make = |target: &str| StartSpec {
+            command: CommandSpec::Remote {
+                remote: Box::new(crate::remote::RemoteSpec {
+                    target_id: target.into(),
+                    transport: crate::remote::Transport {
+                        program: "never-contact".into(),
+                        args: vec![],
+                    },
+                    intent: crate::remote::Intent::Attach {
+                        run: crate::remote::RunRef {
+                            job_id: id(),
+                            run_id: id(),
+                            attempt: 1,
+                        },
+                        allow_stop: false,
+                    },
+                }),
+            },
+            ..spec.clone()
+        };
+        set_limits(&store,json!({"remote":{"parallel":2,"waiting":0},(format!("remote:{a}")):{"parallel":1,"waiting":1}})).await;
+        let a1 = store.start(make(&a)).await.unwrap().job_id;
+        let groups = &store.budgets(None).await.unwrap()["groups"];
+        assert_eq!(groups[format!("remote:{a}")]["remaining"], 0);
+        assert_eq!(groups["remote_default"]["available"], 1);
+        assert!(store.start(make(&a)).await.is_err());
+        set_limits(&store, json!({"remote":{"parallel":2,"waiting":2}})).await;
+        let a2 = store.start(make(&a)).await.unwrap().job_id;
+        assert!(store.start(make(&a)).await.is_err());
+        let b1 = store
+            .start(StartSpec {
+                queue_timeout_seconds: Some(0),
+                ..make(&b)
+            })
+            .await
+            .unwrap()
+            .job_id;
+        let c1 = store.start(make(&c)).await.unwrap().job_id;
+        assert!(store.start(make(&c)).await.is_err());
+        assert!(store.claim_queued(b1.clone()).await.unwrap().is_none());
+        assert!(store.claim_queued(a1.clone()).await.unwrap().is_some());
+        assert!(store.claim_queued(b1).await.unwrap().is_some());
+        assert_eq!(
+            store
+                .status(c1.clone())
+                .await
+                .unwrap()
+                .scheduling
+                .unwrap()
+                .reason,
+            crate::budgets::Reason::RemoteFull
+        );
+        store
+            .finish(a1, "completed", Some(0), None, "observed".into())
+            .await
+            .unwrap();
+        assert!(store.claim_queued(c1).await.unwrap().is_none());
+        assert!(store.claim_queued(a2).await.unwrap().is_some());
+    }
+
     #[tokio::test]
     async fn restored_queue_is_orphaned_and_archived_retry_preserves_original_deadline() {
         let (dir, store, mut spec) = fixture().await;
+        set_limits(
+            &store,
+            serde_json::json!({"github_actions":{"parallel":3,"waiting":4}}),
+        )
+        .await;
         spec.idempotency_key = Some("restore-queue".into());
         let job = store.start(spec.clone()).await.unwrap();
         let destination = dir.path().join("restored");
@@ -372,6 +594,10 @@ mod tests {
             restore.unwrap();
             let restored = Store::new(Config::new(Some(destination)).unwrap());
             restored.init().await.unwrap();
+            assert_eq!(
+                restored.budgets(None).await.unwrap()["groups"]["github_actions"]["parallel"],
+                3
+            );
             let result = restored.status(job.job_id.clone()).await.unwrap();
             assert_eq!(result.status, JobState::Orphaned);
             assert_eq!(result.run_id, job.run_id);

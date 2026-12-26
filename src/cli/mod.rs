@@ -831,6 +831,57 @@ pub(super) async fn run() -> Result<()> {
             println!("{}", serde_json::to_string_pretty(&result)?);
             return Ok(());
         }
+        Commands::Budgets {
+            scope,
+            parallel,
+            waiting,
+            reset,
+        } => {
+            use agent_job_relay::budgets::{Edit, Limits};
+            let current =
+                agent_job_relay::client::call(&config, Request::Budgets { edit: None }).await?;
+            let mut changes = BTreeMap::new();
+            if let Some(scope) = scope {
+                let mut group = &current["groups"][&scope];
+                if group.is_null()
+                    && let Some(id) = scope.strip_prefix("remote:")
+                {
+                    agent_job_relay::core::validate_id(id)?;
+                    group = &current["groups"]["remote_default"];
+                }
+                anyhow::ensure!(!group.is_null(), "unknown budget scope");
+                if !reset && parallel.is_none() && waiting.is_none() {
+                    println!("{}", serde_json::to_string_pretty(group)?);
+                    return Ok(());
+                }
+                changes.insert(
+                    scope,
+                    (!reset).then_some(Limits {
+                        parallel: parallel.unwrap_or(
+                            group["parallel"]
+                                .as_u64()
+                                .context("missing parallel limit")?
+                                as u32,
+                        ),
+                        waiting: waiting.unwrap_or(
+                            group["waiting"].as_u64().context("missing waiting limit")? as u32,
+                        ),
+                    }),
+                );
+            } else if !reset {
+                println!("{}", serde_json::to_string_pretty(&current)?);
+                return Ok(());
+            }
+            Request::Budgets {
+                edit: Some(Edit {
+                    expected_revision: current["revision"]
+                        .as_i64()
+                        .context("missing budget revision")?,
+                    reset_all: reset && changes.is_empty(),
+                    changes,
+                }),
+            }
+        }
         Commands::Search {
             current_chat,
             session,

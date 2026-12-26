@@ -241,10 +241,10 @@ fn upgrade_preflight(config: &Config) -> Result<()> {
         rusqlite::Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
     let version: i64 = db.pragma_query_value(None, "user_version", |r| r.get(0))?;
     ensure!(
-        version <= 17,
+        version <= 18,
         "database schema is newer than this executable; downgrade refused"
     );
-    if version > 0 && version < 17 {
+    if version > 0 && version < 18 {
         let running: bool = db.query_row(
             "SELECT EXISTS(SELECT 1 FROM jobs WHERE status IN ('launching','running'))",
             [],
@@ -908,6 +908,11 @@ async fn wait_for_daemon_stop(config: &Config) -> Result<()> {
 /// Shared high-level entry for CLI and MCP; submissions and explicit registrations auto-start a daemon.
 pub async fn call(config: &Config, request: Request) -> Result<Value> {
     match request {
+        Request::Budgets { edit: None } => crate::budgets::inspect(config).await,
+        request @ Request::Budgets { edit: Some(_) } => {
+            ensure_daemon(config).await?;
+            ipc::call(config, request).await
+        }
         request @ (Request::Search { .. } | Request::SearchLogs { .. }) => {
             crate::search::client(config, request).await
         }

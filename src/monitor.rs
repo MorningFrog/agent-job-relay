@@ -380,12 +380,13 @@ impl Store {
             let tx=db.transaction()?;
             let mut q=tx.prepare("SELECT id,sequence FROM (SELECT id,rowid AS sequence FROM jobs UNION ALL SELECT id,sequence FROM archive_jobs) WHERE (?1 IS NULL OR sequence<?1) ORDER BY sequence DESC LIMIT ?2")?;
             let ids=q.query_map(params![before,limit],|r|Ok((r.get::<_,String>(0)?,r.get::<_,i64>(1)?)))?.collect::<rusqlite::Result<Vec<_>>>()?;
-            let jobs=ids.iter().map(|(id,_)|read_job(&tx,id).map(summary)).collect::<Result<Vec<_>>>()?;
+            let snapshot=crate::budgets::Snapshot::load(&tx)?;
+            let jobs=ids.iter().map(|(id,_)|crate::storage::read_scheduled(&tx,id,Some(&snapshot)).map(summary)).collect::<Result<Vec<_>>>()?;
             let mut q=tx.prepare("SELECT id FROM jobs WHERE status IN ('queued','launching','running') ORDER BY rowid DESC")?;
-            let active=q.query_map([],|r|r.get::<_,String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?.iter().map(|id|read_job(&tx,id).map(summary)).collect::<Result<Vec<_>>>()?;
+            let active=q.query_map([],|r|r.get::<_,String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?.iter().map(|id|crate::storage::read_scheduled(&tx,id,Some(&snapshot)).map(summary)).collect::<Result<Vec<_>>>()?;
             let mut q=tx.prepare("SELECT id,job_id,at,payload FROM events WHERE kind='monitor_alert' ORDER BY seq DESC LIMIT 20")?;
             let alerts=q.query_map([],|r|Ok(json!({"event_id":r.get::<_,String>(0)?,"job_id":r.get::<_,String>(1)?,"at":r.get::<_,i64>(2)?,"payload":serde_json::from_str::<Value>(&r.get::<_,String>(3)?).unwrap_or(Value::Null)})))?.collect::<rusqlite::Result<Vec<_>>>()?;
-            Ok(json!({"recent_alerts":alerts,"jobs":jobs,"active_jobs":active,"next_cursor":ids.last().map(|(_,s)|s),"sampled_at":now()}))
+            Ok(json!({"recent_alerts":alerts,"jobs":jobs,"active_jobs":active,"bounded_queue":snapshot.report(),"next_cursor":ids.last().map(|(_,s)|s),"sampled_at":now()}))
         }).await?;
         value["profile"] = json!(self.config.root);
         Ok(value)
@@ -631,6 +632,16 @@ pub fn human(value: &Value) -> String {
             job["cwd"].as_str().unwrap_or("")
         ));
         lines.push(format!("Submitting session: {}", origin(job)));
+        if let Some(scope) = job["scheduling"]["scope"].as_str() {
+            lines.push(format!(
+                "Queue {scope} · position {} · {}",
+                job["scheduling"]["position"],
+                job["scheduling"]["reason"].as_str().unwrap_or_default()
+            ));
+        }
+        if job["reconnecting"] == true {
+            lines.push("Reconnecting to the original run".into());
+        }
         lines.push(format!("Stop: {}", value["stop"]));
         lines.push(format!("Notifications: {}", value["notifications"]));
         if let Some(status) = value["feedback"]["status"].as_str() {
@@ -675,8 +686,19 @@ pub fn human(value: &Value) -> String {
                     if !seen.insert(job["job_id"].to_string()) {
                         continue;
                     }
+                    let queue = if let Some(scope) = job["scheduling"]["scope"].as_str() {
+                        format!(
+                            "  ·  {scope} #{} {}",
+                            job["scheduling"]["position"],
+                            job["scheduling"]["reason"].as_str().unwrap_or_default()
+                        )
+                    } else if job["reconnecting"] == true {
+                        "  ·  reconnecting".into()
+                    } else {
+                        String::new()
+                    };
                     lines.push(format!(
-                        "{}  {:12} {}  ·  {}",
+                        "{}  {:12} {}  ·  {}{queue}",
                         job["job_id"].as_str().unwrap_or(""),
                         job["status"].as_str().unwrap_or(""),
                         job["cwd"].as_str().unwrap_or(""),
@@ -701,7 +723,7 @@ pub(crate) fn summary(job: Job) -> Value {
     };
     json!({
         "job_id": job.job_id, "title": job.title, "session": job.session, "origin": job.origin,
-        "run_id": job.run_id, "sequence": job.sequence, "queue": job.queue, "status": job.status,
+        "run_id": job.run_id, "sequence": job.sequence, "queue": job.queue, "scheduling":job.scheduling, "reconnecting":job.reconnecting, "status": job.status,
         "created_at": job.created_at, "updated_at": job.updated_at,
         "cancel_requested": job.cancel_requested, "exit_code": job.exit_code,
         "task_type": job.task_type(), "observation_only": job.command.observation_only(),
