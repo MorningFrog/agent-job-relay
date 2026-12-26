@@ -1,7 +1,7 @@
 .task-actions,.task-group,.batch-notice{display:flex;align-items:center;gap:6px 14px;padding:9px var(--task-panel-inset);flex-wrap:wrap;color:#626b80;font-size:11px}
 .task-actions label{display:flex;align-items:center;flex-direction:row;gap:7px;margin-right:auto;color:#535d72;font-size:11px;cursor:pointer}
 .task-actions input,.task-check{width:15px;height:15px;accent-color:#705dd3;cursor:pointer;margin:0}
-:root:has(.task-group){scrollbar-gutter:stable}
+:root:has(.task-group,.task-filter-panel){scrollbar-gutter:stable}
 .task-group{background:#f4f3fc;border-block:1px solid #e8e6f3}
 .task-group strong{overflow-wrap:anywhere;color:#50458e;font-weight:550;margin-right:auto}
 .task-group .group-issues{color:#994521;font-weight:550}
@@ -24,7 +24,3 @@
 .stop-review li+li{border-top:1px solid #e6e8ef}
 .stop-review li span{color:#ab544f}
 .stop-review small,.stop-review code{font-size:10px;color:#646d82}
-.task-panel .task-filters{flex-wrap:wrap;padding-bottom:4px}
-.task-filters .search{flex:1 1 190px}
-.task-panel .task-filters select{max-width:100%;min-width:0;width:auto;flex:1 1 116px}
-@media(min-width:850px){.task-panel .task-filters select{flex-grow:0;flex-basis:auto}}

@@ -1,0 +1,60 @@
+.task-panel .task-filters { flex-wrap: nowrap; padding-bottom: 4px; }
+.task-filters .search { flex: 1; }
+.task-filters .filter-toggle { flex: none; padding-inline: 11px; gap: 6px; }
+.filter-toggle[aria-expanded=true] { background: #f4f3fc; border-color: #cfc9ef; color: #50458e; }
+.filter-toggle[aria-expanded=true] svg:last-child { transform: rotate(90deg); }
+.task-filter-panel, .filter-summary {
+  margin: 6px var(--task-panel-inset);
+  color: #505970;
+  font-size: 12px;
+}
+.task-filter-panel {
+  container-type: inline-size;
+  border: 1px solid #e4e5ef;
+  border-radius: 9px;
+  padding: 0 14px;
+  background: #fafafe;
+}
+.task-filter-group { padding: 10px 0; }
+.task-filter-group + .task-filter-group { border-top: 1px solid #e4e5ef; }
+.filter-heading, .filter-actions, .filter-summary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 3px 8px;
+}
+.filter-heading strong { font-weight: 600; color: #33384d; }
+.filter-heading span { font-size: 11px; font-variant-numeric: tabular-nums; color: #68718a; }
+.filter-actions { margin-left: auto; }
+.filter-actions .text-action { min-height: 26px; }
+.filter-options {
+  margin-top: 5px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2px 12px;
+}
+@container (min-width: 560px) {
+  .filter-options { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .task-filter-group:last-child .filter-options { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+.filter-options label {
+  color: inherit;
+  font-size: inherit;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 7px;
+  min-height: 28px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.filter-options input { width: 15px; height: 15px; margin: 0; flex: none; accent-color: #705dd3; }
+.filter-summary span { background: #f4f3fc; color: #50458e; border-radius: 5px; padding: 3px 7px; }
+.task-panel .task-search-results { margin-block: 6px 0; }
+@media (max-width: 540px) {
+  .task-filter-panel { padding-inline: 10px; }
+  .filter-actions { gap: 2px; }
+  .filter-options { gap: 4px 8px; }
+  .filter-options label { font-size: 11px; min-height: 32px; }
+  .task-filters .filter-toggle { padding-inline: 7px; }
+}

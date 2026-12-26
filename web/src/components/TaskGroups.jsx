@@ -38,7 +38,7 @@ function StopReview({ jobs, busy, onCancel, onConfirm }) {
   );
 }
 
-function ChatGroup({ group, selected, closeDetail, status, selection, busy, toggle, children }) {
+function ChatGroup({ group, selected, closeDetail, revealInactive, selection, busy, toggle, children }) {
   const { t } = useLocale();
   const labelId = useId();
   const { jobs, active, issues } = group;
@@ -46,7 +46,7 @@ function ChatGroup({ group, selected, closeDetail, status, selection, busy, togg
   const inactive = jobs.length - active;
   const selectable = selection ? selectableRuns(jobs) : [];
   const inspecting = selected && jobs.some(job => job.job_id === selected && terminal.has(job.status));
-  const [expanded, setExpanded] = useState(terminal.has(status));
+  const [expanded, setExpanded] = useState(revealInactive);
   // Keep a linked task or a just-finished run visible, including its inline details.
   useEffect(() => {
     if (inspecting) setExpanded(true);
@@ -75,7 +75,7 @@ function ChatGroup({ group, selected, closeDetail, status, selection, busy, togg
   </>;
 }
 
-export function TaskGroups({ jobs, token, grouped, setGrouped, selected, closeDetail, status, disabled, children }) {
+export function TaskGroups({ jobs, token, grouped, setGrouped, selected, closeDetail, revealInactive = false, disabled, children }) {
   const { t, formatError } = useLocale();
   const [selection, setSelection] = useState(null);
   const [review, setReview] = useState(null);
@@ -144,7 +144,7 @@ export function TaskGroups({ jobs, token, grouped, setGrouped, selected, closeDe
         </div>
         {grouped ? groupTasks(jobs).map(group => (
           <ChatGroup key={group.key} group={group} selected={selected} closeDetail={closeDetail}
-            status={status} selection={selection} busy={busy} toggle={toggle}>
+            revealInactive={revealInactive} selection={selection} busy={busy} toggle={toggle}>
             {renderTask}
           </ChatGroup>
         )) : jobs.map(renderTask)}

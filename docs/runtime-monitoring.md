@@ -17,7 +17,7 @@ ajr ui <job-id> --no-open
 - **Chat side-panel reuse:** When the host supports an embedded browser, the Agent workflow opens one panel beside the chat after accepting a task and reuses that same tab on subsequent tasks or reopen requests, updating task/credential fragments in place.
 - **Layout & task details:** Headers show live running and queued counts beside the title (plus explicit connection-loss status). On narrow viewports (≤ 1250 px), navigation collapses to an expandable icon rail and task details expand inline below the selected row. Task details open directly on terminal output (`stdout`/`stderr`, pausable following), with separate tabs for **Progress**, **Feedback**, **Rules**, and **Events**, and collapsed **Command and execution details** below.
 - **Task timing** — The Web UI shows up to two nonzero units for runtime and time since the last output. Durations of an hour or more show total hours, even across days, as in `25 h 15 m`. Use `ajr inspect <job-id> --json` for exact timestamps.
-- **Finding your way back (0.1.34+)** — Use **Clear filters** to reset a task or session search. In task or session details, press Esc outside an editor to close the panel and return focus to the corresponding row when it is still visible.
+- **Finding your way back (0.1.34+)** — Reset a task or session search from the results header. In task or session details, press Esc outside an editor to close the panel and return focus to the corresponding row when it is still visible.
 - **Security & lifetime:** Each daemon generates a fresh bearer credential delivered via private IPC and moved from the URL fragment into session storage. Treat access URLs as local credentials and reopen `ajr ui` after a daemon restart. Set `AJR_WEB_UI=off` at daemon startup to disable the listener. Closing the browser affects viewing only; background runners and rules continue independently.
 
 ## Task types
@@ -45,7 +45,9 @@ For MCP, call `job_list` with `{"session_key":"<key>","same_chat":true}` or `job
 
 With Relay 0.4.0+, choose **Group by chat** to group matching tasks by agent, host and chat across reconnects. Each heading counts matching tasks, active tasks and those needing review (failed, timed out or outcome unknown). **No session** groups unbound jobs.
 
-In the development build, grouped views keep queued, launching and running tasks visible. Choose **Show inactive** to reveal a chat’s other tasks or **Hide inactive** to fold them again. Filtering by an outcome such as **Failed** opens matching groups automatically. A task you’re inspecting stays visible when it ends.
+In the development build, open **Filters** to check multiple task types and statuses. A task must match one checked option in each group. Each group has **Select all** and **Clear all**. Clearing a group shows no results until you select an option. **Active only** selects queued, launching and running tasks. **Reset filters** also clears text, session, directory and date filters.
+
+Grouped views in the development build collapse inactive tasks by default. Choose **Show inactive** to reveal a chat’s other tasks or **Hide inactive** to collapse them again. Filtering by an outcome such as **Failed** opens matching groups automatically. A task you’re inspecting stays visible when it ends.
 
 Filter by type and status, then choose **Select tasks**. Select individual rows or the displayed active tasks in one group. **Review stop** shows the exact runs, including which actions only end observation. **Confirm stop** applies that selection even if more work arrives.
 

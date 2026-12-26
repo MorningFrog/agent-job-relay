@@ -115,7 +115,7 @@ Use an isolated machine or container, separate host and Relay profiles, test cre
 Use a disposable development profile and two ordinary chats without active Goals. Give every test command a short timeout.
 
 1. Start two long enough commands in the first chat and one in the second. Ask the first Agent to review its active tasks. Expect only its two Job/Run pairs, with no new submission or Goal question.
-2. Open **Task overview**, choose **Active tasks** and **Group by chat**, then **Select tasks**. Select the displayed active tasks in the first chat and choose **Review stop**. Expect exactly those two pairs.
+2. Open **Task overview** and choose **Filters**. Under **Status**, choose **Clear all** and expect no results. Choose **Active only**, then **Group by chat** and **Select tasks**. Select the displayed active tasks in the first chat and choose **Review stop**. Expect exactly those two pairs.
 3. Start another task in the first chat while the dialog is open. Confirm the stop. Expect the original two runs to end and both unselected tasks to continue. Verify each outcome by ID and stop the remaining test runs.
 
 ## Optional: multi-round Goal recovery

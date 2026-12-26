@@ -5,7 +5,7 @@ import React from "react";
 import { renderToStaticMarkup as renderMarkup } from "react-dom/server";
 import { createServer } from "vite";
 import { translator } from "./i18n.js";
-import { age, command, elapsed, groupTasks, selectedRuns, taskTitle, taskType } from "./view.js";
+import { activeStatuses, age, allStatuses, allTypes, command, elapsed, groupTasks, selectedRuns, taskFilters, taskTitle, taskType } from "./view.js";
 
 const server = await createServer({
   root: fileURLToPath(new URL("../", import.meta.url)),
@@ -620,9 +620,29 @@ test("history-only groups remain accessible and reveal a selected job or explici
   const linked = taskList(jobs, { selected: "second-job" });
   assert.match(linked, /second-job/);
   assert.doesNotMatch(linked, /first-job/);
-  const filtered = taskList(jobs, { status: "failed" });
+  const filtered = taskList(jobs, taskFilters(allTypes, ["failed", "timeout"]));
   assert.match(filtered, /first-job.*second-job/);
   assert.equal(filtered.match(/aria-expanded="true"/g).length, 2);
+});
+
+test("multi-select filters keep the default overview, empty selection and active search distinct", () => {
+  const all = taskFilters(allTypes, allStatuses);
+  assert.equal(all.filtered, false);
+  assert.equal(all.revealInactive, false);
+  assert.deepEqual(all.query, {});
+  for (const filters of [taskFilters([], allStatuses), taskFilters(allTypes, [])]) {
+    assert.equal(filters.filtered, true);
+    assert.equal(filters.empty, true);
+    assert.equal(filters.activeOnly, false);
+  }
+  assert.deepEqual(activeStatuses, ["queued", "launching", "running"]);
+  const active = taskFilters(allTypes, ["running", "queued"]);
+  assert.equal(active.activeOnly, true);
+  assert.deepEqual(active.query, { statuses: ["running", "queued"] });
+  const mixed = taskFilters(["local", "remote"], ["running", "failed"]);
+  assert.equal(mixed.activeOnly, false);
+  assert.equal(mixed.revealInactive, true);
+  assert.deepEqual(mixed.query, { task_types: ["local", "remote"], statuses: ["running", "failed"] });
 });
 
 test("a selection cannot expand to new, replaced, ended or already stopping runs", () => {

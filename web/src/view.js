@@ -70,17 +70,40 @@ const shorten = (text, limit) => {
   const chars = Array.from(text);
   return chars.length > limit ? `${chars.slice(0, limit - 1).join("")}…` : text;
 };
+export const taskTypeNames = {
+  local: "Local task",
+  background_server: "Background server",
+  remote: "Remote task",
+  github_actions: "GitHub Actions",
+  ai: "AI delegation",
+  retired_observation: "Retired workflow observation",
+};
 export function taskType(job, t = english) {
-  switch (job.command_kind ?? job.command?.kind) {
-    case "exec":
-    case "shell":
-      return job.background_server ? t("Background server") : t("Local task");
-    case "remote": return t("Remote task");
-    case "github_actions": return t("GitHub Actions");
-    case "agent": return t("AI delegation");
-    case "retired_observation": return t("Retired workflow observation");
-    default: return t("Unknown task type");
-  }
+  let type = job.task_type ?? job.command_kind ?? job.command?.kind;
+  if (type === "exec" || type === "shell") type = job.background_server ? "background_server" : "local";
+  if (type === "agent") type = "ai";
+  return t(Object.hasOwn(taskTypeNames, type) ? taskTypeNames[type] : "Unknown task type");
+}
+
+export const allTypes = Object.keys(taskTypeNames);
+export const allStatuses = Object.keys(names);
+export const activeStatuses = allStatuses.filter(status => !terminal.has(status));
+
+export function taskFilters(types, statuses) {
+  const empty = !types.length || !statuses.length;
+  const byType = types.length !== allTypes.length;
+  const byStatus = statuses.length !== allStatuses.length;
+  const hasInactive = statuses.some(status => terminal.has(status));
+  return {
+    empty,
+    filtered: byType || byStatus,
+    activeOnly: !empty && !hasInactive,
+    revealInactive: byStatus && hasInactive,
+    query: {
+      ...(byType && { task_types: types }),
+      ...(byStatus && { statuses }),
+    },
+  };
 }
 
 export function submittingSession(job, t = english) {

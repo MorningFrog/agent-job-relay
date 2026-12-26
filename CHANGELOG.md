@@ -6,7 +6,7 @@ All notable changes to AgentJobRelay are documented in this file. The format fol
 
 ### Changed
 
-- Grouping tasks by chat now collapses inactive jobs by default. Expand a chat’s history or filter by an outcome to see matching jobs.
+- Filter jobs by multiple task types and statuses in the Web UI and MCP. The Web UI collapses inactive jobs by chat until you expand them or filter by outcome.
 
 ## [0.4.0] - 2026-12-26
 

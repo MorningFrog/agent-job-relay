@@ -32,6 +32,7 @@ export function Icon({ name, size = 19 }) {
         <path d="m16 16 5 5" />
       </>
     ),
+    filter: <path d="M3 5h18l-7 8v5l-4 2v-7L3 5Z" />,
     stop: <rect x="6" y="6" width="12" height="12" rx="2" />,
     close: <path d="m6 6 12 12M18 6 6 18" />,
     clock: (
