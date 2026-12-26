@@ -64,7 +64,8 @@ function ChatGroup({ group, selected, closeDetail, status, selection, busy, togg
       {inactive > 0 && <button type="button" className="text-action inactive-toggle"
         aria-describedby={labelId} aria-expanded={open} onClick={toggleInactive}>
         <Icon name="arrow" size={14} />
-        {open ? t("Hide inactive ({count})", { count: inactive }) : t("Show inactive ({count})", { count: inactive })}
+        <span aria-hidden={open}>{t("Show inactive ({count})", { count: inactive })}</span>
+        <span aria-hidden={!open}>{t("Hide inactive ({count})", { count: inactive })}</span>
       </button>}
       {selectable.length > 0 && <button className="text-action" disabled={busy} onClick={() => toggle(selectable)}>
         {selectable.every(j => selection.get(j.job_id) === j.run_id) ? t("Clear selection") : t("Select displayed active tasks")}

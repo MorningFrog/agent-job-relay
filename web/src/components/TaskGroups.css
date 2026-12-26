@@ -1,10 +1,14 @@
 .task-actions,.task-group,.batch-notice{display:flex;align-items:center;gap:6px 14px;padding:9px var(--task-panel-inset);flex-wrap:wrap;color:#626b80;font-size:11px}
 .task-actions label{display:flex;align-items:center;flex-direction:row;gap:7px;margin-right:auto;color:#535d72;font-size:11px;cursor:pointer}
 .task-actions input,.task-check{width:15px;height:15px;accent-color:#705dd3;cursor:pointer;margin:0}
+:root:has(.task-group){scrollbar-gutter:stable}
 .task-group{background:#f4f3fc;border-block:1px solid #e8e6f3}
 .task-group strong{overflow-wrap:anywhere;color:#50458e;font-weight:550;margin-right:auto}
 .task-group .group-issues{color:#994521;font-weight:550}
-.task-group .inactive-toggle{display:inline-flex;align-items:center;gap:4px;min-height:28px;color:#5544b7;padding:4px 7px;border-radius:6px;background:#fff;box-shadow:inset 0 0 0 1px #dcd8f2}
+.task-group .inactive-toggle{display:inline-grid;align-items:center;gap:4px;min-height:28px;color:#5544b7;padding:4px 7px;border-radius:6px;background:#fff;box-shadow:inset 0 0 0 1px #dcd8f2}
+/* Both labels size the same cell so the arrow and neighboring counts stay put. */
+.inactive-toggle span{grid-area:1 / 2;text-align:start}
+.inactive-toggle span[aria-hidden=true]{visibility:hidden}
 .task-group .inactive-toggle:hover{background:#ebe8fc}
 .inactive-toggle[aria-expanded=true] svg{transform:rotate(90deg)}
 .task-item{display:flex;align-items:center}
