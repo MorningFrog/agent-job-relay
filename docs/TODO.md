@@ -25,7 +25,6 @@ This is the sole project backlog. Current functionality, completed acceptance an
 
 ## Host integration and distribution
 
-- [ ] Verify [Persistent mode](manual-testing.md#optional-codex-persistent-mode) in installed ChatGPT Desktop with a real model. Confirm one result in the still-open turn and no native Goal prompt.
 - [ ] Diagnose the failed independent 0.1.21 [Check Release](https://github.com/MorningFrog/agent-job-relay/actions/runs/41470697500), then rerun read-only verification against original candidate 41466809929 without rebuilding or republishing. Metadata/receipt checks do not replace public-byte/channel/installation verification.
 - [ ] Resolve the failed independent Check Release for published 0.1.18 against its original candidate, without republishing or replacing released bytes. Later publication and verification do not recheck that older candidate.
 - [ ] **P1:** natively qualify Windows self-update/self-removal with loaded global CLI/daemon/MCP images, qualify active-run package replacement separately, and verify actual Desktop refresh/reconnection. Public-host fixtures and Linux package replacement do not establish these outcomes.

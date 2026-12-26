@@ -106,9 +106,9 @@ Use an isolated machine or container, separate host and Relay profiles, test cre
 
 ## Optional: Codex Persistent mode
 
-1. In a disposable Desktop chat with the development plugin, enable ∞ on a supported model. Start without an active native Goal. Ask the Agent to run one short delayed command through Relay, stay in the current turn and report its exit status once.
+1. In a disposable Desktop chat with the development plugin, open the model picker and select **Persistent** on a supported model before sending the test request. Verify the picker shows **Persistent** in that chat. Start without an active native Goal. Ask the Agent to run one short delayed command through Relay, stay in the current turn and report its exit status once.
 2. Expect an ordinary host binding, one Job/Run pair and no Goal pause question, polling or repeated submission. Let the command finish while the original turn is still open.
-3. Verify one report for those IDs in that turn. Record a later turn, a host acknowledgement alone or a task panel update separately. None establishes that the Agent handled the result during the original turn. See [isolated coverage](live-e2e.md#codex-persistent-mode).
+3. Verify one report for those IDs in that turn. Record a later turn, a host acknowledgement alone or a task panel update separately. None establishes that the Agent handled the result during the original turn. See [live and isolated coverage](live-e2e.md#codex-persistent-mode).
 
 ## Optional: multi-round Goal recovery
 
