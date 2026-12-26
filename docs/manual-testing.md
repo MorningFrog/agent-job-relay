@@ -110,6 +110,14 @@ Use an isolated machine or container, separate host and Relay profiles, test cre
 2. Expect an ordinary host binding, one Job/Run pair and no Goal pause question, polling or repeated submission. Let the command finish while the original turn is still open.
 3. Verify one report for those IDs in that turn. Record a later turn, a host acknowledgement alone or a task panel update separately. None establishes that the Agent handled the result during the original turn. See [live and isolated coverage](live-e2e.md#codex-persistent-mode).
 
+## Review a group of tasks
+
+Use a disposable development profile and two ordinary chats without active Goals. Give every test command a short timeout.
+
+1. Start two long enough commands in the first chat and one in the second. Ask the first Agent to review its active tasks. Expect only its two Job/Run pairs, with no new submission or Goal question.
+2. Open **Task overview**, choose **Active tasks** and **Group by chat**, then **Select tasks**. Select the displayed active tasks in the first chat and choose **Review stop**. Expect exactly those two pairs.
+3. Start another task in the first chat while the dialog is open. Confirm the stop. Expect the original two runs to end and both unselected tasks to continue. Verify each outcome by ID and stop the remaining test runs.
+
 ## Optional: multi-round Goal recovery
 
 Use a user-created disposable goal chat and a runtime whose Doctor advertises `goal_wait_recovery=true`. This checks changed recovery behavior; it does not repeat the unchanged ordinary completion baseline.

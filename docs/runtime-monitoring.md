@@ -41,6 +41,22 @@ ajr search --session <key> --same-chat --status active
 
 For MCP, call `job_list` with `{"session_key":"<key>","same_chat":true}` or `job_search` with `{"query":{"session_key":"<key>","same_chat":true,"status":"active"}}`. While `has_more` is true, pass `next_cursor` as `after` for lists or `before` for searches, including after an empty page. These filters match the original binding even after notification targets change. They do not restrict profile access.
 
+## Review and stop several tasks
+
+In the development build, choose **Group by chat** to group the displayed rows by agent, host and chat across reconnects. Each heading counts tasks shown, active tasks and those needing review (failed, timed out or outcome unknown). **No session** groups unbound jobs. Filter by type and status, then choose **Select tasks**. Select individual rows or the displayed active tasks in one group. **Review stop** shows the exact runs, including which actions only end observation. **Confirm stop** applies that selection even if more work arrives.
+
+To review this chat’s active servers in its Desktop terminal, run `ajr search --current-chat --status active --task-type background_server --limit 100`. CLI `--task-type` and MCP `query.task_type` accept `local`, `background_server`, `remote`, `github_actions`, `ai` and historical `retired_observation`. Active queries skip terminal history.
+
+After checking the jobs and obtaining authorization for those targets, copy each local Job/Run pair from the results. Use `ajr stop-batch <job-id>:<run-id> <job-id>:<run-id>` or call `job_stop_batch` with the following arguments.
+
+```json
+{"runs":[{"job_id":"<job-1>","run_id":"<run-1>"},{"job_id":"<job-2>","run_id":"<run-2>"}],"grace_seconds":5}
+```
+
+- Supply 1–100 distinct jobs. A missing job, duplicate or mismatched run rejects the whole request. An already ended run keeps its outcome. Requests are recorded together and runners finish independently.
+- For each `stop_outcome`, `requested` means pending. Read `status` for `terminal_observed` or `already_terminal`. If the response is lost, inspect the original IDs.
+- With `observation_only=true`, the external job continues. Stopping an active Goal member cancels automatic continuation for its group and leaves unselected jobs running.
+
 ## Inspect from a terminal
 
 ```bash

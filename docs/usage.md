@@ -4,6 +4,21 @@
 
 Examples below use the global CLI shorthand `ajr` (which selects the online ChatGPT/Codex profile). Substitute `"$AJR_INSTALL_ROOT/relay"` (`relay.cmd` on Windows) for a native offline installation. Always keep the same profile across plugin, terminal, and browser. See [entry points & profiles](commands.md#choose-the-entry-point-and-profile) and [Windows guide](windows.md).
 
+## Agent quick start
+
+Run `ajr instructions` through the selected launcher and read the JSON `workflow` field. Append one topic, for example `ajr instructions delegate`. Use the topics offered by that installation. The development build adds chat and type filters, selected stops, and separate management, AI and panel topics.
+
+| Intent | First action | What to check |
+|---|---|---|
+| Review this chat’s work | `ajr search --current-chat --status active --limit 100` in its Desktop terminal, or [`job_search` with a known caller key](runtime-monitoring.md#find-a-chats-tasks) | Match existing Job/Run IDs and workspace. Use `manage` for [group controls](runtime-monitoring.md#review-and-stop-several-tasks). |
+| Submit a command or server | Read `delegate`, then [bind the caller](#submit-through-mcp-with-same-chat-notification) | Save each accepted Job/Run pair, including queued work. Follow the receipt. |
+| Handle a Goal | Read `goal` | Follow the original wait and revision. Only an actual user reply grants pause consent. |
+| Delegate to another model or use a remote runtime | Read `delegate` and `ai` or `remote` | Verify user scope and the exact target before dispatch. |
+| Read an outcome or diagnose a missing notification | Read `feedback` or `recovery` | Inspect the original job. Evaluate delivery separately. |
+| Open the panel | Read `panel` | Reuse the verified task manager tab. A panel-only request needs no submission. |
+
+[All MCP tools by purpose](commands.md#mcp-tools-by-purpose) · [Example prompts](test-prompts.md)
+
 ## Run tasks and local services from chat
 
 In a local ChatGPT Desktop chat with **AgentJobRelay** selected, describe your task in natural language—no binary paths or session IDs are needed:
@@ -42,7 +57,7 @@ ajr stop "$JOB_ID" --grace 30s --wait 10s
 
 Key behaviors:
 
-- **Arguments & environment:** `--` separates executable arguments from relay flags; shells must be opted into explicitly via `--shell`. CLI defaults `cwd` to your current directory; MCP requires an absolute `cwd`. Explicit `env` overrides are stored privately and omitted from status output. Commands execute with your OS permissions.
+- **Arguments & environment:** `--` separates executable arguments from relay flags; shells must be opted into explicitly via `--shell`. CLI defaults `cwd` to your current directory; MCP takes an absolute `cwd` from the binding or spec. Explicit `env` overrides are stored privately and omitted from status output. Commands execute with your OS permissions.
 - **Daemon & idempotency:** The first submission starts the daemon automatically. Resubmitting an identical spec with the same `--idempotency-key` returns the original job; changed settings conflict, and intentional reruns need a new key. `stop` is idempotent and never changes an already completed job into `cancelled`.
 - **Task titles:** Pass `--title "<short purpose>"` (or MCP `spec.title`, 1–80 Unicode characters) to display a readable name in the Web UI and search while keeping the full command in details. Titles are immutable once admitted.
 - **Pagination & logs:** `list`, `events`, and `delivery` return `next_cursor` (pass to `--after`). Log cursors are absolute byte offsets. Native runs retain a 16-MiB prefix plus four rotating 1-MiB recent segments per stream, with explicit gap markers for evicted middle output. Agents should not loop on `wait` or `logs --follow`.
@@ -85,12 +100,12 @@ ajr start-batch --file batch.json
 
 ## Submit through MCP with same-chat notification
 
-1. From the initiating chat's terminal, obtain a fresh caller/workspace binding: `ajr connect --cwd <absolute-project>`.
-2. Pass the returned `binding` object unchanged to `job_start` alongside `spec.command` (and optional `spec.title`, `spec.idempotency_key`, or overrides).
-3. Inspect the compact admission receipt (`job.job_id`, `wake.mode`, `feedback`), open the task panel beside the chat when supported and follow the returned handoff.
+1. Run `ajr connect --cwd <absolute-project> --request-label "<purpose>"` in the initiating Desktop chat’s terminal. Submit only with `status=ready` and a returned binding. For consent or a pending handoff follow [Goal waiting](goal-waiting.md).
+2. Pass the entire `binding` unchanged to `job_start` alongside `spec.command`, a short `spec.title` and a stable `spec.idempotency_key`. Keep any `goal_wait_id` inside the binding.
+3. Save `job.job_id` and `job.run_id`. Follow any Goal continuation immediately. Check `wake.mode` and `feedback`, then reuse the task panel when supported.
 4. On completion notification, read the outcome directly; call `job_inspect` (or `full=true`) only if more evidence is needed.
 
-Shared-host MCP rejects `wake_me=true` and `job_connect_session` because its process environment cannot identify a chat. Load topic-specific runtime guidance with `ajr instructions [topic]` (`delegate`, `goal`, `feedback`, `remote`, `recovery`).
+Shared-host MCP rejects `wake_me=true` and `job_connect_session` because its process environment cannot identify a chat.
 
 ## Use Codex Persistent mode
 

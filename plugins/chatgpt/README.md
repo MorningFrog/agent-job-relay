@@ -11,6 +11,10 @@ ajr update
 
 Restart or reconnect ChatGPT Desktop / Codex, enable **AgentJobRelay**, and select `agent-job-relay@agent-job-relay` in a local chat. Ask it to call `job_doctor` to confirm MCP connectivity. In PowerShell, use `npm.cmd` and `ajr.cmd`.
 
+## Agent guidance
+
+Run `ajr instructions` for the installed workflow index. Read the JSON `workflow` field and append the relevant topic, such as `ajr instructions delegate`. See the [agent quick start](https://github.com/MorningFrog/agent-job-relay/blob/main/docs/usage.md#agent-quick-start) and [MCP tools by purpose](https://github.com/MorningFrog/agent-job-relay/blob/main/docs/commands.md#mcp-tools-by-purpose).
+
 ## How it works
 
 - Both the MCP server and `relay` launcher share the persistent `codex` profile (`$XDG_STATE_HOME/agent-job-relay/codex` on Linux; `%LOCALAPPDATA%\AgentJobRelay\profiles\codex` on Windows), outside npm and plugin caches. Use `ajr ui` to open the embedded task manager.

@@ -18,7 +18,7 @@ AgentJobRelay 让耗时命令和常驻后台服务独立于 AI 聊天连接运�
 - **同聊天通知与续接：** 将结果和告警投递回发起任务的聊天。Relay 0.3.2 及以上版本支持在 [Codex 持续模式（Persistent）](docs/usage.md#use-codex-persistent-mode) 的当前轮次中等待结果。只有活动的原生 Goal 需要暂停。
 - **Goal 等待与中途反馈：** 经一次限定范围的授权后，在后台任务期间暂停活动的 ChatGPT Desktop Goal，按需接收有界阶段／步数／指标或阈值汇报，任务结束后自动恢复原 Goal。见 [Goal 等待](docs/goal-waiting.md) 与[中途反馈](docs/progress.md)。
 - **批量提交与有界排队：** 一次提交 1–16 个独立命令并支持逐项安全重试；超过 8 个并发执行槽时，新任务默认按 FIFO 排队等待。见[使用指南](docs/usage.md)。
-- **[任务管理器](docs/runtime-monitoring.md)** — 在终端或 Web 面板（支持英文与简体中文）中实时查看输出、搜索历史任务与保留日志、配置监控规则以及停止任务。开发版还支持[显示任务类型与按会话筛选](docs/runtime-monitoring.md#task-types)。
+- **[任务管理器](docs/runtime-monitoring.md)** — 在终端或 Web 面板（支持英文与简体中文）中实时查看输出、搜索历史任务与保留日志、配置监控规则以及停止任务。开发版支持[按会话分组、按类型筛选并批量停止选中的任务](docs/runtime-monitoring.md#review-and-stop-several-tasks)。
 - **远程任务与 CI 观察：** 通过 SSH/stdio 在固定身份的远端运行时启动或附加命令、将远端告警直接回传原聊天，或只读观察固定的 GitHub Actions attempt。见[远程任务](docs/remote-execution.md)。
 - **[额度管理](docs/usage.md#weekly-quota-reminders)（需 0.2.0 或更高版本）：** 对比 Codex 和 Antigravity 各周期的剩余额度，按距离周重置的时间和剩余百分比设置多条提醒。
 - **Codex 会话恢复（实验性）：** 账户额度恢复后自动续接已启用的聊天，或在额度耗尽时预先排队新的普通／Goal 聊天文本与图片。见 [Codex 会话管理](docs/codex-sessions.md)。
@@ -63,14 +63,14 @@ ajr ui
 
 > 打开 AgentJobRelay 的任务面板，让我查看正在运行的任务。
 
-插件会自动绑定当前聊天、提交任务，在宿主支持时于聊天旁打开任务面板，然后结束回合等待通知而无需轮询。长任务可要求按里程碑汇报，也可明确指定“仅结束时通知”。见[提示词示例](docs/test-prompts.zh-CN.md)（[English](docs/test-prompts.md)）与[使用指南](docs/usage.md)。
+插件会绑定当前聊天、提交任务，并在宿主支持时于聊天旁打开任务面板。Agent 可结束回合等待通知，也可在持续模式下继续处理独立工作。运行 `ajr instructions` 可查看已安装版本的 Agent 操作指引。长任务可要求按里程碑汇报，也可明确指定“仅结束时通知”。见[提示词示例](docs/test-prompts.zh-CN.md)（[English](docs/test-prompts.md)）与[使用指南](docs/usage.md)。
 
 ### 命令行与 Web UI
 
 ```bash
 ajr ui                                         # 打开内置 Web 面板（英文 / 简体中文）
 ajr start --title "项目检查" -- cargo check     # 提交后台任务
-ajr list                                       # 查看最近任务
+ajr list                                       # 按时间从早到晚列出任务
 ajr inspect <job-id>                           # 查看状态、规则与输出尾部
 ajr logs <job-id> --follow                     # 实时查看输出（Ctrl-C 仅退出查看）
 ajr search --text "tests" --status failed      # 搜索热历史与归档历史

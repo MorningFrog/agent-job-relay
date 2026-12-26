@@ -10,11 +10,11 @@ One package and executable; CLI, stdio MCP, daemon and runner modes.
 |---|---|
 | Process initialization | `src/main.rs` |
 | CLI syntax and dispatch | `src/cli/args.rs`, `src/cli/mod.rs` (binary-private) |
-| MCP tools and client convenience | `src/mcp.rs`, `src/mcp/follow.rs` (connection-local MCP Tasks over pinned inspection), `src/mcp_runtime.rs`, `src/client.rs`, `src/diagnostics.rs`, `src/output.rs`, `src/feedback.rs`, `src/notifications.rs`, `src/monitor.rs`, `src/progress.rs` |
+| MCP tools and client convenience | `src/mcp.rs`, `src/mcp/catalog.rs` (host-specific tool schemas), `src/mcp/follow.rs` (connection-local MCP Tasks over pinned inspection), `src/mcp_runtime.rs`, `src/client.rs`, `src/diagnostics.rs`, `src/output.rs`, `src/feedback.rs`, `src/notifications.rs`, `src/monitor.rs`, `src/progress.rs` |
 | Bounded hot/cold and log search | `src/search.rs`, `src/log_retention.rs`; read-only CLI/MCP/Web queries, original cursors/gaps |
 | Local AI delegation | `src/ai/{catalog,probe,delegation,execution,result,transcript}.rs`, optional `claude-models.mjs`, `src/cli/ai.rs`, `src/web/ai.rs`, `web/src/components/{AiPage,AiResult}.jsx` |
 | External execution and observation | `src/remote/` (pinned contract/stdio helper, bounded transport, native observer, transactional alert bridge in `feedback.rs` and read-only GitHub Actions adapter) |
-| Bounded batch admission | `src/batch.rs`, shared CLI/MCP client and IPC dispatch; existing per-item storage transactions |
+| Batch submissions and stops | `src/batch.rs` admits each job independently and records selected stop requests in one transaction through `monitor::stop_tx` |
 | Job intent, execution and persistence | `src/core.rs`, `src/core/state.rs`, `src/daemon.rs`, `src/runner.rs`, `src/runner/{supervisor,output}.rs`, `src/log_retention.rs`, `src/storage.rs` |
 | Session binding and notifications | `src/session.rs`, `src/adapters.rs`, `src/plugin_bridge.rs`, `src/delivery.rs`, `src/recovery.rs`, `src/renewal.rs` |
 | Scoped goal consent/waiting | `src/goal_consent.rs`, `src/goal_consent.sql`, `src/goal_question.rs`, `src/goal_wait.rs`, `src/goal_wait/{diagnostics,feedback,receipts,recovery}.rs`, `src/goal_wait.sql`, `src/goal_control.rs`; one question, bounded admission, native handoff and delivery gate |

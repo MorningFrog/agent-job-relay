@@ -32,6 +32,7 @@ Commands are grouped below by task: [tasks](#start-and-read-tasks), [search](#se
 | `events <job-id>` | Read durable event log (`--after`, `--limit`) |
 | `wait <job-id>` | Wait up to 30 seconds for new events (`--after`, `--seconds`) |
 | `stop <job-id>` | Request idempotent stop (`--grace <0..300s>`, `--wait <0..30s>`); read-only remote/CI jobs stop observation only |
+| `stop-batch <job-id>:<run-id> ...` | Request stops for [1–100 reviewed runs](runtime-monitoring.md#review-and-stop-several-tasks) together (`--grace <0..300s>`, development build) |
 
 Jobs default to FIFO queuing when all 8 execution slots are full (up to 64 waiting jobs, 24-hour queue deadline). Use `--queue-timeout` to adjust or `--no-queue` to reject immediately.
 
@@ -39,10 +40,10 @@ Jobs default to FIFO queuing when all 8 execution slots are full (up to 64 waiti
 
 | Command | Purpose and common options |
 |---|---|
-| `search` | Search hot and archived history (`--current-chat` in Desktop or `--session <key>`, `--same-chat`, `--text`, `--status <state\|active>`, `--cwd`, `--created-after`, `--created-before`, `--before`, `--limit <1..100>`) |
+| `search` | Search hot and archived history (`--current-chat` in Desktop or `--session <key>`, `--same-chat`, `--text`, `--status <state\|active>`, `--task-type <type>`, `--cwd`, `--created-after`, `--created-before`, `--before`, `--limit <1..100>`) |
 | `search-logs <job-id> --text <literal>` | Case-sensitive literal byte search over retained logs (`--stream stdout\|stderr`, `--cursor`, `--end`, `--limit <1..100>`) |
 
-Both commands are read-only, work on stopped profiles without starting a daemon, and return pagination cursors. See [retained logs & search](runtime-monitoring.md#read-and-export-retained-logs).
+Both commands are read-only, work on stopped profiles without starting a daemon, and return pagination cursors. Chat and task-type filters require the development build. See [retained logs & search](runtime-monitoring.md#read-and-export-retained-logs).
 
 ## Inspect, monitor, and open the task manager
 
@@ -65,7 +66,7 @@ Rule conditions (also accepted once on `start`): `--no-output <dur>`, `--elapsed
 | `connect [--request-label <label>] [--job-count <1..16>] [--request-id <id>]` | Prepare a scoped Goal request or reconnect after approval |
 | `connect --wait-goal` | Assert actual user pause permission already granted in the initial request |
 | `connect --recover [--apply]` | Preview or apply same-chat notification recovery (`--after`, `--limit`, `--full`) |
-| `instructions [topic]` | Print embedded Agent guidance index or one topic (`delegate`, `goal`, `feedback`, `remote`, `recovery`) |
+| `instructions [topic]` | Read the [agent guide](usage.md#agent-quick-start) in the JSON `workflow` field. Omit the topic for the installed index. |
 | `goal-wait <id> [--confirm-paused\|--cancel] [--expected-revision <n>] [--full]` | Inspect a Goal handoff, confirm native pause, or cancel future automatic control |
 | `session connect [--brief]` / `session recover [--apply]` | Compatible terminal binding and recovery aliases |
 | `session register --agent <kind> --session-id <id> --instance-id <id> --host-id <id>` | Advanced explicit session registration |
@@ -118,15 +119,17 @@ Check `codex --version` before upgrading. Below 0.180.0, run `codex update` firs
 
 ## MCP tools by purpose
 
+For jobs submitted by this chat use `job_search` with `query.session_key` and `query.same_chat=true`. `job_sessions` lists registrations, `job_inbox` reads notifications and `job_codex_sessions` lists Codex chats for quota recovery. Shared MCP cannot determine who called it. See the [agent quick start](usage.md#agent-quick-start).
+
 For [foreground observation](protocol.md#foreground-observation-with-mcp-tasks), pass only `job_id` and `follow_run_id` to `job_wait`. Ordinary job and session calls accept optional `full=true` for complete diagnostic records (common job/doctor/recovery responses are compact by default). Shared-host mode rejects `job_connect_session` and `wake_me=true`. See [protocol](protocol.md) for schemas and limits.
 
 | Category | Tools |
 |---|---|
-| Local AI | `ai_tools`, `ai_models`, `ai_delegate`, `ai_continue` (see [delegation](ai-delegation.md)) |
-| Jobs & results | `job_start`, `job_start_batch`, `job_status`, `job_list`, `job_logs`, `job_events`, `job_wait`, `job_stop` |
+| Local AI | `ai_tools`, `ai_models`, `ai_delegate`, `ai_continue`, `ai_transcript` (see [delegation](ai-delegation.md)) |
+| Jobs & results | `job_start`, `job_start_batch`, `job_status`, `job_list`, `job_logs`, `job_events`, `job_wait`, `job_stop`, `job_stop_batch` (development build) |
 | Inspection, rules & search | `job_inspect`, `job_monitor`, `job_search`, `job_search_logs` |
 | Goal control | `job_goal_consent`, `job_goal_wait` |
 | Health | `job_doctor` |
 | Sessions & inbox | `job_connect_session`, `job_register_session`, `job_sessions`, `job_probe_session`, `job_recover_session`, `job_invalidate_session`, `job_inbox` |
 | Targets & deliveries | `job_add_wake_target`, `job_rebind_target`, `job_deliveries`, `job_retry_delivery`, `job_delivery_attempts` |
-| Codex sessions (experimental) | `codex_sessions`, `codex_session`, `codex_session_policy`, `codex_sessions_bulk_policy`, `codex_session_settings`, `codex_session_refresh`, `codex_resume_cancel`, `codex_resume_retry` |
+| Codex sessions (experimental) | `job_codex_sessions`, `job_codex_session`, `job_codex_session_policy`, `job_codex_sessions_bulk_policy`, `job_codex_session_settings`, `job_codex_session_refresh`, `job_codex_resume_cancel`, `job_codex_resume_retry` |

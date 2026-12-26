@@ -104,7 +104,7 @@ python3 scripts/check_codex_plugin.py
 
 This exports and relocates an offline bundle, bootstraps in disposable repository-local HOME/CODEX_HOME, removes the delivery artifact, installs through the actual loader, checks its returned cache path/profile and no-op refresh, and requires MCP discovery including job_recover_session, job_start_batch, job_goal_consent and job_goal_wait. It asserts that no daemon/workload state was created. Reports/logs remain in the printed ignored `.tmp/loader-...` directory. Python is a developer-check dependency only.
 
-Codex CLI 0.180.0 discovered 40 tools on Linux. For the earlier portable root and PLUGIN_ROOT limitations, see [ADR 0004](adr/0004-loaded-image-and-codex-loader.md) and [ADR 0007](adr/0007-offline-plugin-runtime.md). The loader check starts no model turn and establishes neither ChatGPT Desktop browser discovery nor real MCP task/wake behavior.
+Codex CLI 0.180.0 discovered 41 tools in the Linux development build. See [group review checks](manual-testing.md#review-a-group-of-tasks). For the earlier portable root and PLUGIN_ROOT limitations, see [ADR 0004](adr/0004-loaded-image-and-codex-loader.md) and [ADR 0007](adr/0007-offline-plugin-runtime.md). The loader check starts no model turn and establishes neither ChatGPT Desktop browser discovery nor real MCP task/wake behavior.
 
 ## Evidence boundaries and live acceptance
 

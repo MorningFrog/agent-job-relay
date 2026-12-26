@@ -47,11 +47,13 @@ If a handoff was interrupted, reconnecting returns `status=goal_wait_pending` wi
 | `continuation.action` | What to do in the original chat |
 |---|---|
 | `reconnect_request` | Reconnect once with the returned `request_id` and workspace |
+| `submit` | Use the complete returned binding for the approved work |
 | `native_pause` | Invoke native `update_goal(status="paused")` and confirm; never replay an uncertain mutation |
 | `confirm_pause` | Goal is already paused; send `confirm_paused` only if this chat actually received native success |
 | `wait` | Yield while original runs continue |
 | `report_then_pause` | Report requested feedback and complete native re-pause on the same wait |
 | `await_notification` | Goal restoration succeeded; wait for the final host receipt without polling |
+| `inspect_results` | Summarize terminal outcomes and inspect original jobs only for missing evidence |
 | `host_control` | Inspect original results and use explicit host Goal controls |
 
 `retry_native_mutation=false` applies throughout: a lost Relay confirmation may be retried with its original revision, but an uncertain native pause or restore must never be replayed.

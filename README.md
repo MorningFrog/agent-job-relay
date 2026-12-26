@@ -18,7 +18,7 @@ AgentJobRelay runs long-running commands and persistent background services inde
 - **Same-chat notifications:** Route results and alerts back to the originating chat. Relay 0.3.2+ supports waiting in the same turn in [Codex Persistent mode](docs/usage.md#use-codex-persistent-mode). Only an active native Goal requires a pause.
 - **Goal waiting & mid-run feedback:** Pause an active ChatGPT Desktop Goal with one scoped approval while tasks run, receive bounded stage/step/metric or threshold updates mid-run, and restore the original Goal when work finishes. See [Goal waiting](docs/goal-waiting.md) and [mid-run feedback](docs/progress.md).
 - **Batch submission & bounded queue:** Submit 1–16 independent commands together with per-item retries; beyond eight concurrent execution slots, new jobs wait in a bounded FIFO queue by default. See [usage](docs/usage.md).
-- **[Task manager](docs/runtime-monitoring.md)** — View live output, search history and retained logs, configure monitoring rules and stop jobs from the CLI or Web UI (English and Simplified Chinese). The development build adds [task types and chat filters](docs/runtime-monitoring.md#task-types).
+- **[Task manager](docs/runtime-monitoring.md)** — View live output, search history and retained logs, configure monitoring rules and stop jobs from the CLI or Web UI (English and Simplified Chinese). In the development build, [group jobs by chat, filter by type and stop selected runs together](docs/runtime-monitoring.md#review-and-stop-several-tasks).
 - **Remote tasks & CI observation:** Launch or attach to commands on a pinned remote runtime over SSH/stdio, forward remote alerts to your chat, or observe an existing GitHub Actions attempt read-only. See [remote execution](docs/remote-execution.md).
 - **[Quota reminders](docs/usage.md#weekly-quota-reminders) (requires 0.2.0 or later):** Compare Codex and Antigravity quota windows and set multiple reminders by time to weekly reset and remaining percentage.
 - **Codex session recovery (experimental):** Automatically continue opted-in chats after account quota resets, or queue prompts and images for new ordinary or Goal chats while quota is exhausted. See [Codex sessions](docs/codex-sessions.md).
@@ -63,14 +63,14 @@ Select **AgentJobRelay** in a local chat and describe what you want in plain lan
 
 > Open AgentJobRelay's task manager so I can watch the running tasks.
 
-The plugin binds the initiating chat, submits the task, opens the task manager beside the chat when supported, and yields without polling. For long tasks, you can ask for milestone updates or specify "only notify at the end." See [example prompts](docs/test-prompts.md) ([简体中文](docs/test-prompts.zh-CN.md)) and the [usage walkthrough](docs/usage.md).
+The plugin binds the initiating chat, submits the task and opens the task manager beside the chat when supported. It can yield or continue independent work in Persistent mode. Agents can read the installed workflow with `ajr instructions`. For long tasks, you can ask for milestone updates or specify "only notify at the end." See [example prompts](docs/test-prompts.md) ([简体中文](docs/test-prompts.zh-CN.md)) and the [usage walkthrough](docs/usage.md).
 
 ### Command line & Web UI
 
 ```bash
 ajr ui                                             # Open the bundled Web UI (EN / 简体中文)
 ajr start --title "Project checks" -- cargo check  # Submit a background job
-ajr list                                           # List recent jobs
+ajr list                                           # List jobs oldest first
 ajr inspect <job-id>                               # Inspect status, rules, and output tail
 ajr logs <job-id> --follow                         # Follow stdout/stderr (Ctrl-C stops viewer only)
 ajr search --text "tests" --status failed          # Search hot and archived history

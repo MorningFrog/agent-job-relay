@@ -33,7 +33,7 @@ SQLite v16 stores draft text and image bytes privately in your local profile whi
 
 The daemon launches the CLI selected by `CODEX_APP_RUNTIME_CLI_PATH` (or `codex` on `PATH`) over a private app-server connection with caller identity stripped, discovering user chats (excluding sub-agent and ephemeral threads) across 11 states.
 
-- **MCP tools (8):** `codex_sessions`, `codex_session`, `codex_session_policy`, `codex_sessions_bulk_policy`, `codex_session_settings`, `codex_session_refresh`, `codex_resume_cancel`, `codex_resume_retry`.
+- **MCP** — Use `job_codex_sessions` for discovery and `job_codex_session` for one chat. See [all session and resume tools](commands.md#mcp-tools-by-purpose). To find jobs a chat submitted, use [`job_search`](runtime-monitoring.md#find-a-chats-tasks).
 - **Web API:** Authenticated `POST /api/codex/messages` (with per-draft UUID `id`, `account_id`, `cwd`, `goal`, `prompt`, optional inline `images` data URLs; idempotent on retry with the same `id`) and `POST /api/codex/messages/{id}/cancel`.
 
 ## Verification boundaries
