@@ -261,6 +261,7 @@ impl DesktopDirFixture {
 
     fn spec(&self, session: &str, key: &str) -> StartSpec {
         StartSpec {
+            background_server: false,
             title: None,
             command: CommandSpec::Exec {
                 program: "true".into(),

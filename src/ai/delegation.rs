@@ -231,6 +231,7 @@ impl Task {
             session: None,
             idempotency_key: Some(key),
             monitor_rules: vec![],
+            background_server: false,
             title: None,
         }
     }

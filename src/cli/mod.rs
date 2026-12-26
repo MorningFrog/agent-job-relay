@@ -732,6 +732,7 @@ pub(super) async fn run() -> Result<()> {
         }
         Commands::Start {
             title,
+            background_server,
             shell,
             interpreter,
             cwd,
@@ -764,6 +765,7 @@ pub(super) async fn run() -> Result<()> {
             };
             let spec = StartSpec {
                 title,
+                background_server,
                 command,
                 cwd,
                 env: BTreeMap::new(),

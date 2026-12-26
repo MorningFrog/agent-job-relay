@@ -257,6 +257,9 @@ pub(super) enum Commands {
         /// Short task purpose shown in the task manager (1..80 characters)
         #[arg(long)]
         title: Option<String>,
+        /// Label this local task as a background server in the Web UI
+        #[arg(long)]
+        background_server: bool,
         #[arg(long, conflicts_with = "command")]
         shell: Option<String>,
         #[arg(long, default_value = agent_job_relay::platform::DEFAULT_SHELL)]

@@ -131,6 +131,7 @@ mod tests {
             session: None,
             idempotency_key: None,
             monitor_rules: vec![],
+            background_server: false,
             title: None,
         };
         (dir, store, spec)

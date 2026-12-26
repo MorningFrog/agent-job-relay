@@ -76,6 +76,7 @@ impl Fixture {
     }
     fn spec(&self, key: &str, session: Option<String>) -> StartSpec {
         StartSpec {
+            background_server: false,
             title: None,
             command: CommandSpec::Exec {
                 program: "must-never-execute".into(),
@@ -310,6 +311,7 @@ async fn task_titles_validate_and_preserve_named_and_legacy_idempotency_after_ar
     spec.title = Some("项".repeat(80));
     spec.validate().unwrap();
     spec.title = Some("运行项目测试".into());
+    spec.background_server = true;
     let named = f.store.start(spec.clone()).await.unwrap();
     let legacy_spec = f.spec("legacy", None);
     // These are the pre-title serialized bytes used by existing hot keys and cold hashes.
@@ -357,13 +359,24 @@ async fn task_titles_validate_and_preserve_named_and_legacy_idempotency_after_ar
             .await
             .unwrap();
         assert_eq!(detail["job"]["title"], "运行项目测试");
+        assert_eq!(detail["job"]["background_server"], true);
+        let mut changed = spec.clone();
+        changed.background_server = false;
+        assert!(
+            f.store
+                .start(changed)
+                .await
+                .unwrap_err()
+                .to_string()
+                .contains("different specification")
+        );
         let overview = f.store.inspect(None, None, 20).await.unwrap();
         assert!(
             overview["jobs"]
                 .as_array()
                 .unwrap()
                 .iter()
-                .any(|j| j["title"] == "运行项目测试")
+                .any(|j| j["title"] == "运行项目测试" && j["background_server"] == true)
         );
         assert_eq!(
             f.store.status(legacy.job_id.clone()).await.unwrap().title,

@@ -79,7 +79,9 @@ nav button .nav-label{background:none;margin:0;min-width:0;font:inherit;text-ali
  .header-actions{justify-content:flex-start}
 }
 
-.task-title small.task-origin,.task-title .task-origin code{color:#737b91}
+.task-title small.task-origin,.task-meta code{color:#697289}
+.task-meta{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin-top:6px}
+.task-type{display:inline-block;background:#f0f2f8;border:1px solid #e6e9f1;border-radius:4px;color:#515d78;font-size:10px;font-weight:500;padding:1px 6px}
 .history-filters select{min-width:0;max-width:100%}
 .session-selection,.session-scope{display:flex;flex-direction:row;align-items:center;gap:6px;min-width:0;color:#555e76;font-size:11px}
 .session-selection{background:#f1eefb;color:#5d50aa;padding:2px 4px 2px 9px;border-radius:6px}

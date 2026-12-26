@@ -96,6 +96,7 @@ impl Fixture {
         let j = self
             .store
             .start(StartSpec {
+                background_server: false,
                 title: None,
                 command: CommandSpec::Exec {
                     program: "true".into(),

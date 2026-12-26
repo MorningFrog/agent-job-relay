@@ -141,6 +141,9 @@ pub struct StartSpec {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(length(min = 1, max = 80))]
     pub title: Option<String>,
+    /// Label a local exec or shell task as a background server in the task manager.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub background_server: bool,
 }
 impl StartSpec {
     pub fn validate(&mut self) -> Result<()> {
@@ -154,6 +157,14 @@ impl StartSpec {
     }
     /// Validate a remote intent without resolving its cwd on the observing host.
     pub(crate) fn validate_options(&self) -> Result<()> {
+        ensure!(
+            !self.background_server
+                || matches!(
+                    self.command,
+                    CommandSpec::Exec { .. } | CommandSpec::Shell { .. }
+                ),
+            "background_server is only valid for local exec and shell tasks"
+        );
         if let Some(seconds) = self.queue_timeout_seconds {
             ensure!(
                 seconds <= 604800,
@@ -277,6 +288,8 @@ pub struct Job {
     pub queue: Option<QueueInfo>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub background_server: bool,
     pub run: Run,
     pub sequence: i64,
     pub job_id: String,

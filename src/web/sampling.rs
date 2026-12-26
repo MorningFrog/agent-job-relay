@@ -146,6 +146,7 @@ mod tests {
         let store = Store::new(config);
         store.init().await.unwrap();
         let spec = StartSpec {
+            background_server: false,
             title: None,
             command: CommandSpec::Exec {
                 program: "never-execute".into(),

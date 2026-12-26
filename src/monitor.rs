@@ -699,5 +699,14 @@ pub(crate) fn summary(job: Job) -> Value {
         CommandSpec::GithubActions { .. } => "github_actions",
         CommandSpec::RetiredObservation { .. } => "retired_observation",
     };
-    json!({"job_id":job.job_id,"title":job.title,"session":job.session,"origin":job.origin,"run_id":job.run_id,"sequence":job.sequence,"queue":job.queue,"status":job.status,"created_at":job.created_at,"updated_at":job.updated_at,"cancel_requested":job.cancel_requested,"exit_code":job.exit_code,"command_kind":command_kind,"command_preview":preview.chars().take(256).collect::<String>(),"cwd":job.cwd.to_string_lossy().chars().take(512).collect::<String>(),"run":{"started_at":job.run.started_at,"ended_at":job.run.ended_at}})
+    json!({
+        "job_id": job.job_id, "title": job.title, "session": job.session, "origin": job.origin,
+        "run_id": job.run_id, "sequence": job.sequence, "queue": job.queue, "status": job.status,
+        "created_at": job.created_at, "updated_at": job.updated_at,
+        "cancel_requested": job.cancel_requested, "exit_code": job.exit_code,
+        "command_kind": command_kind, "background_server": job.background_server,
+        "command_preview": preview.chars().take(256).collect::<String>(),
+        "cwd": job.cwd.to_string_lossy().chars().take(512).collect::<String>(),
+        "run": {"started_at": job.run.started_at, "ended_at": job.run.ended_at}
+    })
 }

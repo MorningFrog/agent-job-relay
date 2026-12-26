@@ -17,6 +17,7 @@ import {
   elapsed,
   command,
   taskTitle,
+  taskType,
   submittingSession,
   ruleSummary,
 } from "./view.js";
@@ -553,7 +554,7 @@ export default function App() {
                         aria-controls={
                           selected === j.job_id ? "task-detail" : undefined
                         }
-                        aria-label={`${taskTitle(j, t)} · ${t(names[j.status]) || j.status} · ${submittingSession(j, t)}`}
+                        aria-label={`${taskTitle(j, t)} · ${taskType(j, t)} · ${t(names[j.status]) || j.status} · ${submittingSession(j, t)}`}
                         onClick={() =>
                           compact && selected === j.job_id
                             ? closeDetail()
@@ -568,7 +569,8 @@ export default function App() {
                             <strong title={taskTitle(j, t)}>{taskTitle(j, t)}</strong>
                             {j.command_kind === "remote" && <small title={command(j, t)}>{command(j, t)}</small>}
                             <small title={j.cwd}>{j.cwd}</small>
-                            <small className="task-origin" title={submittingSession(j, t)}><code>{j.job_id.slice(0, 8)}</code> · <bdi>{submittingSession(j, t)}</bdi></small>
+                            <small className="task-origin" title={submittingSession(j, t)}><bdi>{submittingSession(j, t)}</bdi></small>
+                            <span className="task-meta"><span className="task-type">{taskType(j, t)}</span><code>{j.job_id.slice(0, 8)}</code></span>
                           </span>
                         </span>
                         <Badge status={j.status} />

@@ -70,10 +70,25 @@ const shorten = (text, limit) => {
   const chars = Array.from(text);
   return chars.length > limit ? `${chars.slice(0, limit - 1).join("")}…` : text;
 };
+export function taskType(job, t = english) {
+  switch (job.command_kind ?? job.command?.kind) {
+    case "exec":
+    case "shell":
+      return job.background_server ? t("Background server") : t("Local task");
+    case "remote": return t("Remote task");
+    case "github_actions": return t("GitHub Actions");
+    case "agent": return t("AI delegation");
+    case "retired_observation": return t("Retired workflow observation");
+    default: return t("Unknown task type");
+  }
+}
+
 export function submittingSession(job, t = english) {
   if (!job.session) return t("No session");
   const { agent_kind, session_id } = job.origin || {};
-  return agent_kind && session_id ? `${agent_kind} · ${session_id}` : job.session;
+  const agent = { codex_desktop: "ChatGPT Desktop", codex_cli: "Codex CLI", "claude-code": "Claude Code" };
+  const name = Object.hasOwn(agent, agent_kind) ? agent[agent_kind] : agent_kind;
+  return name && session_id ? `${name} · ${session_id}` : job.session;
 }
 
 export const taskTitle = (job, t = english) => {

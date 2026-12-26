@@ -5,7 +5,7 @@ import React from "react";
 import { renderToStaticMarkup as renderMarkup } from "react-dom/server";
 import { createServer } from "vite";
 import { translator } from "./i18n.js";
-import { age, command, elapsed, taskTitle } from "./view.js";
+import { age, command, elapsed, taskTitle, taskType } from "./view.js";
 
 const server = await createServer({
   root: fileURLToPath(new URL("../", import.meta.url)),
@@ -407,6 +407,23 @@ test("goal diagnostics correlate the feedback delivery and escape recorded failu
   assert.ok(!html.includes("<script>"));
 });
 
+test("summary and detail use the same type and never guess a server from command text", () => {
+  for (const [kind, background_server, label, translation] of [
+    ["exec", false, "Local task", "本地任务"],
+    ["shell", true, "Background server", "后台服务器"],
+    ["remote", false, "Remote task", "远程任务"],
+    ["github_actions", false, "GitHub Actions", "GitHub Actions"],
+    ["agent", false, "AI delegation", "AI 任务委托"],
+    ["retired_observation", false, "Retired workflow observation", "已停用的工作流观察"],
+  ]) {
+    const summary = { command_kind: kind, background_server, command_preview: "python -m http.server" };
+    const detail = { command: { kind }, background_server };
+    assert.equal(taskType(summary), label);
+    assert.equal(taskType(detail), label);
+    assert.equal(taskType(summary, chinese), translation);
+  }
+});
+
 test("task details show the original chat and offer filtering only for bound jobs", () => {
   const render = fields => renderToStaticMarkup(React.createElement(TaskDetail, {
     selected: "job", tab: "output", streamName: "stdout",
@@ -415,7 +432,7 @@ test("task details show the original chat and offer filtering only for bound job
   const bound = render({ session: "original-key", origin: {
     agent_kind: "codex_desktop", host_id: "desktop-host", session_id: "chat<1>",
   } });
-  for (const label of ["codex_desktop", "chat&lt;1&gt;", "original-key", "desktop-host", "查看此会话的任务"])
+  for (const label of ["ChatGPT Desktop", "chat&lt;1&gt;", "original-key", "desktop-host", "查看此会话的任务"])
     assert.ok(bound.includes(label), label);
   const unbound = render({ session: null });
   assert.ok(unbound.includes("未绑定会话"));

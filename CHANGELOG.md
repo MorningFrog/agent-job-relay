@@ -7,6 +7,7 @@ All notable changes to AgentJobRelay are documented in this file. The format fol
 ### Added
 
 - See which session submitted a task and filter job history by registration or chat across reconnects in the Web UI, CLI and MCP.
+- The Web UI labels local tasks, remote tasks, GitHub Actions and AI delegations. Mark a local server with `--background-server` or `spec.background_server`.
 
 ## [0.3.2] - 2026-12-26
 

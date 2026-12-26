@@ -294,6 +294,7 @@ impl Fixture {
     }
     fn spec(&self, key: &str) -> StartSpec {
         StartSpec {
+            background_server: false,
             title: None,
             command: CommandSpec::Exec {
                 program: "true".into(),

@@ -223,6 +223,7 @@ mod tests {
         let target = id();
         let job = store
             .start(StartSpec {
+                background_server: false,
                 title: None,
                 command: CommandSpec::Remote {
                     remote: Box::new(RemoteSpec {

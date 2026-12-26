@@ -17,6 +17,7 @@ async fn fixture() -> (tempfile::TempDir, Store, StartSpec) {
     let store = Store::new(config);
     store.init().await.unwrap();
     let spec = StartSpec {
+        background_server: false,
         title: Some("检索早期任务".into()),
         command: CommandSpec::Exec {
             program: "never-execute".into(),
@@ -221,6 +222,15 @@ async fn remote_command_search_and_summaries_preserve_hot_and_archived_intent() 
                 },
             }),
         };
+        outer.background_server = true;
+        assert!(
+            outer
+                .validate()
+                .unwrap_err()
+                .to_string()
+                .contains("background_server")
+        );
+        outer.background_server = false;
         let job = store.start(outer).await.unwrap();
         store
             .finish(

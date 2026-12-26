@@ -42,6 +42,7 @@ impl Fixture {
     async fn job(&self, key: &str) -> Job {
         self.store
             .start(StartSpec {
+                background_server: false,
                 title: None,
                 command: CommandSpec::Exec {
                     program: "true".into(),
@@ -501,6 +502,7 @@ impl Fixture {
     async fn job_result_missing(&self) -> anyhow::Result<Job> {
         self.store
             .start(StartSpec {
+                background_server: false,
                 title: None,
                 command: CommandSpec::Exec {
                     program: "true".into(),
@@ -559,6 +561,7 @@ async fn version_one_database_upgrades_without_losing_job_or_run() {
     let j = id();
     let r = id();
     let spec = StartSpec {
+        background_server: false,
         title: None,
         command: CommandSpec::Exec {
             program: "true".into(),
@@ -648,6 +651,7 @@ async fn status_has_reserved_capacity_when_all_writer_workers_are_busy() {
     let job = f
         .store
         .start(StartSpec {
+            background_server: false,
             title: None,
             command: CommandSpec::Exec {
                 program: "true".into(),

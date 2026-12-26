@@ -465,6 +465,7 @@ pub fn read_job(db: &Connection, j: &str) -> Result<Job> {
         },
         queue,
         title: spec.title,
+        background_server: spec.background_server,
         run,
         sequence,
         job_id,

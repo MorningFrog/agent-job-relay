@@ -22,6 +22,7 @@ async fn fixture() -> (tempfile::TempDir, Store, StartSpec) {
     let store = Store::new(config);
     store.init().await.unwrap();
     let spec = StartSpec {
+        background_server: false,
         title: None,
         command: CommandSpec::Exec {
             program: "must-never-execute".into(),
@@ -218,6 +219,7 @@ mod native {
         }
         async fn start(&self, script: &str, rules: Vec<RuleSpec>) -> String {
             let spec = StartSpec {
+                background_server: false,
                 title: None,
                 command: CommandSpec::Shell {
                     interpreter: "/bin/sh".into(),
@@ -299,6 +301,7 @@ mod native {
             .await
             .unwrap();
         let spec = StartSpec {
+            background_server: false,
             title:None,command:CommandSpec::Shell {interpreter:"/bin/sh".into(),script:format!(r#"
 printf 'launch\n' >> launches
 printf '%s' '{OUTPUT}'
@@ -520,6 +523,7 @@ while [ ! -f release ]; do sleep .05; done
             );
             policy.notify_agent = true;
             let spec = StartSpec {
+                background_server: false,
                 title: None,
                 command: CommandSpec::Shell {
                     interpreter: "/bin/sh".into(),
@@ -686,6 +690,7 @@ while [ ! -f release ]; do sleep .05; done
         .join("examples/progress_checker.py");
         let job = store
             .start(StartSpec {
+                background_server: false,
                 title: None,
                 command: CommandSpec::Exec {
                     program: "python3".into(),

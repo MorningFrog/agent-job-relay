@@ -17,6 +17,7 @@ async fn disk_pressure_refuses_only_new_admissions_and_keeps_original_runs_and_c
     let store = Store::new(config);
     store.init().await.unwrap();
     let spec = StartSpec {
+        background_server: false,
         title: None,
         command: CommandSpec::Exec {
             program: "never-execute".into(),
