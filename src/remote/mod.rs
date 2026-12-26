@@ -2,6 +2,7 @@
 mod actions;
 mod feedback;
 mod observer;
+mod pacing;
 mod protocol;
 mod transport;
 

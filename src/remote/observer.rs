@@ -128,6 +128,7 @@ pub async fn observe(config: &Config, store: &Store, job: &Job, spec: &StartSpec
         logs.push(file);
     }
     let mut failures = 0u32;
+    let mut pacing = super::pacing::Clock::new();
     let mut next = tokio::time::Instant::now();
     let mut last_stop: Option<(RunRef, u32)> = None;
     let mut observed_cancel = None;
@@ -170,7 +171,28 @@ pub async fn observe(config: &Config, store: &Store, job: &Job, spec: &StartSpec
             observed_cancel = Some(grace);
             next = tokio::time::Instant::now();
         }
-        if tokio::time::Instant::now() >= next {
+        let mut due = tokio::time::Instant::now() >= next;
+        if let CommandSpec::GithubActions { workflow } = &spec.command {
+            if due {
+                if let Some(delay) = pacing.wait_for_status(store, workflow).await? {
+                    due = false;
+                    next = tokio::time::Instant::now() + delay;
+                }
+            } else if failures == 0
+                && external["workflow"].is_object()
+                && pacing.next_detail <= tokio::time::Instant::now()
+            {
+                super::actions::details(
+                    store,
+                    workflow,
+                    &spec.cwd,
+                    &mut pacing,
+                    &mut external["workflow"],
+                )
+                .await;
+            }
+        }
+        if due {
             let mut catch_up = false;
             let mut feedback_page = None;
             let result: Result<Option<Outcome>> = async {
@@ -235,9 +257,17 @@ pub async fn observe(config: &Config, store: &Store, job: &Job, spec: &StartSpec
                         Ok(None)
                     }
                     CommandSpec::GithubActions { workflow } => {
-                        let sample = super::actions::sample(workflow, &spec.cwd).await?;
+                        let mut sample = super::actions::sample(store, workflow, &spec.cwd).await?;
                         let state = super::actions::terminal_state(&sample);
                         let detail = format!("workflow attempt observed: {} ({})", sample["conclusion"].as_str().unwrap_or("pending"), sample["url"].as_str().unwrap_or(""));
+                        if state.is_none() {
+                            for key in ["jobs", "jobs_sampled_at", "jobs_error"] {
+                                if let Some(value) = external["workflow"].get(key) {
+                                    sample[key] = value.clone();
+                                }
+                            }
+                        }
+                        super::actions::details(store, workflow, &spec.cwd, &mut pacing, &mut sample).await;
                         external["workflow"] = sample;
                         Ok(state.map(|state| (state, None, None, detail)))
                     }
@@ -282,21 +312,16 @@ pub async fn observe(config: &Config, store: &Store, job: &Job, spec: &StartSpec
                     .finish(job.job_id.clone(), state, code, signal, detail)
                     .await;
             }
-            let seconds = if failures == 0 {
-                if matches!(spec.command, CommandSpec::GithubActions { .. }) {
-                    5
-                } else {
-                    1
-                }
+            let delay = if failures > 0 {
+                Duration::from_secs((1u64 << failures.min(6)).min(60))
+            } else if catch_up {
+                Duration::ZERO
+            } else if matches!(spec.command, CommandSpec::GithubActions { .. }) {
+                pacing.status_interval
             } else {
-                (1u64 << failures.min(6)).min(60)
+                Duration::from_secs(1)
             };
-            next = tokio::time::Instant::now()
-                + if failures == 0 && catch_up {
-                    Duration::ZERO
-                } else {
-                    Duration::from_secs(seconds)
-                };
+            next = tokio::time::Instant::now() + delay;
         }
         let pending = live
             .lock()

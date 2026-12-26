@@ -1,25 +1,56 @@
-use super::{ActionsSpec, transport};
+use super::{ActionsSpec, pacing, transport};
+use crate::storage::Store;
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 
-pub(crate) async fn sample(spec: &ActionsSpec, cwd: &std::path::Path) -> Result<Value> {
+pub(crate) async fn sample(
+    store: &Store,
+    spec: &ActionsSpec,
+    cwd: &std::path::Path,
+) -> Result<Value> {
     spec.validate()?;
     // The attempt endpoint cannot silently select a newer rerun.
     let path = format!(
         "repos/{}/actions/runs/{}/attempts/{}",
         spec.repository, spec.run_id, spec.attempt
     );
-    let value = api(spec, cwd, path).await?;
-    let mut sample = workflow(spec, &value)?;
-    // Optional detail must never hide authoritative run completion or imply failure.
-    match jobs(spec, cwd).await {
-        Ok(progress) => sample["jobs"] = progress,
-        Err(error) => sample["jobs_error"] = json!(format!("{error:#}")),
-    }
-    Ok(sample)
+    let value = api(store, spec, cwd, path).await?;
+    workflow(spec, &value)
 }
 
-async fn api(spec: &ActionsSpec, cwd: &std::path::Path, path: String) -> Result<Value> {
+pub(super) async fn details(
+    store: &Store,
+    spec: &ActionsSpec,
+    cwd: &std::path::Path,
+    clock: &mut pacing::Clock,
+    sample: &mut Value,
+) {
+    match clock.detail_due(store, spec).await {
+        Ok(false) => return,
+        Ok(true) => {}
+        Err(e) => {
+            sample["jobs_error"] = json!(e.to_string());
+            return;
+        }
+    }
+
+    // Optional detail must never hide authoritative run completion or imply failure.
+    match jobs(store, spec, cwd).await {
+        Ok(progress) => {
+            sample["jobs_sampled_at"] = json!(crate::core::now());
+            sample.as_object_mut().unwrap().remove("jobs_error");
+            sample["jobs"] = progress;
+        }
+        Err(error) => sample["jobs_error"] = json!(format!("{error:#}")),
+    }
+}
+
+async fn api(
+    store: &Store,
+    spec: &ActionsSpec,
+    cwd: &std::path::Path,
+    path: String,
+) -> Result<Value> {
     let args = vec![
         "api".into(),
         "--hostname".into(),
@@ -35,6 +66,7 @@ async fn api(spec: &ActionsSpec, cwd: &std::path::Path, path: String) -> Result<
     if !exit.success() {
         let errors = String::from_utf8_lossy(&errors).to_ascii_lowercase();
         let kind = if errors.contains("rate limit") || errors.contains("429") {
+            pacing::cooldown(store, spec).await?;
             "rate_limited"
         } else if errors.contains("401") || errors.contains("403") || errors.contains("auth login")
         {
@@ -110,9 +142,10 @@ fn workflow(spec: &ActionsSpec, value: &Value) -> Result<Value> {
     )
 }
 
-async fn jobs(spec: &ActionsSpec, cwd: &std::path::Path) -> Result<Value> {
+async fn jobs(store: &Store, spec: &ActionsSpec, cwd: &std::path::Path) -> Result<Value> {
     // One bounded page; large matrices remain accessible through the attempt link.
     let value = api(
+        store,
         spec,
         cwd,
         format!(
