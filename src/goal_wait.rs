@@ -110,7 +110,7 @@ fn brief(db: &Connection, id: &str) -> Result<Value> {
         value["late_pause"] = json!({"status":"confirmation_expired","sealed_revision":record.revision-1,
             "timeout_revision":record.revision,"deadline_ms":record.expires});
         value["next_step"] = json!(
-            "Keep paused, or check the original native confirmation with goal-wait --recover-paused --turn-id and --check-only. Do not pause or submit again."
+            "Keep paused by default. To verify the original native confirmation, run goal-wait <id> --recover-paused --turn-id <turn> --expected-revision <revision> --check-only. Do not pause or submit again."
         );
     }
     value["diagnostics"] = diagnostics::summarize(db, &record, &value)?;

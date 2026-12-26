@@ -99,6 +99,7 @@ pub enum Request {
         #[serde(default)]
         query: crate::search::TaskQuery,
         before: Option<i64>,
+        #[schemars(range(min = 1, max = 100))]
         #[serde(default = "default_limit")]
         limit: u32,
     },
@@ -127,8 +128,10 @@ pub enum Request {
     },
     Stop {
         job_id: String,
+        #[schemars(range(max = 300))]
         #[serde(default = "crate::monitor::default_grace")]
         grace_seconds: u32,
+        #[schemars(range(max = 30))]
         #[serde(default)]
         wait_seconds: u32,
     },
@@ -173,6 +176,7 @@ pub enum Request {
         job_id: String,
         #[serde(default)]
         after: i64,
+        #[schemars(range(min = 1, max = 30))]
         #[serde(default = "default_wait")]
         seconds: u32,
     },

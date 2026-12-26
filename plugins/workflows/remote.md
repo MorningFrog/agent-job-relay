@@ -1,5 +1,31 @@
-Use spec.command.kind=remote with the configured target and pinned launch or attach intent. Remote cwd, env and rules belong in remote.intent.spec on launch. Preserve origin IDs, durable launch keys and exact target/run/attempt across reconnects. Retry the original submission key/spec after response loss. Transport loss is not a remote outcome. Only controlled runs can be stopped; stopping read-only observation leaves the external run active.
+Use the binding and receipt steps in `instructions delegate`. Check `job_doctor` for remote_execution or github_actions_observation. Use one of these objects as `spec.command` with the actual target details.
 
-For GitHub Actions use kind=github_actions with a fixed workflow attempt. This observation is read-only. Keep credentials in the configured environment/token references.
+## Remote task
 
-For direct native remote feedback require origin Doctor remote_alert_feedback=true. Configure remote rules in remote.intent.spec.monitor_rules with notify_agent=false and an outer origin spec.monitor_rules entry {condition:{kind:"remote_alert",rule_id:null,cooldown_seconds:600},action:"alert",notify_agent:true} with the actual caller binding. Optional rule_id selects one remote rule. Live edits require the observer capability. Remote alerts preserve original provenance and are coalesced/bounded; they cannot grant Goal/stop authority or choose the chat. Honor completion-only and Goal feedback authorization. Use job_inspect remote_feedback for evidence if the notification is insufficient.
+Pin the target_id from `remote init` and the configured transport. Put remote cwd, env and runner rules in remote.intent.spec. Omit session and idempotency_key inside the launch. The origin manages both.
+
+```json
+{"kind":"remote","remote":{"target_id":"<target-id>","transport":{"program":"ssh","args":["-T","-o","BatchMode=yes","-o","StrictHostKeyChecking=yes","<host-alias>","<fixed-remote-serve-command>"]},"intent":{"kind":"launch","spec":{"cwd":"<absolute-remote-directory>","command":{"kind":"exec","program":"cargo","args":["test"]}}}}}
+```
+
+To observe an existing remote run, replace intent with `{"kind":"attach","run":{"job_id":"<remote-job>","run_id":"<remote-run>","attempt":1}}` using its exact attempt. Stopping read-only observation leaves the target running. Only explicitly controlled attachments can request remote cancellation.
+
+Keep the original IDs, key and inputs across reconnects. Transport loss leaves the remote outcome unknown. Require exact target/run/attempt evidence.
+
+## GitHub Actions
+
+Pin a workflow attempt. Observation is read-only. Keep credentials in the configured environment or token references.
+
+```json
+{"kind":"github_actions","workflow":{"repository":"owner/repository","run_id":123,"attempt":1}}
+```
+
+## Forward remote alerts
+
+Require origin job_doctor.remote_alert_feedback, authorized feedback and the caller binding. Configure remote runner rules with notify_agent=false. Add this rule to the outer spec.monitor_rules.
+
+```json
+{"condition":{"kind":"remote_alert","rule_id":null,"cooldown_seconds":600},"action":"alert","notify_agent":true}
+```
+
+Set rule_id to select one remote rule. Live edits require observer support. Remote alerts carry bounded evidence and may be coalesced. They never select a chat or grant Goal or stop authority. Read job_inspect remote_feedback for missing evidence.

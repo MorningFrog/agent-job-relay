@@ -133,15 +133,23 @@ impl CommandSpec {
 #[serde(deny_unknown_fields)]
 pub struct StartSpec {
     pub command: CommandSpec,
+    /// Absolute working directory. A caller binding supplies it when omitted.
     pub cwd: PathBuf,
     #[serde(default)]
     pub env: BTreeMap<String, String>,
+    /// Execution limit from launch, excluding time in the queue.
+    #[schemars(range(min = 1, max = 604800))]
     pub timeout_seconds: Option<u64>,
-    /// Maximum queue wait: omitted defaults to 24 hours; zero rejects when full.
+    /// Queue wait defaults to 24 hours. Zero rejects when full.
+    #[schemars(range(max = 604800))]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub queue_timeout_seconds: Option<u64>,
+    /// Original registration key. Omit when passing binding.
     pub session: Option<String>,
+    /// Stable key of 1–128 bytes. Retry unchanged inputs only.
+    #[schemars(length(min = 1, max = 128))]
     pub idempotency_key: Option<String>,
+    #[schemars(length(max = 16))]
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub monitor_rules: Vec<crate::monitor::RuleSpec>,
     /// Short task purpose for people reading the task manager (1..80 characters).

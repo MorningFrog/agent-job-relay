@@ -91,6 +91,7 @@ pub struct Target {
 #[serde(deny_unknown_fields)]
 pub struct Task {
     /// Only attest an explicit user request for this target, context and permissions.
+    #[schemars(extend("const" = true))]
     pub user_authorized: bool,
     #[serde(default)]
     pub target: Target,

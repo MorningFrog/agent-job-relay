@@ -69,9 +69,9 @@ pub(super) enum Commands {
         #[arg(long)]
         original_version: Option<String>,
     },
-    /// Read the runtime guidance index or one topic without starting a daemon
+    /// Read the agent guide in the JSON workflow field without starting a daemon
     Instructions {
-        /// delegate, goal, feedback, remote or recovery
+        /// delegate, manage, ai, panel, goal, feedback, remote or recovery
         topic: Option<String>,
     },
     /// Provision a remote identity or handle an authenticated stdio request
