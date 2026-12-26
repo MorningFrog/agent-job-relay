@@ -199,6 +199,78 @@ async fn history_search_reaches_cold_records_after_empty_pages_and_preserves_sta
 }
 
 #[tokio::test]
+async fn search_combines_type_and_state_sets_across_live_and_archived_pages() {
+    let (_dir, store, mut spec) = fixture().await;
+    let old = store.start(spec.clone()).await.unwrap();
+    store
+        .finish(
+            old.job_id.clone(),
+            "failed",
+            Some(1),
+            None,
+            "fixture".into(),
+        )
+        .await
+        .unwrap();
+    store
+        .data_policy(
+            Some(agent_job_relay::maintenance::Policy {
+                archive_after_days: 0,
+                ..Default::default()
+            }),
+            true,
+        )
+        .await
+        .unwrap();
+    store.maintain(true).await.unwrap();
+    assert_eq!(store.data_status().await.unwrap()["archived_jobs"], 1);
+    let completed = store.start(spec.clone()).await.unwrap();
+    store
+        .finish(
+            completed.job_id,
+            "completed",
+            Some(0),
+            None,
+            "fixture".into(),
+        )
+        .await
+        .unwrap();
+    spec.background_server = true;
+    let server = store.start(spec).await.unwrap();
+    let search = |query: Value, before: Option<i64>| {
+        let request: Request = serde_json::from_value(json!({
+            "op":"search", "query":query, "before":before, "limit":1
+        }))
+        .unwrap();
+        ipc::dispatch(&store, request)
+    };
+    let mixed =
+        json!({"statuses":[server.status,"failed"],"task_types":["local","background_server"]});
+    let first = search(mixed.clone(), None).await.unwrap();
+    assert_eq!(first["jobs"][0]["job_id"], server.job_id);
+    let second = search(mixed.clone(), first["next_cursor"].as_i64())
+        .await
+        .unwrap();
+    assert_eq!(second["jobs"][0]["job_id"], old.job_id);
+    let active = search(
+        json!({"statuses":["queued","launching","running"],"task_types":["local","remote"]}),
+        None,
+    )
+    .await
+    .unwrap();
+    assert_eq!(active["scanned"], 1);
+    assert_eq!(active["jobs"], json!([]));
+    for invalid in [
+        json!({"statuses":[]}),
+        json!({"task_types":[]}),
+        json!({"status":"failed","statuses":["failed"]}),
+        json!({"task_type":"local","task_types":["local"]}),
+    ] {
+        assert!(search(invalid, None).await.is_err());
+    }
+}
+
+#[tokio::test]
 async fn batch_stop_rolls_back_stale_selections_and_skips_finished_runs() {
     let (_dir, store, mut spec) = fixture().await;
     let finished = store.start(spec.clone()).await.unwrap();

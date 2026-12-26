@@ -38,6 +38,8 @@ Official rmcp 3.7 stdio server, pure stdout protocol and stderr diagnostics, 128
 
 In Relay 0.4.0+, `query.task_type` accepts the [task categories](runtime-monitoring.md#review-and-stop-several-tasks) returned by search. Queries for `active`, `queued`, `launching` or `running` read only active records. Each summary marks `observation_only` to distinguish read-only observation from controlled work.
 
+The development build also accepts `task_types` (1–6 categories) and `statuses` (1–8 exact states). Use the singular or plural field for each filter. For example, `{"query":{"task_types":["local","remote"],"statuses":["failed","timeout"]}}` returns local or remote tasks that failed or timed out. Omit a filter to include all values.
+
 `job_stop_batch` (IPC `stop_batch`, Doctor `batch_stop=true`) takes 1–100 distinct `runs` with exact local `job_id` and `run_id` and optional `grace_seconds` (0–300, default 5). One transaction validates the selection and records the same manual requests as `job_stop`. Any mismatch rolls back all requests. Ordered `results` carry the IDs, `status`, `observation_only` and `stop_outcome`. A request may already be terminal or remain pending while a runner stops. A controlled remote stop still requires exact-run evidence.
 
 The optional immutable `spec.background_server` flag labels local `exec` and `shell` jobs in Relay 0.4.0+. The default false value is omitted from stored specs to preserve existing idempotency keys. Older runtimes reject specs containing this field.

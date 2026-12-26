@@ -21,8 +21,16 @@ pub struct TaskQuery {
     pub origin: Option<crate::session::JobOrigin>,
     /// Use active for queued, launching and running jobs, or an exact job status.
     pub status: Option<String>,
+    /// Match any of these exact states instead of status.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(length(min = 1, max = 8))]
+    pub statuses: Option<Vec<JobState>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub task_type: Option<TaskType>,
+    /// Match any of these categories instead of task_type.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(length(min = 1, max = 6))]
+    pub task_types: Option<Vec<TaskType>>,
     /// Case-insensitive directory substring.
     pub cwd: Option<String>,
     /// Inclusive Unix timestamp in milliseconds.
@@ -61,6 +69,14 @@ impl TaskQuery {
                 "invalid search status"
             );
         }
+        if let Some(statuses) = &self.statuses {
+            ensure!(self.status.is_none(), "choose status or statuses");
+            ensure!((1..=8).contains(&statuses.len()), "choose 1..8 statuses");
+        }
+        if let Some(types) = &self.task_types {
+            ensure!(self.task_type.is_none(), "choose task_type or task_types");
+            ensure!((1..=6).contains(&types.len()), "choose 1..6 task types");
+        }
         ensure!(
             self.created_after.is_none_or(|t| t >= 0) && self.created_before.is_none_or(|t| t >= 0),
             "search timestamps must be nonnegative milliseconds"
@@ -73,8 +89,26 @@ impl TaskQuery {
         );
         Ok(())
     }
+    fn active_only(&self) -> bool {
+        matches!(
+            self.status.as_deref(),
+            Some("active" | "queued" | "launching" | "running")
+        ) || self
+            .statuses
+            .as_ref()
+            .is_some_and(|states| states.iter().all(|state| !state.is_terminal()))
+    }
     fn matches(&self, job: &Job, origin: Option<&crate::session::JobOrigin>) -> bool {
-        if self.task_type.is_some_and(|kind| job.task_type() != kind) {
+        if self.task_type.is_some_and(|kind| job.task_type() != kind)
+            || self
+                .task_types
+                .as_ref()
+                .is_some_and(|types| !types.contains(&job.task_type()))
+            || self
+                .statuses
+                .as_ref()
+                .is_some_and(|states| !states.contains(&job.status))
+        {
             return false;
         }
         if self.same_chat || self.origin.is_some() {
@@ -195,10 +229,10 @@ impl Store {
             };
             // Active work cannot be archived. Skip terminal history entirely,
             // including when a long-running service predates many short jobs.
-            let source = match query.status.as_deref() {
-                Some("active" | "queued" | "launching" | "running") =>
-                    "SELECT id,rowid AS sequence FROM jobs WHERE status IN ('queued','launching','running')",
-                _ => "SELECT id,rowid AS sequence FROM jobs UNION ALL SELECT id,sequence FROM archive_jobs",
+            let source = if query.active_only() {
+                "SELECT id,rowid AS sequence FROM jobs WHERE status IN ('queued','launching','running')"
+            } else {
+                "SELECT id,rowid AS sequence FROM jobs UNION ALL SELECT id,sequence FROM archive_jobs"
             };
             let mut q = tx.prepare(&format!("SELECT id,sequence FROM ({source}) WHERE {order} LIMIT 129"))?;
             let rows = q.query_map(params![cursor], |r| Ok((r.get::<_,String>(0)?, r.get::<_,i64>(1)?)))?

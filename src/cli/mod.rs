@@ -858,6 +858,7 @@ pub(super) async fn run() -> Result<()> {
                         cwd,
                         created_after,
                         created_before,
+                        ..Default::default()
                     },
                     before,
                     limit,

@@ -1,9 +1,10 @@
 use anyhow::{Result, bail};
+use rmcp::schemars;
 use serde::{Deserialize, Serialize};
 
 /// The persisted/wire vocabulary stays stable; unknown execution states fail
 /// at decoding instead of silently behaving like an active job.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum JobState {
     Queued,
