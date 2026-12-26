@@ -1,6 +1,6 @@
 {
   "name": "agent-job-relay",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "AI delegation and durable local background jobs for Linux/Windows Desktop/Codex chats.",
   "author": {
     "name": "MorningFrog",

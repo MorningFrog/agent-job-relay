@@ -92,7 +92,7 @@ Shared-host MCP rejects `wake_me=true` and `job_connect_session` because its pro
 
 ## Use Codex Persistent mode
 
-In [Persistent mode (∞)](https://learn.chatgpt.com/docs/long-running-work), Codex can keep one turn open. In the development build, use the ordinary binding when `ajr connect` reports `status=ready`, `goal_state_verified=true`, `goal_status=null` and no outstanding handoff. No pause permission is needed. Always follow a returned [native Goal](../GLOSSARY.md) handoff, regardless of the mode or the slash command used to enter it.
+In [Persistent mode (∞)](https://learn.chatgpt.com/docs/long-running-work), Codex can keep one turn open. With Relay 0.3.2+, use the ordinary binding when `ajr connect` reports `status=ready`, `goal_state_verified=true`, `goal_status=null` and no outstanding handoff. No pause permission is needed. Always follow a returned [native Goal](../GLOSSARY.md) handoff, regardless of the mode or the slash command used to enter it.
 
 With `wake.mode=host`, continue independent work or use the host's interruptible rest. Handle each result once using its Job and Run IDs, even if it arrives during the current turn. Avoid polling or restarting work after a disconnect. If the transport acknowledgement was lost, `delivery_observed` means Relay found the notification in the original chat. It does not prove the Agent acted on it. See [verification limits](live-e2e.md#codex-persistent-mode).
 
