@@ -100,7 +100,9 @@ else process.exit(2);
     old_image = root / "old-image"
     old_image.write_bytes(data)
     old_image.chmod(0o700)
-    command(["ajr", "daemon", "start"], "update-older-daemon")
+    started = json.loads(command(["ajr", "daemon", "start"], "update-older-daemon"))
+    if started["version"] != older or command(["ajr", "--version"], "update-older-cli").strip() != f"agent-job-relay {older}":
+        raise RuntimeError("older fixture must report the same substituted version through CLI and daemon")
     work = root / "continued-work"
     work.mkdir()
     running = json.loads(command(["ajr", "start", "--cwd", work, "--shell", "echo once >> launches; echo ready; while [ ! -f finish ]; do sleep 0.05; done"], "update-running-job"))["job"]
@@ -127,7 +129,7 @@ else process.exit(2);
             database.execute("PRAGMA user_version=11")
             command(["ajr", "update"], "update-schema-refused", expected=1)
             error = (root / "update-schema-refused.stderr").read_text()
-            if not all(text in error for text in ("database schema 11", "requires schema 18", "let tasks finish", "retry ajr update", "No runtime package or host-plugin changes were applied")):
+            if not all(text in error for text in ("database schema 11", f"requires schema {schema}", "let tasks finish", "retry ajr update", "No runtime package or host-plugin changes were applied")):
                 raise RuntimeError("schema refusal did not explain active-task recovery")
             if journal.exists() or "Completed steps remain recorded" in error:
                 raise RuntimeError("preflight refusal invented an unfinished update")

@@ -192,6 +192,10 @@ def main():
         (root / "report.json").write_text(json.dumps(report, indent=2) + "\n")
         print(json.dumps({**report, "report": str(root / "report.json")}))
     finally:
+        # Independent runners survive daemon shutdown, including failed checks.
+        for workspace in ("continued-work", "removal-work"):
+            if (root / workspace).is_dir():
+                (root / workspace / "finish").touch()
         if short_job_id:
             command(["node", cli, "--state-dir", codex_state, "daemon", "stop"], "short-cleanup-stop")
         if cli.exists() and job_id:
