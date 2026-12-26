@@ -31,20 +31,7 @@ pub(super) fn recorded(db: &Connection, wait: &str) -> Result<Option<Value>> {
 }
 
 pub(crate) async fn recover_claim(store: &Store, claim: &Claim) -> Result<bool> {
-    if claim.event["goal_wait_phase"] != "completion" || claim.delivery.attempts <= 1 {
-        return Ok(false);
-    }
-    let delivery = claim.delivery.id.clone();
-    let uncertain = store
-        .read(move |db| {
-            let sql = format!(
-                "SELECT EXISTS(SELECT 1 FROM delivery_attempts WHERE delivery_id=? AND {})",
-                uncertain_attempts()
-            );
-            Ok(db.query_row(&sql, [delivery], |r| r.get::<_, bool>(0))?)
-        })
-        .await?;
-    if !uncertain {
+    if claim.event["goal_wait_phase"] != "completion" || !claim.uncertain_send {
         return Ok(false);
     }
 

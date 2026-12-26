@@ -7,7 +7,7 @@ import { Icon } from "./Icons.jsx";
 const labels = {
   none: "No notifications", pending: "Pending delivery", leased: "Delivering",
   retry_wait: "Waiting to retry", dead_letter: "Notification needs attention", accepted_by_host: "Accepted by host",
-  notification_recorded: "Written to inbox", inbox_only: "Inbox only", cancelled: "Notification closed",
+  notification_recorded: "Notification recorded", delivery_observed: "Found in the original chat", inbox_only: "Inbox only", cancelled: "Notification closed",
 };
 const goalStates = {
   prepared: "Awaiting submission", sealed: "Awaiting pause", pausing: "Handoff in progress", waiting: "Waiting for task results",
@@ -188,18 +188,19 @@ export function NotificationStatus({ detail, token }) {
   const action = recoveryAction(n);
   const hasNextStep = action && (action !== "inspect_results" || goal?.status);
   const attention = attentionActions.has(action) || goal?.status === "attention";
+  const reachedHost = n.status === "accepted_by_host" || n.status === "delivery_observed";
   const deliveryAttention = n.status === "dead_letter" || n.latest_problem?.failure_kind === "rebind_required";
   const counts = Object.entries(n.counts || {}).filter(([, count]) => count > 0);
   const hasHistory = counts.length > 0 || n.latest_problem?.delivery_id || detail.deliveries?.deliveries?.length > 0;
   return <section className="feedback-card" aria-label={t("Notifications and recovery")}>
     <FeedbackHeading icon="bell" title={t("Notifications and recovery")} status={t(labels[n.status]) || n.status || t(labels.none)}
-      tone={deliveryAttention ? "warning" : n.status === "accepted_by_host" ? "success" : undefined} />
-    {(hasNextStep || n.status === "accepted_by_host") && <div className="feedback-body">
+      tone={deliveryAttention ? "warning" : reachedHost ? "success" : undefined} />
+    {(hasNextStep || reachedHost) && <div className="feedback-body">
       {hasNextStep && <div className={`feedback-next${attention ? " warning" : ""}`}>
         <Icon name={attention ? "bell" : "arrow"} size={17} />
         <div><span>{t("Next step")}</span><strong>{t(nextSteps[action]) || t("Check the handoff in the originating chat")}</strong></div>
       </div>}
-      {n.status === "accepted_by_host" && <p className="feedback-muted feedback-agent">{t("Agent continuation is still unverified")}</p>}
+      {reachedHost && <p className="feedback-muted feedback-agent">{t("Agent continuation is still unverified")}</p>}
     </div>}
     {(goal?.status || attentionActions.has(action) || hasHistory) && <div className="feedback-disclosures">
       {goal?.status && <GoalDiagnostics goal={goal} />}

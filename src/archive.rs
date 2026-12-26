@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     io::{Read, Seek, Write},
     path::Path,
 };
@@ -63,11 +63,22 @@ impl Snapshot {
             .filter_map(|e| Some((e["id"].as_str()?, e["kind"].as_str()?)))
             .collect::<BTreeMap<_, _>>();
         let mut counts = BTreeMap::<(String, String), u64>::new();
+        let observed = self.tables["delivery_attempts"]
+            .iter()
+            .filter(|row| row["outcome"] == "delivery_observed")
+            .filter_map(|row| row["delivery_id"].as_str())
+            .collect::<BTreeSet<_>>();
         let mut problem = Value::Null;
         for row in &self.tables["deliveries"] {
             let d = delivery(row)?;
             let kind = kinds.get(d.event_id.as_str()).copied().unwrap_or("unknown");
-            *counts.entry((d.status.clone(), kind.into())).or_default() += 1;
+            let status = if d.status == "notification_recorded" && observed.contains(d.id.as_str())
+            {
+                "delivery_observed"
+            } else {
+                &d.status
+            };
+            *counts.entry((status.into(), kind.into())).or_default() += 1;
             if matches!(d.status.as_str(), "retry_wait" | "dead_letter") {
                 problem = json!({"delivery_id":d.id,"status":d.status,"failure_kind":d.failure_kind,
                     "error":d.last_error,"expires_at":d.expires_at,"next_attempt_at":d.next_attempt_at});

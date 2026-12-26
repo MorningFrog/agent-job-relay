@@ -18,7 +18,12 @@ pub(crate) fn summarize(rows: Vec<(String, String, u64)>, problem: Value) -> Val
 }
 
 pub(crate) fn read(db: &Connection, job: &str) -> Result<Value> {
-    let mut q = db.prepare("SELECT d.status,e.kind,count(*) FROM deliveries d JOIN targets t ON t.id=d.target_id JOIN events e ON e.id=d.event_id WHERE t.job_id=? GROUP BY d.status,e.kind")?;
+    let mut q = db.prepare(
+        "SELECT CASE WHEN d.status='notification_recorded' AND EXISTS(
+             SELECT 1 FROM delivery_attempts a WHERE a.delivery_id=d.id AND a.outcome='delivery_observed'
+         ) THEN 'delivery_observed' ELSE d.status END, e.kind, count(*)
+         FROM deliveries d JOIN targets t ON t.id=d.target_id JOIN events e ON e.id=d.event_id
+         WHERE t.job_id=? GROUP BY 1,2")?;
     let rows = q
         .query_map([job], |r| {
             Ok((r.get(0)?, r.get(1)?, r.get::<_, i64>(2)? as u64))
@@ -47,6 +52,8 @@ pub(crate) fn context(detail: &mut Value) {
         "pending"
     } else if has("accepted_by_host") {
         "accepted_by_host"
+    } else if has("delivery_observed") {
+        "delivery_observed"
     } else if has("notification_recorded") {
         "inbox_only"
     } else if has("cancelled") {
@@ -134,6 +141,10 @@ fn plan(detail: &Value) -> Value {
             Some("accepted_by_host") => (
                 "inspect_results",
                 "The host accepted this notification. Inspect results if handling that event; Agent execution remains unconfirmed and automatic recovery excludes accepted events.",
+            ),
+            Some("delivery_observed") => (
+                "inspect_results",
+                "The original chat contains this notification. Agent execution remains unconfirmed. Use the original results without resubmitting.",
             ),
             Some("inbox_only") => (
                 "inspect_inbox",

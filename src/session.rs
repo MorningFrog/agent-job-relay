@@ -11,7 +11,7 @@ pub enum Adapter {
     DesktopExperimental,
     PluginBridge,
 }
-#[derive(Debug, Clone, Serialize, Deserialize, rmcp::schemars::JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, rmcp::schemars::JsonSchema, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Registration {
     pub agent_kind: String,

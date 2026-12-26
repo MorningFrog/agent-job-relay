@@ -285,6 +285,80 @@ enum DesktopOperation<'a> {
     Probe,
     Deliver(&'a Claim),
     ReadActivity,
+    ReadReceipt,
+}
+
+pub(crate) struct DesktopReceipt {
+    pub turn_id: String,
+    pub item_id: String,
+}
+
+/// After an uncertain ordinary send, the delegation can be a steer deep in
+/// the current turn. Only ask the authenticated destination for recent items.
+pub(crate) async fn desktop_receipt(claim: &Claim) -> Result<Option<DesktopReceipt>> {
+    let session = &claim.session;
+    let r = &session.registration;
+    ensure!(
+        session.connected
+            && session.expires_at > crate::core::now()
+            && r.adapter == Adapter::DesktopExperimental
+            && r.caller_thread_id.as_deref() == Some(r.session_id.as_str())
+            && claim.event["goal_wait_id"].is_null(),
+        "receipt lookup requires an ordinary, live same-chat Desktop binding"
+    );
+    let (snapshot, _) = desktop(session, DesktopOperation::ReadReceipt, true).await?;
+    if snapshot.is_null() {
+        return Ok(None); // The host only advertises sending.
+    }
+    let receipt = match_receipt(&snapshot, &r.session_id, &notification_prompt(&claim.event))?;
+    // A steer accepted during inference may only enter history after the
+    // current model response. An empty page while busy cannot justify a resend.
+    ensure!(
+        receipt.is_some() || snapshot_is_idle(&snapshot, &r.session_id, 2)?,
+        "Desktop send still unconfirmed, waiting for the active turn's delegation record"
+    );
+    Ok(receipt)
+}
+
+fn match_receipt(snapshot: &Value, thread: &str, prompt: &str) -> Result<Option<DesktopReceipt>> {
+    ensure!(
+        snapshot["schemaVersion"] == 1 && snapshot["thread"]["id"] == thread,
+        "Desktop receipt snapshot has an unsupported schema or different chat"
+    );
+    let turns = snapshot["turns"]
+        .as_array()
+        .context("missing receipt turns")?;
+    ensure!(turns.len() <= 2, "too many receipt turns");
+    let envelope = format!(
+        "<codex_delegation>\n  <source_thread_id>{thread}</source_thread_id>\n  <input>{prompt}</input>\n</codex_delegation>"
+    );
+    for turn in turns {
+        let items = turn["items"]
+            .as_array()
+            .context("missing Desktop receipt items")?;
+        ensure!(items.len() <= 32, "too many receipt items");
+        for item in items {
+            if item["type"] == "functionCallOutput"
+                && item["namespace"] == "codex_app"
+                && item["name"] == "send_message_to_thread"
+                && item["truncated"] != true
+                && item["output"]["truncated"] == false
+                && item["output"]["text"] == envelope
+                && let Some(turn_id) = turn["id"]
+                    .as_str()
+                    .filter(|id| !id.is_empty() && id.len() <= 128)
+                && let Some(item_id) = item["id"]
+                    .as_str()
+                    .filter(|id| !id.is_empty() && id.len() <= 128)
+            {
+                return Ok(Some(DesktopReceipt {
+                    turn_id: turn_id.into(),
+                    item_id: item_id.into(),
+                }));
+            }
+        }
+    }
+    Ok(None)
 }
 
 /// Read the owning host, not a separate app-server's always-unloaded runtime.
@@ -297,11 +371,11 @@ pub(crate) async fn desktop_idle(
         "goal restoration requires the original Desktop host"
     );
     let (snapshot, endpoint) = desktop(session, DesktopOperation::ReadActivity, true).await?;
-    let idle = snapshot_is_idle(&snapshot, &session.registration.session_id)?;
+    let idle = snapshot_is_idle(&snapshot, &session.registration.session_id, 1)?;
     Ok((idle, endpoint))
 }
 
-fn snapshot_is_idle(snapshot: &Value, expected_thread: &str) -> Result<bool> {
+fn snapshot_is_idle(snapshot: &Value, expected_thread: &str, turn_limit: usize) -> Result<bool> {
     ensure!(
         snapshot["schemaVersion"] == 1 && snapshot["thread"]["id"] == expected_thread,
         "Desktop activity snapshot has an unsupported schema or different chat"
@@ -315,7 +389,10 @@ fn snapshot_is_idle(snapshot: &Value, expected_thread: &str) -> Result<bool> {
             let turns = snapshot["turns"]
                 .as_array()
                 .context("Desktop activity snapshot has no turn summaries")?;
-            ensure!(turns.len() <= 1, "Desktop returned too many turn summaries");
+            ensure!(
+                turns.len() <= turn_limit,
+                "Desktop returned too many turn summaries"
+            );
             for turn in turns {
                 match turn["status"].as_str() {
                     Some("inProgress") => return Ok(false),
@@ -373,7 +450,16 @@ async fn desktop(
         let require_activity = matches!(operation, DesktopOperation::ReadActivity);
         let (mut stream, verified, preverified_snapshot, next_rpc_id) =
             match open_original_desktop(session, endpoint, require_activity).await {
-                OriginalOpen::Connected { stream, endpoint } => (stream, endpoint, None, 2u32),
+                OriginalOpen::Connected {
+                    stream,
+                    endpoint,
+                    can_read,
+                } => {
+                    if matches!(operation, DesktopOperation::ReadReceipt) && !can_read {
+                        return Ok((Value::Null, endpoint));
+                    }
+                    (stream, endpoint, None, 2u32)
+                }
                 OriginalOpen::HostProtocolError(error) => return Err(error),
                 OriginalOpen::Unavailable(original_error) => {
                     if allow_restart_follow && can_follow_desktop_restart(session) {
@@ -391,11 +477,17 @@ async fn desktop(
             };
         match operation {
             DesktopOperation::Probe => Ok((Value::Null, verified)),
+            DesktopOperation::ReadReceipt => {
+                let snapshot =
+                    read_thread_snapshot(&mut stream, session, next_rpc_id, true).await?;
+                ensure!(snapshot.is_object(), "invalid Desktop receipt snapshot");
+                Ok((snapshot, verified))
+            }
             DesktopOperation::ReadActivity => {
                 let snapshot = if let Some(snapshot) = preverified_snapshot {
                     snapshot
                 } else {
-                    read_thread_snapshot(&mut stream, session, next_rpc_id).await?
+                    read_thread_snapshot(&mut stream, session, next_rpc_id, false).await?
                 };
                 Ok((snapshot, verified))
             }
@@ -440,6 +532,7 @@ enum OriginalOpen {
     Connected {
         stream: crate::platform::ClientStream,
         endpoint: VerifiedDesktopEndpoint,
+        can_read: bool,
     },
     Unavailable(anyhow::Error),
     HostProtocolError(anyhow::Error),
@@ -508,9 +601,10 @@ async fn open_original_desktop(
     )
     .await
     {
-        Ok(Ok(())) => OriginalOpen::Connected {
+        Ok(Ok(can_read)) => OriginalOpen::Connected {
             stream,
             endpoint: VerifiedDesktopEndpoint::new(endpoint.to_path_buf(), identity, false),
+            can_read,
         },
         Ok(Err(error)) => OriginalOpen::HostProtocolError(error),
         Err(_) => OriginalOpen::HostProtocolError(anyhow::anyhow!(
@@ -648,7 +742,7 @@ async fn resolve_restarted_desktop(
                 bail!("original Desktop endpoint already failed");
             }
             check_desktop_catalog(&mut stream, true).await?;
-            let snapshot = read_thread_snapshot(&mut stream, session, 2).await?;
+            let snapshot = read_thread_snapshot(&mut stream, session, 2, false).await?;
             ensure!(
                 snapshot["schemaVersion"] == 1
                     && snapshot["thread"]["id"] == session.registration.session_id,
@@ -703,8 +797,18 @@ async fn read_thread_snapshot(
     stream: &mut crate::platform::ClientStream,
     session: &AgentSession,
     id: u32,
+    receipt: bool,
 ) -> Result<Value> {
     let call_id = crate::core::id();
+    let mut arguments = json!({
+        "threadId": session.registration.session_id,
+        "turnLimit": if receipt { 2 } else { 1 },
+        "includeOutputs": receipt,
+        "maxOutputCharsPerItem": if receipt { 1024 } else { 0 }
+    });
+    if receipt {
+        arguments["itemLimit"] = json!(32);
+    }
     let result = tokio::time::timeout(
         std::time::Duration::from_secs(3),
         rpc(
@@ -718,12 +822,7 @@ async fn read_thread_snapshot(
                 "threadId": session.registration.caller_thread_id,
                 "callId": call_id,
                 "turnId": call_id,
-                "arguments": {
-                    "threadId": session.registration.session_id,
-                    "turnLimit": 1,
-                    "includeOutputs": false,
-                    "maxOutputCharsPerItem": 0
-                }
+                "arguments": arguments
             }),
         ),
     )
@@ -736,7 +835,7 @@ async fn read_thread_snapshot(
 async fn check_desktop_catalog(
     stream: &mut crate::platform::ClientStream,
     require_activity: bool,
-) -> Result<()> {
+) -> Result<bool> {
     let catalog = rpc(stream, 1, "tools/list", json!({"threadStartKind":"all"})).await?;
     let tools = catalog
         .get("tools")
@@ -763,7 +862,7 @@ async fn check_desktop_catalog(
         !require_activity || advertised("read_thread"),
         "Desktop does not advertise read_thread; goal restoration deferred without guessing turn completion"
     );
-    Ok(())
+    Ok(advertised("read_thread"))
 }
 
 pub(crate) fn notification_prompt(event: &Value) -> String {
@@ -783,9 +882,18 @@ pub(crate) fn notification_prompt(event: &Value) -> String {
             coalesced
         );
     }
+    let ordinary_header = || {
+        // Repeated alerts can share a Job/Run. Bind the visible reference to
+        // this event and delivery without putting the transport call ID in chat.
+        use sha2::{Digest, Sha256};
+        let reference = Sha256::digest(format!("{}:{}", event["event_id"], event["delivery_id"]));
+        let reference = format!("{reference:x}");
+        format!("AgentJobRelay event {}.", &reference[..32])
+    };
     if event["action"] == "report_feedback" {
         return format!(
-            "AgentJobRelay event: job {job}, run {run} emitted a monitor alert. Use job_inspect for the evidence, report requested feedback, then yield if still running."
+            "{} Job {job}, run {run} emitted a monitor alert. Use job_inspect for the evidence, report requested feedback once and await the final result if still running.",
+            ordinary_header()
         );
     }
     let mut prompt = if let Some(wait) = wait {
@@ -799,7 +907,7 @@ pub(crate) fn notification_prompt(event: &Value) -> String {
         }
         header
     } else {
-        "AgentJobRelay event:".into()
+        ordinary_header()
     };
     if let Some(results) = event["results"].as_array() {
         for result in results {

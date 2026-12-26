@@ -334,6 +334,21 @@ test("notification recovery prioritizes the original Goal and defers binding com
   assert.ok(binding.includes("original profile") && binding.includes("--apply"));
 });
 
+test("a notification found in chat is distinct from an inbox or a host acknowledgement", () => {
+  const view = React.createElement(TaskDetail, {
+    selected: "job", tab: "feedback", detail: {
+      job: { job_id: "job", status: "completed" },
+      notifications: { status: "delivery_observed", counts: { delivery_observed: 1 },
+        recovery: { plan: { action: "inspect_results" } } },
+    },
+  });
+  const html = renderToStaticMarkup(view, "en");
+  assert.match(html, /Found in the original chat/);
+  assert.match(html, /Agent continuation is still unverified/);
+  assert.doesNotMatch(html, /Inbox only|Accepted by host/);
+  assert.match(renderToStaticMarkup(view), /已在原聊天中找到通知/);
+});
+
 test("a waiting Goal shows one next step and keeps host acceptance distinct from Agent execution", () => {
   const html = renderToStaticMarkup(React.createElement(TaskDetail, {
     selected: "job", tab: "feedback", detail: {

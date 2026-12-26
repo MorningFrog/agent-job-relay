@@ -58,6 +58,7 @@ pub struct Claim {
     pub token: String,
     pub session: AgentSession,
     pub event: Value,
+    pub(crate) uncertain_send: bool,
 }
 impl Store {
     pub async fn deliveries(&self, job: Option<String>, after: i64, limit: u32) -> Result<Value> {
@@ -131,7 +132,11 @@ impl Store {
             event["action"] = json!("report_results");
             event["results"] = json!(crate::output::terminal_results(&tx, &members));
         }
-        tx.commit()?;Ok(Some(Claim{delivery,token,session,event}))
+        let uncertain_send = delivery.attempts > 1
+            && session.registration.adapter == crate::session::Adapter::DesktopExperimental
+            && tx.query_row(&format!("SELECT EXISTS(SELECT 1 FROM delivery_attempts WHERE delivery_id=? AND {})",
+                crate::goal_wait::receipts::uncertain_attempts()), [&d], |r| r.get::<_,bool>(0))?;
+        tx.commit()?;Ok(Some(Claim{delivery,token,session,event,uncertain_send}))
     }).await
     }
     pub async fn complete_claim(&self, c: Claim, outcome: Result<&'static str>) -> Result<bool> {
@@ -171,6 +176,40 @@ impl Store {
             let changed=tx.execute("UPDATE deliveries SET status='cancelled',failure_kind='goal_wait',last_error='goal waiting was cancelled or the goal changed',token=NULL,lease_until=NULL WHERE id=? AND status='leased' AND token=? AND lease_until>?",params![c.delivery.id,c.token,now()])?;
             if changed==1 {tx.execute("UPDATE delivery_attempts SET ended=?,outcome='cancelled',error='goal wait no longer permits notification' WHERE delivery_id=? AND token=? AND ended IS NULL",params![now(),c.delivery.id,c.token])?;}
             tx.commit()?;Ok(())
+        }).await
+    }
+
+    // A typed delegation is independent evidence, never a transport ACK.
+    // Keep only its identifiers. Do not retain the surrounding chat snapshot.
+    async fn record_desktop_receipt(
+        &self,
+        claim: Claim,
+        receipt: crate::adapters::DesktopReceipt,
+    ) -> Result<()> {
+        self.call(move |db| {
+            let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+            let t = now();
+            verify_destination(&tx, &claim, t)?;
+            let current = &claim.session;
+            let d = &claim.delivery;
+            let changed = tx.execute(
+                "UPDATE deliveries SET status='notification_recorded',failure_kind=NULL,last_error=NULL,
+                 token=NULL,lease_until=NULL WHERE id=?1 AND event_id=?2 AND target_id=?3
+                 AND status='leased' AND token=?4 AND lease_until>?5 AND expires>?5
+                 AND EXISTS(SELECT 1 FROM targets WHERE id=?3 AND active=1 AND session_key=?6)",
+                params![d.id,d.event_id,d.target_id,claim.token,t,current.key])?;
+            ensure!(changed == 1, "delivery changed during Desktop receipt lookup");
+            let ended = tx.execute(
+                "UPDATE delivery_attempts SET ended=?,outcome='delivery_observed'
+                 WHERE delivery_id=? AND token=? AND ended IS NULL",
+                params![t,d.id,claim.token])?;
+            ensure!(ended == 1, "Desktop receipt attempt changed");
+            let evidence = json!([{"action":"delivery_observed","delivery_id":d.id,"event_id":d.event_id,
+                "thread_id":current.registration.session_id,"turn_id":receipt.turn_id,"item_id":receipt.item_id}]);
+            tx.execute("INSERT INTO target_recoveries(id,at,from_target,to_target,session_key,details) VALUES(?,?,?,?,?,?)",
+                params![id(),t,d.target_id,d.target_id,current.key,serde_json::to_string(&evidence)?])?;
+            tx.commit()?;
+            Ok(())
         }).await
     }
 }
@@ -298,22 +337,64 @@ async fn deliver_claim(store: Store, mut claim: Claim) -> Result<()> {
         return Ok(());
     }
     let outcome = async {
-        let renewal_budget = if claim.session.registration.adapter == crate::session::Adapter::DesktopExperimental {6} else {3};
-        tokio::time::timeout(std::time::Duration::from_secs(renewal_budget), store.renew_delivery_session(&mut claim)).await.context("delivery session renewal timed out")??;
+        let desktop = claim.session.registration.adapter == crate::session::Adapter::DesktopExperimental;
+        let renewal_budget = if desktop { 6 } else { 3 };
+        tokio::time::timeout(
+            std::time::Duration::from_secs(renewal_budget),
+            store.renew_delivery_session(&mut claim),
+        ).await.context("delivery session renewal timed out")??;
+
+        let registration = &claim.session.registration;
+        if claim.uncertain_send && claim.event["goal_wait_id"].is_null()
+            && registration.caller_thread_id.as_deref() == Some(registration.session_id.as_str())
+            && let Some(receipt) = tokio::time::timeout(
+                std::time::Duration::from_secs(6), crate::adapters::desktop_receipt(&claim)
+            ).await.context("Desktop receipt lookup timed out")??
+        {
+            store.record_desktop_receipt(claim.clone(), receipt).await?;
+            return Ok(None);
+        }
+        // Recheck after any host reads, including an inconclusive receipt lookup.
         let current = claim.clone();
-        let transport_budget = if current.session.registration.adapter == crate::session::Adapter::DesktopExperimental {20_000} else {3_000};
-        anyhow::ensure!(
-            store.read(move |db| Ok(crate::goal_wait::claim_allowed(db, &current)?
-                && db.query_row("SELECT EXISTS(SELECT 1 FROM deliveries WHERE id=? AND status='leased' AND token=? AND lease_until>?)",params![current.delivery.id,current.token,now()+transport_budget],|r|r.get::<_,bool>(0))?)).await?,
-            "notification authorization or delivery lease changed"
-        );
-        if claim.session.registration.adapter==crate::session::Adapter::DesktopExperimental {
-            crate::adapters::deliver(&store.config,&claim).await
+        let transport_budget = if desktop { 20_000 } else { 3_000 };
+        store.read(move |db| {
+            let tx = db.transaction()?;
+            let t = now();
+            verify_destination(&tx, &current, t)?;
+            ensure!(crate::goal_wait::claim_allowed(&tx, &current)?
+                && tx.query_row("SELECT EXISTS(SELECT 1 FROM deliveries d JOIN targets a ON a.id=d.target_id
+                    WHERE d.id=? AND d.status='leased' AND d.token=? AND d.lease_until>? AND d.expires>?
+                    AND a.active=1 AND a.session_key=?)",
+                    params![current.delivery.id,current.token,t+transport_budget,t,current.session.key],
+                    |r|r.get::<_,bool>(0))?, "notification authorization or delivery lease changed");
+            Ok(())
+        }).await?;
+        let send = crate::adapters::deliver(&store.config, &claim);
+        if desktop {
+            send.await.map(Some)
         } else {
-            tokio::time::timeout(std::time::Duration::from_secs(3), crate::adapters::deliver(&store.config,&claim)).await.context("host delivery deadline exceeded (3s)")?
+            tokio::time::timeout(std::time::Duration::from_secs(3), send).await
+                .context("host delivery deadline exceeded (3s)")?.map(Some)
         }
     }.await;
-    store.complete_claim(claim, outcome).await?;
+    if let Some(ack) = outcome.transpose() {
+        store.complete_claim(claim, ack).await?;
+    }
+    Ok(())
+}
+
+fn verify_destination(db: &rusqlite::Connection, claim: &Claim, at: i64) -> Result<()> {
+    let current = read_session(db, &claim.session.key)?;
+    ensure!(
+        current.connected
+            && current.expires_at > at
+            && current.endpoint_identity == claim.session.endpoint_identity
+            && current.registration == claim.session.registration,
+        DeliveryError(
+            FailureKind::RebindRequired,
+            "notification binding changed or expired, refresh the original session"
+        )
+    );
     Ok(())
 }
 

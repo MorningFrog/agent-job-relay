@@ -735,3 +735,135 @@ async fn desktop_restart_follow_fences_wrong_thread_invalidated_ambiguous_and_un
         assert!(sent.lock().unwrap().is_empty());
     }
 }
+
+async fn desktop_call(
+    listener: &tokio::net::UnixListener,
+) -> (tokio::net::UnixStream, serde_json::Value) {
+    let (mut stream, _) = listener.accept().await.unwrap();
+    let list = ipc::read_frame(&mut stream, 65536).await.unwrap();
+    assert_eq!(list["method"], "tools/list");
+    ipc::write_frame(
+        &mut stream,
+        &json!({"jsonrpc":"2.0","id":list["id"],"result":{"tools":[
+            {"namespace":"codex_app","name":"send_message_to_thread"},
+            {"namespace":"codex_app","name":"read_thread"}
+        ]}}),
+    )
+    .await
+    .unwrap();
+    let request = ipc::read_frame(&mut stream, 65536).await.unwrap();
+    (stream, request)
+}
+
+#[tokio::test]
+async fn ordinary_desktop_reclaims_an_uncertain_send_only_with_exact_chat_evidence() {
+    for scenario in [
+        "matched",
+        "busy",
+        "untrusted",
+        "malformed",
+        "missing_items",
+        "wrong_chat",
+        "invalidated",
+        "stale_claim",
+    ] {
+        tokio::time::timeout(Duration::from_secs(8), async {
+            let (dir, s) = store().await;
+            let ep = dir.path().join("receipt.sock");
+            let listener = tokio::net::UnixListener::bind(&ep).unwrap();
+            let mut r = registration(ep, "chat", "owner");
+            r.caller_thread_id = Some(r.session_id.clone());
+            let session = s.register(r).await.unwrap();
+            let c = claim(&s, session.key.clone(), dir.path().into()).await;
+            let job = c.event["job_id"].as_str().unwrap().to_owned();
+            let (lost, send) = tokio::join!(adapters::deliver(&s.config, &c), async {
+                let (stream, request) = desktop_call(&listener).await;
+                drop(stream);
+                request
+            });
+            assert!(lost.is_err());
+            assert_eq!(send["params"]["callId"], c.delivery.id);
+            let prompt = send["params"]["arguments"]["prompt"].as_str().unwrap();
+            assert!(!prompt.contains(&c.delivery.id));
+            // Abandon the leased attempt as if the daemon exited after transmission.
+            s.call(|db| {
+                db.execute("UPDATE deliveries SET lease_until=0", [])?;
+                Ok(())
+            }).await.unwrap();
+            let mut tasks = tokio::task::JoinSet::new();
+            tasks.spawn(agent_job_relay::delivery::worker(s.clone()));
+            let (mut stream, read) = desktop_call(&listener).await;
+            assert_eq!(read["params"]["tool"], "read_thread");
+            assert_eq!(read["params"]["arguments"]["threadId"], "chat");
+            assert_eq!(read["params"]["arguments"]["includeOutputs"], true);
+            let envelope = format!("<codex_delegation>\n  <source_thread_id>chat</source_thread_id>\n  <input>{prompt}</input>\n</codex_delegation>");
+            let matched = json!({"type":"functionCallOutput","id":"steer","namespace":"codex_app",
+                "name":"send_message_to_thread","output":{"text":envelope,"truncated":false}});
+            let mut copied = matched.clone();
+            copied["type"] = json!("agentMessage");
+            let mut clipped = matched.clone();
+            clipped["output"]["truncated"] = json!(true);
+            let mut unrelated = matched.clone();
+            unrelated["output"]["text"] = json!(envelope.replace(&job, &id()));
+            let mut items = vec![copied, clipped, unrelated];
+            if !matches!(scenario, "untrusted" | "busy") {
+                items.push(matched);
+            }
+            let thread = if scenario == "wrong_chat" { "other" } else { "chat" };
+            let (status, phase) = if scenario == "untrusted" { ("idle", "completed") } else { ("active", "inProgress") };
+            let snapshot = match scenario {
+                "malformed" => serde_json::Value::Null,
+                "missing_items" => json!({"schemaVersion":1,"thread":{"id":thread,"status":{"type":"idle"}},
+                    "turns":[{"id":"previous","status":"completed"}]}),
+                _ => json!({"schemaVersion":1,"thread":{"id":thread,"status":{"type":status}},
+                    "turns":[{"id":"active-turn","status":phase,"items":items}]}),
+            };
+            if scenario == "invalidated" {
+                s.invalidate(session.key.clone()).await.unwrap();
+            } else if scenario == "stale_claim" {
+                s.call(|db| {
+                    db.execute("UPDATE deliveries SET status='cancelled',token=NULL", [])?;
+                    Ok(())
+                }).await.unwrap();
+            }
+            ipc::write_frame(&mut stream,&json!({"jsonrpc":"2.0","id":read["id"],"result":{"success":true,
+                "contentItems":[{"type":"inputText","text":snapshot.to_string()}]}})).await.unwrap();
+            drop(stream);
+            if scenario == "untrusted" {
+                let (mut socket, retry) = desktop_call(&listener).await;
+                assert_eq!(retry["params"], send["params"]);
+                ipc::write_frame(&mut socket, &json!({"jsonrpc":"2.0","id":retry["id"],"result":{"success":true}})).await.unwrap();
+            }
+            let detail = loop {
+                let detail = s.inspect(Some(job.clone()), None, 20).await.unwrap();
+                if detail["notifications"]["status"] != "pending" { break detail }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            };
+            let expected = match scenario {
+                "matched" => "delivery_observed",
+                "untrusted" => "accepted_by_host",
+                "stale_claim" => "cancelled",
+                _ => "retry_wait",
+            };
+            assert_eq!(detail["notifications"]["status"], expected, "{scenario}");
+            assert_eq!(detail["notifications"]["agent_execution"], "unconfirmed");
+            assert_eq!(detail["deliveries"]["deliveries"][0]["expires_at"], c.delivery.expires_at);
+            assert!(!s.complete_claim(c.clone(), Ok("accepted_by_host")).await.unwrap());
+            tasks.shutdown().await;
+            if scenario == "matched" {
+                let audit = s.read(|db| Ok(db.query_row("SELECT details FROM target_recoveries", [], |r| r.get::<_,String>(0))?)).await.unwrap();
+                assert!(!audit.contains(prompt));
+                let evidence: serde_json::Value = serde_json::from_str(&audit).unwrap();
+                assert_eq!(evidence[0]["turn_id"], "active-turn");
+                assert_eq!(evidence[0]["item_id"], "steer");
+                s.data_policy(Some(agent_job_relay::maintenance::Policy {archive_after_days:0,..Default::default()}), true).await.unwrap();
+                s.maintain(true).await.unwrap();
+                let cold = s.inspect(Some(job), None, 20).await.unwrap();
+                assert_eq!(cold["notifications"], detail["notifications"]);
+                let history = s.attempts(c.delivery.id, 0, 10).await.unwrap();
+                assert_eq!(history["attempts"][0]["outcome"], "lease_expired");
+                assert_eq!(history["attempts"][1]["outcome"], "delivery_observed");
+            }
+        }).await.unwrap_or_else(|_| panic!("Desktop receipt scenario timed out: {scenario}"));
+    }
+}
