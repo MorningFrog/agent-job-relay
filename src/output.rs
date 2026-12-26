@@ -503,11 +503,11 @@ fn admission_action(value: &Value) -> (&'static str, &'static str) {
     match value["wake"]["mode"].as_str() {
         Some("host") if value["wake"]["target_status"] == "renewal_required" => (
             "yield_for_notification",
-            "End this turn. Relay verifies the original endpoint for lease renewal when delivery is due.",
+            "Await the original chat's notification without polling. Persistent mode can rest in this turn. Relay verifies the endpoint before renewing the lease.",
         ),
         Some("host") => (
             "yield_for_notification",
-            "End this turn and wait for the original chat's notification.",
+            "Await the original chat's notification without polling. In Persistent mode, rest in this turn if needed. Otherwise yield the turn.",
         ),
         Some("inbox") => (
             "share_inspection",
@@ -555,12 +555,12 @@ pub fn compact(op: &str, value: Value) -> Value {
                 } else if needs_inspection {
                     (
                         "share_inspection",
-                        "Give Job IDs and job_inspect for items without automatic continuation, then end this turn.",
+                        "Give Job IDs and job_inspect for items without automatic continuation. Await any host notifications without polling.",
                     )
                 } else {
                     (
                         "yield",
-                        "Use any terminal evidence and end this turn. Await notifications for remaining host-bound runs.",
+                        "Use any terminal evidence. Await outstanding notifications without polling. In Persistent mode, rest in this turn if needed. Otherwise yield the turn.",
                     )
                 };
                 result["continuation"] = json!({"action":action,"actor":"agent"});

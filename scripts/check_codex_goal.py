@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Qualify source goal waiting with real Codex/Relay and a simulated host/model.
+"""Qualify native Goal waits or Persistent turns with real Codex/Relay and a simulated host/model.
 
 Linux only. Requires Python, Node's built-in WebSocket, and a goal-capable Codex executable.
 All state and evidence stay under repository-local .tmp; no real chat is changed.
@@ -51,7 +51,7 @@ class Rpc:
         number = self.number
         future = asyncio.get_running_loop().create_future()
         self.pending[number] = future
-        self.child.stdin.write((json.dumps({"id": number, "method": method, "params": params}) + "\n").encode())
+        self.child.stdin.write((json.dumps({"jsonrpc": "2.0", "id": number, "method": method, "params": params}) + "\n").encode())
         await self.child.stdin.drain()
         try:
             response = await asyncio.wait_for(future, 15)
@@ -89,7 +89,7 @@ async def run(args):
                 body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
                 requests.append({"at": time.monotonic(), "body": body})
                 (root / "model-requests.json").write_text(json.dumps(requests, indent=2))
-                if hold_response.is_set() and "Relay waiting qualification fast_failure" in json.dumps(body.get("input", [])):
+                if hold_response.is_set() and (args.persistent or "Relay waiting qualification fast_failure" in json.dumps(body.get("input", []))):
                     response_held.set()
                     if not release_response.wait(60):
                         raise RuntimeError("held originating turn was not released")
@@ -125,10 +125,8 @@ base_url = "http://127.0.0.1:{model.server_port}/v1"
 wire_api = "responses"
 requires_openai_auth = false
 ''')
-    env = os.environ.copy()
-    for key in ("CODEX_THREAD_ID", "CODEX_SESSION_ID", "CODEX_APP_TOOLS_PIPE_PATH", "OPENAI_API_KEY", "OPENAI_BASE_URL", "AJR_STATE_DIR"):
-        env.pop(key, None)
-    env["CODEX_HOME"] = str(home)
+    env = {"PATH": os.environ["PATH"], "HOME": str(root), "CODEX_HOME": str(home),
+           "CODEX_APP_RUNTIME_CLI_PATH": args.codex}
     with socket.socket() as port:
         port.bind(("127.0.0.1", 0)); address = f"ws://127.0.0.1:{port.getsockname()[1]}"
     # The app-server public listener uses WebSocket framing; `proxy` targets a
@@ -152,6 +150,7 @@ ws.addEventListener('close', () => process.exit());
     owner = await asyncio.create_subprocess_exec(args.codex, "app-server", "--listen", address, cwd=work, env=env, stdout=asyncio.subprocess.DEVNULL, stderr=log("owner.stderr"))
     rpc, host = None, None
     owned, bindings = [], {}
+    persistent_turn = None
 
     async def command(*command_args, caller=None):
         command_env = env.copy()
@@ -186,15 +185,45 @@ ws.addEventListener('close', () => process.exit());
                     # controller whose own runtime would report notLoaded.
                     snapshot = await rpc.call("thread/read", {"threadId": thread, "includeTurns": False})
                     # Match the real Desktop tools endpoint, not MCP's text type.
-                    result = {"success": True, "contentItems": [{"type": "inputText", "text": json.dumps({"schemaVersion": 1, "thread": snapshot["thread"], "turns": []})}]}
-                else:
+                    turns = []
+                    if args.persistent and request["params"]["arguments"]["includeOutputs"]:
+                        options = request["params"]["arguments"]
+                        page = await rpc.call("thread/items/list", {"threadId": thread, "turnId": persistent_turn,
+                                              "sortDirection": "desc", "limit": options["itemLimit"], "deferOutput": {}})
+                        items = []
+                        for entry in page["data"]:
+                            item = entry["item"]
+                            if item["type"] == "functionCallOutput":
+                                limit = options["maxOutputCharsPerItem"]
+                                text = item["output"]
+                                items.append({**item, "output": {"text": text[:limit], "truncated": len(text) > limit}})
+                        # Codex can accept a steer before exposing its item in history.
+                        active = snapshot["thread"]["status"]["type"] == "active"
+                        turns.append({"id": persistent_turn, "status": "inProgress" if active else "completed", "items": items})
+                        if not release_response.is_set():
+                            if not active or items:
+                                raise RuntimeError("expected an active turn with the delegation still pending")
+                            release_response.set()
+                    result = {"success": True, "contentItems": [{"type": "inputText", "text": json.dumps({"schemaVersion": 1, "thread": snapshot["thread"], "turns": turns})}]}
+                elif request["params"]["tool"] == "send_message_to_thread":
                     params = request["params"]
                     thread, prompt = params["arguments"]["threadId"], params["arguments"]["prompt"]
                     if thread not in bindings or any(value not in prompt for value in bindings[thread]):
                         raise RuntimeError("delivery routed outside its exact owned thread/job")
                     messages.append({"thread_id": thread, "delivery_id": params["callId"], "prompt": prompt})
+                    if args.persistent:
+                        if params["threadId"] != thread or len(messages) != 1:
+                            raise RuntimeError("misrouted or duplicate Persistent delivery")
+                        envelope = f"<codex_delegation>\n  <source_thread_id>{thread}</source_thread_id>\n  <input>{prompt}</input>\n</codex_delegation>"
+                        delivered = await rpc.call("turn/start", {"threadId": thread, "input": [], "toolOutput": {
+                            "kind": "delegation", "namespace": "codex_app", "name": "send_message_to_thread", "output": envelope}})
+                        if delivered["turn"]["id"] != persistent_turn:
+                            raise RuntimeError("notification opened a different turn")
+                        return  # Drop the ACK. Keep the model busy through the first receipt read.
                     await command(args.codex, "queue", "--remote", address, "--thread", thread, "--message", prompt)
                     result = {"success": True}
+                else:
+                    raise RuntimeError("unexpected Desktop tool request")
                 raw = json.dumps({"jsonrpc": "2.0", "id": request["id"], "result": result}).encode()
                 writer.write(struct.pack("<I", len(raw)) + raw); await writer.drain()
                 if request["method"] != "tools/list":
@@ -215,6 +244,117 @@ ws.addEventListener('close', () => process.exit());
         except asyncio.TimeoutError as error:
             raise RuntimeError(reason) from error
 
+    async def persistent_case():
+        nonlocal persistent_turn
+        catalog = await rpc.call("model/list", {})
+        model_id = next((model["model"] for model in catalog["data"]
+                         if any(e["reasoningEffort"] == "persistent" for e in model["supportedReasoningEfforts"])), None)
+        if model_id is None:
+            raise RuntimeError("selected Codex does not advertise a model with Persistent effort")
+        thread = (await rpc.call("thread/start", {"cwd": str(work), "model": model_id, "modelProvider": "relay_fixture",
+                                                 "approvalPolicy": "never", "sandbox": "read-only"}))["thread"]["id"]
+
+        async def start_held_turn():
+            hold_response.set()
+            response_held.clear()
+            release_response.clear()
+            started = await rpc.call("turn/start", {"threadId": thread, "effort": "persistent",
+                                     "input": [{"type": "text", "text": "Relay Persistent qualification"}]})
+            if not await asyncio.to_thread(response_held.wait, 15):
+                raise RuntimeError("model fixture did not receive the Persistent turn")
+            snapshot = (await rpc.call("thread/read", {"threadId": thread}))["thread"]
+            if snapshot["status"]["type"] != "active" or snapshot["reasoningEffort"] != "persistent":
+                raise RuntimeError("owner did not enter Persistent mode")
+            return started["turn"]["id"]
+
+        persistent_turn = await start_held_turn()
+        if (await rpc.call("thread/goal/get", {"threadId": thread}))["goal"] is not None:
+            raise RuntimeError("Persistent fixture unexpectedly has a native Goal")
+        connected = await relay("connect", "--cwd", work, caller=thread)
+        if (connected.get("status") != "ready" or not connected["goal_state_verified"] or connected["goal_status"] is not None
+                or "goal_wait_id" in connected["binding"] or "consent" in connected):
+            raise RuntimeError("expected an ordinary binding without Goal control")
+        gate = work / "finish"
+        script = ("import pathlib,time\np=pathlib.Path('finish')\n"
+                  "with open('launches','a') as f: f.write('run\\n')\nwhile not p.exists(): time.sleep(.05)")
+        arguments = {"binding": connected["binding"], "spec": {"idempotency_key": "persistent", "timeout_seconds": 45,
+                     "command": {"kind": "exec", "program": sys.executable, "args": ["-c", script]}}}
+        for attempt in range(2):
+            child = await asyncio.create_subprocess_exec(args.binary, "--state-dir", state, "mcp", "--shared-host",
+                cwd=work, env={**env, "CODEX_THREAD_ID": "unrelated-shared-host"}, stdin=asyncio.subprocess.PIPE,
+                stdout=asyncio.subprocess.PIPE, stderr=log(f"mcp-{attempt}.stderr"))
+            mcp = Rpc(child, root / "mcp.jsonl")
+            try:
+                await mcp.call("initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
+                                              "clientInfo": {"name": "persistent-fixture", "version": "1"}})
+                child.stdin.write(b'{"jsonrpc":"2.0","method":"notifications/initialized"}\n')
+                result = await mcp.call("tools/call", {"name": "job_start", "arguments": arguments})
+                if result.get("isError"):
+                    raise RuntimeError(str(result))
+                receipt = json.loads(result["content"][0]["text"])
+                job, run_id = receipt["job"]["job_id"], receipt["job"]["run_id"]
+                if (receipt["wake"]["mode"] != "host" or "goal_wait" in receipt
+                        or bindings.setdefault(thread, (job, run_id)) != (job, run_id)):
+                    raise RuntimeError("MCP reconnect changed the original run or its handoff")
+                if not attempt:
+                    owned.append(job)
+            finally:
+                await mcp.close()
+        gate.touch()
+
+        async def observed():
+            if errors:
+                raise RuntimeError(str(errors))
+            detail = await relay("inspect", job, "--json")
+            if detail["notifications"]["status"] != "delivery_observed":
+                return False
+            delivery = detail["deliveries"]["deliveries"][0]
+            if (detail["job"]["run_id"] != run_id or detail["job"]["exit_code"] != 0
+                    or detail["notifications"]["agent_execution"] != "unconfirmed"
+                    or delivery["id"] != messages[0]["delivery_id"] or delivery["status"] != "notification_recorded"):
+                raise RuntimeError("receipt does not describe the original completed run")
+            return True
+
+        await until(observed, "lost ACK did not resolve from the original turn")
+
+        async def consumed():
+            for request in requests:
+                body = request["body"]
+                metadata = body.get("client_metadata", {})
+                if metadata.get("turn_id") != persistent_turn or metadata.get("thread_id") != thread:
+                    continue
+                if any(item.get("type") == "function_call_output" and item.get("namespace") == "codex_app"
+                       and item.get("name") == "send_message_to_thread" and messages[0]["prompt"] in item["output"]
+                       for item in body.get("input", [])):
+                    return True
+            return False
+        await until(consumed, "the model fixture did not receive the result in the open turn")
+        if (work / "launches").read_text().splitlines() != ["run"] or len(messages) != 1:
+            raise RuntimeError("duplicate execution or delivery")
+        if (await rpc.call("thread/goal/get", {"threadId": thread}))["goal"] is not None:
+            raise RuntimeError("notification created a Goal")
+        report["cases"].append({"scenario": "persistent", "model_id": model_id, "thread_id": thread, "turn_id": persistent_turn,
+                                "job_id": job, "run_id": run_id, "delivery_id": messages[0]["delivery_id"],
+                                "mcp_reconnect": True, "lost_ack": True, "delayed_history": True, "same_turn_input": True})
+
+        # A separate native Goal in the same chat must still gate a later submission.
+        async def idle():
+            return (await rpc.call("thread/read", {"threadId": thread}))["thread"]["status"]["type"] == "idle"
+
+        await until(idle, "the original Persistent turn did not finish")
+        guarded_turn = await start_held_turn()
+        await rpc.call("thread/goal/set", {"threadId": thread, "objective": "Relay native Goal gate",
+                                           "status": "active", "tokenBudget": 4000, "origin": "user"})
+        gated = await relay("connect", "--cwd", work, "--request-label", "native Goal gate", caller=thread)
+        goal = (await rpc.call("thread/goal/get", {"threadId": thread}))["goal"]
+        if (gated["status"] != "needs_confirmation" or gated.get("binding") or gated.get("goal_wait")
+                or not gated["consent"]["request_id"] or goal["status"] != "active"):
+            raise RuntimeError("Persistent mode bypassed or changed the active native Goal")
+        await rpc.call("thread/goal/clear", {"threadId": thread, "origin": "user"})
+        release_response.set()
+        report["cases"].append({"scenario": "persistent_with_native_goal", "thread_id": thread,
+                                "turn_id": guarded_turn, "consent_required": True})
+
     try:
         await asyncio.sleep(.5)
         proxy = await asyncio.create_subprocess_exec(args.node, helper, address, env=env, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=log("client.stderr"), limit=1048576)
@@ -225,7 +365,11 @@ ws.addEventListener('close', () => process.exit());
         report["relay"] = (await command(args.binary, "--version")).strip()
         host = await asyncio.start_unix_server(handle, path=root / "desktop.sock")
         (root / "desktop.sock").chmod(0o600)
-        for scenario in ("resume", "feedback", "fast_failure", "deleted", "replaced"):
+        scenarios = ("resume", "feedback", "fast_failure", "deleted", "replaced")
+        if args.persistent:
+            await persistent_case()
+            scenarios = ()
+        for scenario in scenarios:
             thread = (await rpc.call("thread/start", {"cwd": str(work), "model": "gpt-6.1-sol", "modelProvider": "relay_fixture", "approvalPolicy": "never", "sandbox": "read-only"}))["thread"]["id"]
             objective = "Relay waiting qualification " + scenario
             request_offset = len(requests)
@@ -466,6 +610,7 @@ if __name__ == "__main__":
     parser.add_argument("--codex", default=os.environ.get("CODEX_APP_RUNTIME_CLI_PATH") or shutil.which("codex"))
     parser.add_argument("--node", default=shutil.which("node"))
     parser.add_argument("--wait-seconds", type=int, choices=range(2, 31), default=2)
+    parser.add_argument("--persistent", action="store_true", help="check a Persistent turn instead of native Goal waits")
     options = parser.parse_args()
     if sys.platform != "linux":
         parser.error("this isolated native/Unix host check requires Linux")

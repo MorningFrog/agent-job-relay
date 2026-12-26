@@ -581,6 +581,12 @@ pub fn brief_binding(value: Value) -> Value {
     }
     let mut brief = json!({"session_key":value["session"]["key"],"binding":value["binding"],"goal_wait_policy":value["goal_wait_policy"],"automatic_goal_pause_supported":value["automatic_goal_pause_supported"],"goal_state_verified":value["goal_state_verified"],"probe":"passed","can_resume":true,"can_confirm_resume":false,
         "next_step":"Submit with the returned binding."});
+    if value["status"] == "ready" {
+        brief["status"] = value["status"].clone();
+        if value["goal_state_verified"] == true {
+            brief["goal_status"] = value["goal_status"].clone();
+        }
+    }
     if let Some(wait) = value.get("goal_wait") {
         brief["goal_wait"] = crate::output::handoff(wait);
         brief["next_step"] = wait["next_step"].clone();
