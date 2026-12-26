@@ -41,7 +41,7 @@ export function RuntimeStatus({ connection, overview }) {
         <dt>{t("Backup status")}</dt><dd>{{ recorded: t("Backup recorded"), overdue: t("Overdue"), not_recorded: t("No backup recorded") }[capacity?.backup_health] || t("Unverified")}</dd>
         <dt>{t("Tasks deferred from archival")}</dt><dd>{capacity?.last_scan?.deferred ?? "—"}</dd>
         <dt>{t("Tasks running")}</dt>
-        <dd>{(overview?.active_jobs || []).filter(job => ["launching", "running"].includes(job.status)).length} / {overview?.health?.bounded_queue?.execution_limit || 8}</dd>
+        <dd>{(overview?.active_jobs || []).filter(job => ["launching", "running"].includes(job.status)).length} / {overview?.health?.bounded_queue?.execution_limit ?? "—"}</dd>
         <dt>{t("Tasks awaiting launch")}</dt>
         <dd>{(overview?.active_jobs || []).filter(job => job.status === "queued").length}</dd>
         <dt>{t("Notifications awaiting retry")}</dt>

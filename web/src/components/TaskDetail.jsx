@@ -8,7 +8,7 @@ import { TaskProgress } from "./TaskProgress.jsx";
 import { TerminalOutput } from "./TerminalOutput.jsx";
 import "./TaskDetail.css";
 import "./FeedbackView.css";
-import { terminal, names, phaseNames, elapsed, command, taskTitle, taskType, submittingSession, ruleSummary, isWorkflow } from "../view.js";
+import { queueHint, terminal, names, phaseNames, elapsed, command, taskTitle, taskType, submittingSession, ruleSummary, isWorkflow } from "../view.js";
 
 function feedbackHint(detail, t) {
   const notification = detail.notifications, feedback = detail.feedback;
@@ -55,7 +55,10 @@ export function TaskDetail({ selected, token, detail, busy, tab, streamName, for
     {job && <>
       <div className="detail-overview">
         <div className="detail-status"><span className="task-type">{taskType(job, t)}</span><Badge status={job.status} /><span>{elapsed(job, t)}</span>
-          {job.status === "queued" && job.queue && <span>{t("Queue position {position}", { position: job.queue.position })} · {job.run?.started_at ? t("Waiting to reconnect the observer") : t("Deadline {expiresAt}", { expiresAt: date(job.queue.expires_at) })}</span>}
+          {(job.scheduling || job.reconnecting || (job.status === "queued" && job.queue)) && <span>
+            {queueHint(job, t) || t("Queue position {position}", { position: job.queue?.position })}
+            {job.queue && !job.run?.started_at && <> · {t("Deadline {expiresAt}", { expiresAt: date(job.queue.expires_at) })}</>}
+          </span>}
           {job.exit_code != null && <span>{t("Exit code {exitCode}", { exitCode: job.exit_code })}</span>}
           {detail.stop && <span>{active ? t(phaseNames[detail.observation?.stop_phase]) || t("Stop requested") : detail.observation?.stop_phase === "forced" ? t("Force stopped") : t("Ended")}</span>}
         </div>

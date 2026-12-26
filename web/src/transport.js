@@ -32,7 +32,7 @@ export async function searchHistory(query, before, token, { send = api, isCurren
   let scanned = 0, cursor = before ?? null, more = true;
   while (more && jobs.length < pageSize) {
     if (!isCurrent()) throw new LocalizedError("Search cancelled.");
-    const value = await send({ op: "search", query, before: cursor, limit: pageSize - jobs.length }, token);
+    const value = await send({ op: "search", query, before: cursor, limit: Math.min(100, pageSize - jobs.length) }, token);
     if (!isCurrent()) throw new LocalizedError("Search cancelled.");
     more = value.has_more;
     const next = value.next_cursor;

@@ -17,6 +17,8 @@ import {
   allStatuses,
   allTypes,
   taskFilters,
+  queueHint,
+  taskOrder,
   elapsed,
   command,
   taskTitle,
@@ -27,6 +29,7 @@ import {
 import { emptyAiDraft } from "./ai.js";
 import { Icon, Badge } from "./components/Icons.jsx";
 import { TaskGroups } from "./components/TaskGroups.jsx";
+import { BudgetPanel } from "./components/BudgetPanel.jsx";
 import { TaskFilters } from "./components/TaskFilters.jsx";
 import { TaskDetail } from "./components/TaskDetail.jsx";
 import { PageHeader } from "./components/PageHeader.jsx";
@@ -128,7 +131,7 @@ export default function App() {
     const timer = setTimeout(async () => {
       try {
         const result = await searchHistory(JSON.parse(searchKey), null, token, {
-          pageSize: liveSearch ? 100 : 50,
+          pageSize: liveSearch ? Infinity : 50,
           send: (body, token) => api(body, token, fetch, controller.signal),
           isCurrent: () => generation === searchGeneration.current && !controller.signal.aborted,
           onProgress: setSearchScanned,
@@ -165,17 +168,13 @@ export default function App() {
         ...(overview?.active_jobs || []),
       ].map((j) => [j.job_id, j]),
     ).values(),
-  ].sort(
-    (a, b) =>
-      Number(!terminal.has(b.status)) - Number(!terminal.has(a.status)) ||
-      b.sequence - a.sequence,
-  );
+  ].sort(taskOrder);
   // Preserve search matches on long commands while reflecting fresh run states.
   const latest = new Map(jobs.map(j => [j.job_id, j]));
   const displayed = searching ? (searchResult?.key === searchKey ? searchResult.jobs : []).map(j => {
     const current = latest.get(j.job_id);
     return current?.run_id === j.run_id && current.updated_at >= j.updated_at ? current : j;
-  }).filter(job => statuses.includes(job.status)) : jobs;
+  }).filter(job => statuses.includes(job.status)).sort(taskOrder) : jobs;
   const registrations = new Map();
   for (const job of [...jobs, ...displayed]) {
     if (job.session) registrations.set(job.session, { session: job.session, origin: job.origin });
@@ -458,6 +457,7 @@ export default function App() {
                     {date(overview?.sampled_at)}
                   </span>
                 </div>
+                <BudgetPanel key={token} report={overview?.health?.bounded_queue} token={token} disabled={busy || connection !== "connected"} />
                 <details className="history-filters"><summary>{t("Session, directory and dates")}{advancedFilterCount > 0 && <span className="count">{advancedFilterCount}</span>}</summary>
                   <div className="toolbar">
                     <label>{t("Submitting session")}
@@ -559,7 +559,7 @@ export default function App() {
                           aria-controls={
                             selected === j.job_id ? "task-detail" : undefined
                           }
-                          aria-label={`${taskTitle(j, t)} · ${taskType(j, t)} · ${t(names[j.status]) || j.status} · ${submittingSession(j, t)}`}
+                          aria-label={`${taskTitle(j, t)} · ${taskType(j, t)} · ${t(names[j.status]) || j.status} · ${submittingSession(j, t)}${queueHint(j, t) ? " · " + queueHint(j, t) : ""}`}
                           onClick={() =>
                             compact && selected === j.job_id
                               ? closeDetail()
@@ -573,6 +573,7 @@ export default function App() {
                             <span>
                               <strong title={taskTitle(j, t)}>{taskTitle(j, t)}</strong>
                               {j.command_kind === "remote" && <small title={command(j, t)}>{command(j, t)}</small>}
+                              {queueHint(j, t) && <small className="queue-reason">{queueHint(j, t)}</small>}
                               <small title={j.cwd}>{j.cwd}</small>
                               {!grouped && <small className="task-origin" title={submittingSession(j, t)}><bdi>{submittingSession(j, t)}</bdi></small>}
                               <span className="task-meta"><span className="task-type">{taskType(j, t)}</span><code>{j.job_id.slice(0, 8)}</code></span>

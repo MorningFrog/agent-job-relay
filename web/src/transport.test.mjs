@@ -238,3 +238,19 @@ test("log export preserves byte gaps, bounds its snapshot and fences task switch
   await assert.rejects(exportLogText("job","stdout","token",{send,isCurrent:()=>false}),/Task changed/);
   await assert.rejects(exportLogText("job","stdout","token",{send:async()=>({cursor:0,next_cursor:0,retained_end:10,text:""})}),/cursor did not advance/);
 });
+
+test("an active-only search collects all 320 possible matches in bounded pages", async () => {
+  const calls = [];
+  let left = 320;
+  const result = await searchHistory({statuses:["queued", "running"]}, null, "token", {
+    pageSize: Infinity,
+    send: async ({before, limit}) => {
+      calls.push([before, limit]);
+      const jobs = Array.from({length: Math.min(limit, left)}, () => ({sequence:left--}));
+      return { jobs, has_more: left > 0, scanned: jobs.length, next_cursor: left + 1 };
+    },
+  });
+  assert.deepEqual(calls, [[null, 100], [221, 100], [121, 100], [21, 100]]);
+  assert.equal(result.jobs.length, 320);
+  assert.equal(result.more, false);
+});

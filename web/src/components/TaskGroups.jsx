@@ -1,7 +1,7 @@
 import React, { useEffect, useId, useRef, useState } from "react";
 import { useLocale } from "../LocaleProvider.jsx";
 import { api } from "../transport.js";
-import { groupTasks, selectableRuns, selectedRuns, submittingSession, taskTitle, taskType, terminal } from "../view.js";
+import { groupTasks, stopLimit, toggleRuns, selectableRuns, selectedRuns, submittingSession, taskTitle, taskType, terminal } from "../view.js";
 import { Icon } from "./Icons.jsx";
 import "./TaskGroups.css";
 
@@ -78,6 +78,7 @@ function ChatGroup({ group, selected, closeDetail, revealInactive, selection, bu
 export function TaskGroups({ jobs, token, grouped, setGrouped, selected, closeDetail, revealInactive = false, disabled, children }) {
   const { t, formatError } = useLocale();
   const [selection, setSelection] = useState(null);
+  const [overLimit, setOverLimit] = useState(false);
   const [review, setReview] = useState(null);
   const [pending, setPending] = useState(false);
   const [notice, setNotice] = useState(null);
@@ -93,13 +94,9 @@ export function TaskGroups({ jobs, token, grouped, setGrouped, selected, closeDe
     </React.Fragment>;
   }
   function toggle(runs) {
-    const next = new Map(selection);
-    const remove = runs.every(job => next.get(job.job_id) === job.run_id);
-    for (const job of runs) {
-      if (remove) next.delete(job.job_id);
-      else next.set(job.job_id, job.run_id);
-    }
-    setSelection(next);
+    const next = toggleRuns(chosen, runs);
+    setOverLimit(!next);
+    if (next) setSelection(next);
   }
   async function stop() {
     setPending(true);
@@ -123,13 +120,15 @@ export function TaskGroups({ jobs, token, grouped, setGrouped, selected, closeDe
           {!grouped && eligible.length > 0 && <button className="text-action" disabled={busy} onClick={() => toggle(eligible)}>
             {chosen.length === eligible.length ? t("Clear selection") : t("Select displayed active tasks")}
           </button>}
+          <span>{t("{count} of {limit} selected", { count: chosen.length, limit: stopLimit })}</span>
           <button className="text-action" disabled={pending} onClick={() => setSelection(null)}>{t("Cancel")}</button>
           <button className="button danger" disabled={!chosen.length || busy} onClick={() => setReview(chosen)}>
             {t("Review stop ({count})", { count: chosen.length })}
           </button>
         </> : eligible.length > 0 &&
-          <button className="text-action" disabled={busy} onClick={() => { setSelection(new Map()); setNotice(null); }}>{t("Select tasks")}</button>}
+          <button className="text-action" disabled={busy} onClick={() => { setSelection(new Map()); setOverLimit(false); setNotice(null); }}>{t("Select tasks")}</button>}
       </div>
+      {selection && overLimit && <div className="batch-notice" role="alert">{t("Select at most {limit} runs. Narrow the filters or choose fewer tasks.", { limit: stopLimit })}</div>}
       {notice && <div className="batch-notice" role="status">
         {notice.error ? <span>{formatError(notice.error)} {t("Check the selected runs before trying again.")}</span> :
           t("{ended} ended · {pending} stop requests pending at submission", { ended: notice.total - notice.pending, pending: notice.pending })}

@@ -5,7 +5,7 @@ import React from "react";
 import { renderToStaticMarkup as renderMarkup } from "react-dom/server";
 import { createServer } from "vite";
 import { translator } from "./i18n.js";
-import { activeStatuses, age, allStatuses, allTypes, command, elapsed, groupTasks, selectedRuns, taskFilters, taskTitle, taskType } from "./view.js";
+import { activeStatuses, age, allStatuses, allTypes, command, elapsed, groupTasks, selectedRuns, taskOrder, toggleRuns, queueHint, taskFilters, taskTitle, taskType } from "./view.js";
 
 const server = await createServer({
   root: fileURLToPath(new URL("../", import.meta.url)),
@@ -655,4 +655,21 @@ test("a selection cannot expand to new, replaced, ended or already stopping runs
   for (const change of [{ run_id: "new" }, { status: "completed" }, { cancel_requested: true }]) {
     assert.deepEqual(selectedRuns([{ ...original, ...change }], selection), []);
   }
+});
+
+test("running tasks precede FIFO waiters, with an explanation for blocked remote jobs", () => {
+  const jobs = ["completed", "queued", "running", "queued", "launching"].map((status, sequence) => ({status, sequence}));
+  assert.deepEqual(jobs.sort(taskOrder).map(j => j.sequence), [4, 2, 1, 3, 0]);
+  const job = { status: "queued", scheduling: { scope: "remote:01234567-89ab", reason: "remote_full", position: 2 } };
+  assert.match(queueHint(job, chinese), /01234567 · 排队第 2 位 · 远程并行总名额已满/);
+  assert.equal(queueHint({status: "running", reconnecting: true}, chinese), "正在重连…");
+});
+
+test("selecting too many active runs refuses the whole change without losing a reviewed selection", () => {
+  const runs = Array.from({ length: 176 }, (_, n) => ({ job_id: String(n), run_id: "run" + n }));
+  assert.equal(toggleRuns([], runs), null);
+  const hundred = runs.slice(0, 100);
+  assert.equal(toggleRuns([], hundred).size, 100);
+  assert.equal(toggleRuns(hundred, [runs[100]]), null);
+  assert.equal(toggleRuns(hundred, hundred).size, 0);
 });

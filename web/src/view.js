@@ -230,3 +230,35 @@ export function selectableRuns(jobs) {
 export function selectedRuns(jobs, selection) {
   return selectableRuns(jobs).filter(job => selection.get(job.job_id) === job.run_id);
 }
+
+// Preserve FIFO within a scope and show running work above the queue.
+export function taskOrder(a, b) {
+  const rank = job => terminal.has(job.status) ? 2 : job.status === "queued" ? 1 : 0;
+  return rank(a) - rank(b) || (a.status === "queued" ? a.sequence - b.sequence : b.sequence - a.sequence);
+}
+
+export function queueHint(job, t = english) {
+  if (job.reconnecting) return t("Reconnecting…");
+  if (job.status !== "queued" || !job.scheduling) return "";
+  const { position, reason, scope } = job.scheduling;
+  const messages = {
+    dispatching: "Ready to start",
+    reconnecting: "Reconnecting…",
+    pool_full: scope.startsWith("remote:") ? "Target at capacity" : "All slots in use",
+    remote_full: "Remote total at capacity",
+    ahead: "Earlier tasks first",
+  };
+  const target = scope.startsWith("remote:") ? scope.slice(7, 15) : "";
+  return [target, t("Queue position {position}", { position }), t(messages[reason])].filter(Boolean).join(" · ");
+}
+
+export const stopLimit = 100;
+export function toggleRuns(chosen, runs) {
+  const next = new Map(chosen.map(job => [job.job_id, job.run_id]));
+  const clear = runs.every(j => next.get(j.job_id) === j.run_id);
+  for (const j of runs) {
+    if (clear) next.delete(j.job_id);
+    else next.set(j.job_id, j.run_id);
+  }
+  return next.size <= stopLimit ? next : null;
+}
