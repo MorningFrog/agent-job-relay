@@ -407,6 +407,21 @@ test("goal diagnostics correlate the feedback delivery and escape recorded failu
   assert.ok(!html.includes("<script>"));
 });
 
+test("task details show the original chat and offer filtering only for bound jobs", () => {
+  const render = fields => renderToStaticMarkup(React.createElement(TaskDetail, {
+    selected: "job", tab: "output", streamName: "stdout",
+    detail: { job: { job_id: "job", status: "completed", ...fields } },
+  }));
+  const bound = render({ session: "original-key", origin: {
+    agent_kind: "codex_desktop", host_id: "desktop-host", session_id: "chat<1>",
+  } });
+  for (const label of ["codex_desktop", "chat&lt;1&gt;", "original-key", "desktop-host", "查看此会话的任务"])
+    assert.ok(bound.includes(label), label);
+  const unbound = render({ session: null });
+  assert.ok(unbound.includes("未绑定会话"));
+  assert.ok(!unbound.includes("查看此会话的任务"));
+});
+
 test("task detail opens on output with concise attention and deferred execution metadata", () => {
   const detail = {
     job: {job_id:"original-job", run_id:"original-run", title:"运行训练", status:"running", created_at:1,

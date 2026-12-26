@@ -20,6 +20,19 @@ ajr ui <job-id> --no-open
 - **Finding your way back (0.1.34+)** — Use **Clear filters** to reset a task or session search. In task or session details, press Esc outside an editor to close the panel and return focus to the corresponding row when it is still visible.
 - **Security & lifetime:** Each daemon generates a fresh bearer credential delivered via private IPC and moved from the URL fragment into session storage. Treat access URLs as local credentials and reopen `ajr ui` after a daemon restart. Set `AJR_WEB_UI=off` at daemon startup to disable the listener. Closing the browser affects viewing only; background runners and rules continue independently.
 
+## Find a chat’s tasks
+
+In the development build, choose **Show chat tasks** in a bound task’s details. The list includes earlier registrations of the same chat. Clear **Include other registrations of this chat** to narrow it to one key. **Session, directory and dates** lists registrations from loaded tasks. Search by session ID or key to find older ones. **No session** means the job was submitted without a binding.
+
+Use the original `binding.session_key` or the **Session key** under **Command and execution details**. The first command lists one registration. The second searches active jobs across reconnects.
+
+```bash
+ajr list --session <key>
+ajr search --session <key> --same-chat --status active
+```
+
+For MCP, call `job_list` with `{"session_key":"<key>","same_chat":true}` or `job_search` with `{"query":{"session_key":"<key>","same_chat":true,"status":"active"}}`. While `has_more` is true, pass `next_cursor` as `after` for lists or `before` for searches, including after an empty page. These filters match the original binding even after notification targets change. They do not restrict profile access.
+
 ## Inspect from a terminal
 
 ```bash

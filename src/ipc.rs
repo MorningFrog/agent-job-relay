@@ -114,6 +114,12 @@ pub enum Request {
         limit: u32,
     },
     List {
+        /// Original binding.session_key, independent of notification recipients.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        session_key: Option<String>,
+        /// Include all registrations of the same agent, host and chat. Requires session_key.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        same_chat: bool,
         #[serde(default)]
         after: i64,
         #[serde(default = "default_limit")]
@@ -633,10 +639,12 @@ pub async fn dispatch(store: &Store, req: Request) -> Result<Value> {
             result["run_id"] = json!(job.run_id);
             Ok(result)
         }
-        Request::List { after, limit } => {
-            let jobs = store.list(after, limit).await?;
-            Ok(json!({"next_cursor":jobs.last().map_or(after,|j|j.sequence),"jobs":jobs}))
-        }
+        Request::List {
+            after,
+            limit,
+            session_key,
+            same_chat,
+        } => store.list_tasks(after, limit, session_key, same_chat).await,
         Request::Inspect {
             job_id,
             before,

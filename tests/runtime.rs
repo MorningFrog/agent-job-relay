@@ -172,6 +172,8 @@ async fn concurrent_batches_enforce_quota_and_retry_partial_admission() {
     assert_eq!(retry["rejected"], 3);
     assert_eq!(
         r.call(Request::List {
+            session_key: None,
+            same_chat: false,
             after: 0,
             limit: 20
         })
@@ -183,6 +185,8 @@ async fn concurrent_batches_enforce_quota_and_retry_partial_admission() {
     );
     for job in r
         .call(Request::List {
+            session_key: None,
+            same_chat: false,
             after: 0,
             limit: 20,
         })
@@ -236,6 +240,8 @@ async fn batch_envelope_refusal_and_lost_response_retry_survive_restart() {
     );
     assert!(
         r.call(Request::List {
+            session_key: None,
+            same_chat: false,
             after: 0,
             limit: 20
         })
@@ -265,6 +271,8 @@ async fn batch_envelope_refusal_and_lost_response_retry_survive_restart() {
         loop {
             let jobs = r
                 .call(Request::List {
+                    session_key: None,
+                    same_chat: false,
                     after: 0,
                     limit: 20,
                 })

@@ -450,6 +450,8 @@ async fn batch_cli_and_shared_mcp_bind_every_item_to_the_actual_caller() {
         ipc::call(
             &r.config,
             Request::List {
+                session_key: None,
+                same_chat: false,
                 after: 0,
                 limit: 20
             }
@@ -503,6 +505,29 @@ async fn batch_cli_and_shared_mcp_bind_every_item_to_the_actual_caller() {
     let job = mcp["results"][0]["result"]["job"]["job_id"]
         .as_str()
         .unwrap();
+    let key = binding["binding"]["session_key"].as_str().unwrap();
+    let listed = success(
+        r.cli(&["list", "--session", key, "--same-chat"], None)
+            .await,
+    );
+    assert_eq!(listed["jobs"].as_array().unwrap().len(), 2);
+    assert_eq!(listed["jobs"][0]["job_id"], job);
+    let response = rpc(
+        &mut input,
+        &mut lines,
+        60,
+        "tools/call",
+        json!({"name":"job_list","arguments":{"session_key":key,"same_chat":true}}),
+    )
+    .await;
+    let compact: Value =
+        serde_json::from_str(response["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(compact["jobs"].as_array().unwrap().len(), 2);
+    for item in compact["jobs"].as_array().unwrap() {
+        assert_eq!(item["session"], key);
+        assert_eq!(item["origin"]["session_id"], "batch-b");
+        assert!(!item.to_string().contains(host.endpoint.to_str().unwrap()));
+    }
     for full in [false, true] {
         let response = rpc(
             &mut input,
@@ -517,13 +542,17 @@ async fn batch_cli_and_shared_mcp_bind_every_item_to_the_actual_caller() {
             serde_json::from_str(response["result"]["content"][0]["text"].as_str().unwrap())
                 .unwrap();
         assert_eq!(detail["job"]["job_id"], job);
+        assert_eq!(detail["job"]["session"], key);
         assert_eq!(detail.get("observation").is_some(), full);
         assert_eq!(detail.get("output").is_some(), !full);
         assert_eq!(detail["notifications"]["agent_execution"], "unconfirmed");
         assert_eq!(detail["notifications"]["recovery"]["plan"]["job_id"], job);
     }
     for (name, args) in [
-        ("job_search", json!({"query":{"text":job}})),
+        (
+            "job_search",
+            json!({"query":{"session_key":key,"text":job}}),
+        ),
         (
             "job_search_logs",
             json!({"job_id":job,"text":"nonexistent","stream":"stderr"}),
@@ -582,6 +611,8 @@ async fn batch_cli_and_shared_mcp_bind_every_item_to_the_actual_caller() {
         ipc::call(
             &r.config,
             Request::List {
+                session_key: None,
+                same_chat: false,
                 after: 0,
                 limit: 20
             }

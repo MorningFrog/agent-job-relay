@@ -472,6 +472,11 @@ pub fn read_job(db: &Connection, j: &str) -> Result<Job> {
         status: status.parse()?,
         command: spec.command,
         cwd: spec.cwd,
+        origin: spec
+            .session
+            .as_deref()
+            .map(|key| crate::session::job_origin(db, key))
+            .transpose()?,
         session: spec.session,
         created_at,
         updated_at,

@@ -8,7 +8,7 @@ import { TaskProgress } from "./TaskProgress.jsx";
 import { TerminalOutput } from "./TerminalOutput.jsx";
 import "./TaskDetail.css";
 import "./FeedbackView.css";
-import { terminal, names, phaseNames, elapsed, command, taskTitle, ruleSummary, isWorkflow } from "../view.js";
+import { terminal, names, phaseNames, elapsed, command, taskTitle, submittingSession, ruleSummary, isWorkflow } from "../view.js";
 
 function feedbackHint(detail, t) {
   const notification = detail.notifications, feedback = detail.feedback;
@@ -27,7 +27,7 @@ function feedbackHint(detail, t) {
 }
 
 export function TaskDetail({ selected, token, detail, busy, tab, streamName, form, grace,
-  mutate, setForm, setStreamName, setTab, setGrace, closeDetail, onOpenAi }) {
+  mutate, setForm, setStreamName, setTab, setGrace, closeDetail, onOpenAi, onShowChat }) {
   const { t, date } = useLocale();
   const job = detail?.job;
   const active = job && !terminal.has(job.status);
@@ -67,6 +67,10 @@ export function TaskDetail({ selected, token, detail, busy, tab, streamName, for
             <Icon name="stop" size={13} />{stopObservation ? t("Stop observing") : t("Stop task")}
           </button>
         </div>}
+      </div>
+      <div className="detail-origin">
+        <span>{t("Submitting session")} · <bdi>{submittingSession(job, t)}</bdi></span>
+        {job.session && <button className="text-action" onClick={() => onShowChat(job)}>{t("Show chat tasks")}</button>}
       </div>
       {job.queue && job.status === "timeout" && !job.run?.started_at && <p className="sample-warning">{t("The queue deadline expired before the task started.")}</p>}
       {((hint && tab !== "feedback") || stale || external?.evidence_stale) && <div className="detail-signals">
@@ -253,6 +257,8 @@ export function TaskDetail({ selected, token, detail, busy, tab, streamName, for
       <details className="execution-info">
         <summary><Icon name="terminal" size={13} />{t("Command and execution details")}</summary>
         <dl><dt>{t("Task ID")}</dt><dd className="mono">{job.job_id}</dd>
+          {job.session && <><dt>{t("Session key")}</dt><dd className="mono">{job.session}</dd>
+            <dt>{t("Host ID")}</dt><dd className="mono">{job.origin?.host_id}</dd></>}
           <dt>{t("Run ID")}</dt><dd className="mono">{job.run_id || job.run?.run_id || "—"}</dd>
           <dt>{remote ? t("Local observation directory") : t("Working directory")}</dt><dd className="mono">{job.cwd}</dd>
           {remote && <><dt>{t("Remote target ID")}</dt><dd className="mono">{remote.target_id}</dd>

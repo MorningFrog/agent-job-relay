@@ -232,6 +232,31 @@ impl Store {
     }).await
     }
 }
+/// Stable identity shared by registrations of one chat. For history only:
+/// this conveys no endpoint, lease or authority to deliver messages.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct JobOrigin {
+    pub agent_kind: String,
+    pub session_id: String,
+    pub host_id: String,
+}
+
+pub(crate) fn job_origin(db: &Connection, key: &str) -> Result<JobOrigin> {
+    db.query_row(
+        "SELECT agent, logical, host FROM sessions WHERE key=?",
+        [key],
+        |row| {
+            Ok(JobOrigin {
+                agent_kind: row.get(0)?,
+                session_id: row.get(1)?,
+                host_id: row.get(2)?,
+            })
+        },
+    )
+    .optional()?
+    .context("session key not found in this profile")
+}
+
 pub fn read_session(db: &Connection, key: &str) -> Result<AgentSession> {
     let (raw, expires_at, connected): (String, i64, bool) = db
         .query_row(

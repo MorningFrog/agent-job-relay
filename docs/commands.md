@@ -26,7 +26,7 @@ Commands are grouped below by task: [tasks](#start-and-read-tasks), [search](#se
 | `ai list` / `ai models` / `ai refresh` / `ai doctor` | Discover tools and compatible model/effort pairs, optionally filter by `--tool` or `--instance` |
 | `ai configure` / `ai delegate` / `ai continue` | Set policy, delegate authorized tasks or continue a pinned session. See [AI delegation](ai-delegation.md) |
 | `remote init` / `remote serve` | Provision a remote profile UUID / handle one authenticated stdio remote request |
-| `list` | List job history (`--after`, `--limit`) |
+| `list` | List job history (`--after`, `--limit`) with optional [session filter](runtime-monitoring.md#find-a-chats-tasks) (`--session <key>`, `--same-chat`) |
 | `status <job-id>` | Show durable job/run state and exit outcome |
 | `logs <job-id>` | Read stdout/stderr (`--stream`, byte `--cursor`, `--limit`, `--follow`, or `--export <new-file>`) |
 | `events <job-id>` | Read durable event log (`--after`, `--limit`) |
@@ -39,7 +39,7 @@ Jobs default to FIFO queuing when all 8 execution slots are full (up to 64 waiti
 
 | Command | Purpose and common options |
 |---|---|
-| `search` | Search hot and archived history (`--text`, `--status <state\|active>`, `--cwd`, `--created-after`, `--created-before`, `--before`, `--limit <1..100>`) |
+| `search` | Search hot and archived history (`--session <key>`, `--same-chat`, `--text`, `--status <state\|active>`, `--cwd`, `--created-after`, `--created-before`, `--before`, `--limit <1..100>`) |
 | `search-logs <job-id> --text <literal>` | Case-sensitive literal byte search over retained logs (`--stream stdout\|stderr`, `--cursor`, `--end`, `--limit <1..100>`) |
 
 Both commands are read-only, work on stopped profiles without starting a daemon, and return pagination cursors. See [retained logs & search](runtime-monitoring.md#read-and-export-retained-logs).

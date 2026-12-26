@@ -76,6 +76,7 @@ async fn history_search_reaches_cold_records_after_empty_pages_and_preserves_sta
         cwd: Some(dir.path().to_string_lossy().into()),
         created_after: Some(old.created_at),
         created_before: Some(old.created_at),
+        ..Default::default()
     };
     let first = store.search_tasks(query.clone(), None, 20).await.unwrap();
     assert_eq!(first["jobs"], json!([]));
@@ -113,6 +114,37 @@ async fn history_search_reaches_cold_records_after_empty_pages_and_preserves_sta
         serde_json::from_slice::<Value>(&cli.stdout).unwrap()["jobs"][0]["job_id"],
         old.job_id
     );
+    let registration = store
+        .register(agent_job_relay::session::Registration {
+            agent_kind: "codex_cli".into(),
+            session_id: "late-chat".into(),
+            instance_id: "one".into(),
+            host_id: "host".into(),
+            adapter: agent_job_relay::session::Adapter::Inbox,
+            endpoint: None,
+            caller_thread_id: None,
+            lease_seconds: 3600,
+            experimental: false,
+            renew_on_delivery: false,
+        })
+        .await
+        .unwrap();
+    spec.session = Some(registration.key.clone());
+    let bound = store.start(spec).await.unwrap();
+    let list = |after| Request::List {
+        session_key: Some(registration.key.clone()),
+        same_chat: false,
+        after,
+        limit: 20,
+    };
+    let first = ipc::dispatch(&store, list(0)).await.unwrap();
+    assert_eq!(first["jobs"], json!([]));
+    assert_eq!(first["has_more"], true);
+    let next = ipc::dispatch(&store, list(first["next_cursor"].as_i64().unwrap()))
+        .await
+        .unwrap();
+    assert_eq!(next["jobs"][0]["job_id"], bound.job_id);
+    assert_eq!(next["has_more"], false);
     assert_eq!(store.data_status().await.unwrap()["archived_jobs"], 1);
     assert_eq!(
         store.status(old.job_id).await.unwrap().status,

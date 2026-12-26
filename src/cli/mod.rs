@@ -830,6 +830,7 @@ pub(super) async fn run() -> Result<()> {
             return Ok(());
         }
         Commands::Search {
+            session,
             text,
             status,
             cwd,
@@ -842,6 +843,8 @@ pub(super) async fn run() -> Result<()> {
                 &config,
                 Request::Search {
                     query: agent_job_relay::search::TaskQuery {
+                        session_key: session.session_key,
+                        same_chat: session.same_chat,
                         text,
                         status,
                         cwd,
@@ -879,7 +882,16 @@ pub(super) async fn run() -> Result<()> {
             println!("{}", serde_json::to_string_pretty(&value)?);
             return Ok(());
         }
-        Commands::List { after, limit } => Request::List { after, limit },
+        Commands::List {
+            after,
+            limit,
+            session,
+        } => Request::List {
+            after,
+            limit,
+            session_key: session.session_key,
+            same_chat: session.same_chat,
+        },
         Commands::Logs {
             follow: false,
             job_id,

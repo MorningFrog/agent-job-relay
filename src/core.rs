@@ -285,6 +285,8 @@ pub struct Job {
     pub command: CommandSpec,
     pub cwd: PathBuf,
     pub session: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<crate::session::JobOrigin>,
     pub created_at: i64,
     pub updated_at: i64,
     pub cancel_requested: bool,

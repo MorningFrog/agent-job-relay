@@ -155,6 +155,136 @@ impl Fixture {
 }
 
 #[tokio::test]
+async fn session_history_tracks_original_registration_across_targets_restart_and_archive() {
+    use agent_job_relay::{
+        ipc::{Request, dispatch},
+        search::TaskQuery,
+    };
+    let f = Fixture::new().await;
+    let old = f.session("chat-a").await;
+    let other = f.session("chat-b").await;
+    let mut registration = f.store.session(old.clone()).await.unwrap().registration;
+    registration.instance_id = "two".into();
+    let new = f.store.register(registration.clone()).await.unwrap().key;
+    let original = f.job("original", Some(old.clone()), false).await;
+    let target = f
+        .store
+        .target(original.job_id.clone(), old.clone(), false)
+        .await
+        .unwrap();
+    f.store
+        .rebind(target["target_id"].as_str().unwrap().into(), new.clone())
+        .await
+        .unwrap();
+    f.store
+        .target(original.job_id.clone(), other.clone(), false)
+        .await
+        .unwrap();
+    f.store.invalidate(old.clone()).await.unwrap();
+    f.store
+        .finish(
+            original.job_id.clone(),
+            "completed",
+            Some(0),
+            None,
+            "done".into(),
+        )
+        .await
+        .unwrap();
+    while let Some(claim) = f.store.claim().await.unwrap() {
+        f.store
+            .complete_claim(claim, Ok("notification_recorded"))
+            .await
+            .unwrap();
+    }
+    f.immediate().await;
+    f.store.maintain(true).await.unwrap();
+    assert_eq!(f.count("archive_jobs").await, 1);
+    let current = f.job("current", Some(new.clone()), false).await;
+    f.job("other", Some(other), false).await;
+    f.job("unbound", None, false).await;
+    for (key, agent, host) in [
+        ("host", "codex_cli", "elsewhere"),
+        ("agent", "other", "test"),
+    ] {
+        let key_session = f
+            .store
+            .register(Registration {
+                host_id: host.into(),
+                agent_kind: agent.into(),
+                ..registration.clone()
+            })
+            .await
+            .unwrap()
+            .key;
+        f.job(key, Some(key_session), false).await;
+    }
+    let list = |after, same_chat| Request::List {
+        session_key: Some(new.clone()),
+        same_chat,
+        after,
+        limit: 1,
+    };
+    let exact = dispatch(&f.store, list(0, false)).await.unwrap();
+    assert_eq!(exact["jobs"][0]["job_id"], current.job_id);
+    let first = dispatch(&f.store, list(0, true)).await.unwrap();
+    assert_eq!(first["jobs"][0]["job_id"], original.job_id);
+    assert_eq!(first["jobs"][0]["session"], old);
+    assert_eq!(first["has_more"], true);
+    let second = dispatch(&f.store, list(first["next_cursor"].as_i64().unwrap(), true))
+        .await
+        .unwrap();
+    assert_eq!(second["jobs"][0]["job_id"], current.job_id);
+    let query = TaskQuery {
+        session_key: Some(new),
+        same_chat: true,
+        text: "CHAT-A".into(),
+        ..Default::default()
+    };
+    let page = f.store.search_tasks(query, None, 20).await.unwrap();
+    assert_eq!(page["jobs"].as_array().unwrap().len(), 2);
+    assert_eq!(page["jobs"][0]["job_id"], current.job_id);
+    assert_eq!(page["jobs"][1]["job_id"], original.job_id);
+    let detail = f
+        .store
+        .inspect(Some(original.job_id), None, 1)
+        .await
+        .unwrap();
+    assert_eq!(
+        detail["job"]["origin"],
+        json!({"agent_kind":"codex_cli","session_id":"chat-a","host_id":"test"})
+    );
+    assert_eq!(page["jobs"][1]["origin"], detail["job"]["origin"]);
+    assert_eq!(f.count("archive_jobs").await, 1);
+    assert!(
+        f.store
+            .search_tasks(
+                TaskQuery {
+                    same_chat: true,
+                    ..Default::default()
+                },
+                None,
+                1
+            )
+            .await
+            .is_err()
+    );
+    assert!(
+        f.store
+            .search_tasks(
+                TaskQuery {
+                    session_key: Some(id()),
+                    ..Default::default()
+                },
+                None,
+                1
+            )
+            .await
+            .is_err()
+    );
+}
+
+#[tokio::test]
 async fn task_titles_validate_and_preserve_named_and_legacy_idempotency_after_archive() {
     let f = Fixture::new().await;
     let mut spec = f.spec("named", None);

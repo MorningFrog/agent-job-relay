@@ -83,9 +83,17 @@ impl Fixture {
                     daemon.try_wait()?.is_none(),
                     "daemon exited before readiness"
                 );
-                if ipc::call(&self.store.config, Request::List { after: 0, limit: 1 })
-                    .await
-                    .is_ok()
+                if ipc::call(
+                    &self.store.config,
+                    Request::List {
+                        session_key: None,
+                        same_chat: false,
+                        after: 0,
+                        limit: 1,
+                    },
+                )
+                .await
+                .is_ok()
                 {
                     return Ok::<_, anyhow::Error>(());
                 }

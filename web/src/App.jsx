@@ -17,6 +17,7 @@ import {
   elapsed,
   command,
   taskTitle,
+  submittingSession,
   ruleSummary,
 } from "./view.js";
 import { emptyAiDraft } from "./ai.js";
@@ -65,6 +66,7 @@ export default function App() {
     [cursor, setCursor] = useState(null),
     [more, setMore] = useState(true);
   const quotaCount = useQuotaCount(token, page);
+  const [session, setSession] = useState(null), [sameChat, setSameChat] = useState(true);
   const [project, setProject] = useState(""), [createdAfter, setCreatedAfter] = useState(""),
     [createdBefore, setCreatedBefore] = useState(""), [searchResult, setSearchResult] = useState(null),
     [searchBusy, setSearchBusy] = useState(false), [searchScanned, setSearchScanned] = useState(0),
@@ -74,11 +76,13 @@ export default function App() {
   const prevToken = useRef(token);
   const returnFocusJob = useRef(null);
   const searchGeneration = useRef(0);
-  const advancedFilterCount = Number(Boolean(project)) + Number(Boolean(createdAfter)) + Number(Boolean(createdBefore));
+  const advancedFilterCount = Number(Boolean(session)) + Number(Boolean(project)) + Number(Boolean(createdAfter)) + Number(Boolean(createdBefore));
   const searching = Boolean(filter || status !== "all" || advancedFilterCount > 0);
   function clearFilters() {
     setFilter("");
     setStatus("all");
+    setSession(null);
+    setSameChat(true);
     setProject("");
     setCreatedAfter("");
     setCreatedBefore("");
@@ -91,6 +95,7 @@ export default function App() {
     }
   }, [token]);
   const searchQuery = { text: filter, status: status === "all" ? null : status, cwd: project || null,
+    ...(session && { session_key: session.session, same_chat: sameChat }),
     created_after: createdAfter ? new Date(createdAfter).getTime() : null,
     created_before: createdBefore ? new Date(createdBefore).getTime() : null };
   const searchKey = JSON.stringify(searchQuery);
@@ -120,9 +125,7 @@ export default function App() {
         setDetail(null);
         setForm(null);
         setError("");
-        setFilter("");
-        setStatus("all");
-        setProject(""); setCreatedAfter(""); setCreatedBefore("");
+        clearFilters();
         setPage("tasks");
         setTab("output");
       }),
@@ -153,16 +156,12 @@ export default function App() {
       Number(!terminal.has(b.status)) - Number(!terminal.has(a.status)) ||
       b.sequence - a.sequence,
   );
-  const displayed = searching ? searchResult?.jobs || [] : jobs.filter(
-    (j) =>
-      (status === "all" ||
-        (status === "active"
-          ? !terminal.has(j.status)
-          : j.status === status)) &&
-      `${taskTitle(j, t)} ${command(j, t)} ${j.cwd} ${j.job_id}`
-        .toLowerCase()
-        .includes(filter.toLowerCase()),
-  );
+  const displayed = searching ? searchResult?.jobs || [] : jobs;
+  const registrations = new Map();
+  for (const job of [...jobs, ...displayed]) {
+    if (job.session) registrations.set(job.session, { session: job.session, origin: job.origin });
+  }
+  if (session) registrations.set(session.session, session);
   async function mutate(body) {
     setBusy(true);
     setError("");
@@ -261,6 +260,11 @@ export default function App() {
       setGrace={setGrace}
       closeDetail={closeDetail}
       onOpenAi={() => navigate("ai")}
+      onShowChat={(job) => {
+        clearFilters();
+        setSession({ session: job.session, origin: job.origin });
+        closeDetail();
+      }}
     />
   );
 
@@ -435,13 +439,29 @@ export default function App() {
                     {date(overview?.sampled_at)}
                   </span>
                 </div>
-                <details className="history-filters"><summary>{t("Directory and date range")}{advancedFilterCount > 0 && <span className="count">{advancedFilterCount}</span>}</summary>
+                <details className="history-filters"><summary>{t("Session, directory and dates")}{advancedFilterCount > 0 && <span className="count">{advancedFilterCount}</span>}</summary>
                   <div className="toolbar">
+                    <label>{t("Submitting session")}
+                      <select value={session?.session || ""} onChange={e => setSession(registrations.get(e.target.value) || null)}>
+                        <option value="">{t("All sessions")}</option>
+                        {[...registrations.values()].map(item => <option key={item.session} value={item.session}>
+                          {submittingSession(item, t)} · {item.session.slice(0, 8)}
+                        </option>)}
+                      </select>
+                    </label>
                     <label>{t("Project directory")}<input aria-label={t("Filter by project directory")} value={project} onChange={e => setProject(e.target.value)} placeholder={t("Directory contains…")} /></label>
                     <label>{t("Created after")}<input aria-label={t("Created after")} type="datetime-local" value={createdAfter} onChange={e => setCreatedAfter(e.target.value)} /></label>
                     <label>{t("Created before")}<input aria-label={t("Created before")} type="datetime-local" value={createdBefore} onChange={e => setCreatedBefore(e.target.value)} /></label>
                   </div>
                 </details>
+                {session && <div className="history-search-status">
+                  <span className="session-selection"><bdi>{submittingSession(session, t)}</bdi>
+                    <button className="icon-button" aria-label={t("Clear session filter")} onClick={() => setSession(null)}><Icon name="close" size={13} /></button>
+                  </span>
+                  <label className="session-scope"><input type="checkbox" checked={sameChat} onChange={e => setSameChat(e.target.checked)} />
+                    {t("Include other registrations of this chat")}
+                  </label>
+                </div>}
                 {searching && (
                   <div className="history-search-status" role="status">
                     <span className="muted small">
@@ -460,7 +480,7 @@ export default function App() {
                     <Icon name="search" />
                     <input
                       aria-label={t("Search tasks")}
-                      placeholder={t("Search by name, command, directory or task ID…")}
+                      placeholder={t("Search tasks, commands, directories or session IDs…")}
                       value={filter}
                       onChange={(e) => setFilter(e.target.value)}
                     />
@@ -533,7 +553,7 @@ export default function App() {
                         aria-controls={
                           selected === j.job_id ? "task-detail" : undefined
                         }
-                        aria-label={`${taskTitle(j, t)} · ${t(names[j.status]) || j.status}`}
+                        aria-label={`${taskTitle(j, t)} · ${t(names[j.status]) || j.status} · ${submittingSession(j, t)}`}
                         onClick={() =>
                           compact && selected === j.job_id
                             ? closeDetail()
@@ -548,7 +568,7 @@ export default function App() {
                             <strong title={taskTitle(j, t)}>{taskTitle(j, t)}</strong>
                             {j.command_kind === "remote" && <small title={command(j, t)}>{command(j, t)}</small>}
                             <small title={j.cwd}>{j.cwd}</small>
-                            <code>{j.job_id.slice(0, 8)}</code>
+                            <small className="task-origin" title={submittingSession(j, t)}><code>{j.job_id.slice(0, 8)}</code> · <bdi>{submittingSession(j, t)}</bdi></small>
                           </span>
                         </span>
                         <Badge status={j.status} />

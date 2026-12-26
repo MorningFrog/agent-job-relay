@@ -211,6 +211,9 @@ pub(crate) fn load(db: &Connection, job: &str) -> Result<Option<Snapshot>> {
             snapshot.tables["jobs"].len() == 1 && snapshot.tables["jobs"][0]["id"] == job,
             "archive job row mismatch"
         );
+        if let Some(key) = &snapshot.job.session {
+            snapshot.job.origin = Some(crate::session::job_origin(db, key)?);
+        }
         Ok(snapshot)
     })
     .transpose()
@@ -254,7 +257,10 @@ pub(crate) fn rows(db: &Connection, table: &str, filter: &str, job: &str) -> Res
     Ok(records)
 }
 pub(crate) fn snapshot(db: &Connection, job: &str) -> Result<Snapshot> {
-    let job = crate::storage::read_job(db, job)?;
+    let mut job = crate::storage::read_job(db, job)?;
+    // The original registration key is sufficient. Resolve the same projection
+    // on read for both existing and newly archived jobs.
+    job.origin = None;
     ensure!(
         job.status.is_terminal(),
         "only terminal jobs can be archived"

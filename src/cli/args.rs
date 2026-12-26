@@ -20,6 +20,16 @@ pub(super) struct Cli {
     #[command(subcommand)]
     pub(super) command: Commands,
 }
+#[derive(clap::Args)]
+pub(super) struct SessionFilter {
+    /// Match the original submission's session key
+    #[arg(long = "session", value_name = "KEY")]
+    pub(super) session_key: Option<String>,
+    /// Include all registrations for the same agent, host and chat
+    #[arg(long, requires = "session_key")]
+    pub(super) same_chat: bool,
+}
+
 #[derive(Subcommand)]
 pub(super) enum Commands {
     /// Discover and manage local AI tools
@@ -293,6 +303,8 @@ pub(super) enum Commands {
     Status { job_id: String },
     /// Search all hot/archived history; continue with next_cursor even on an empty page
     Search {
+        #[command(flatten)]
+        session: SessionFilter,
         #[arg(long, default_value = "")]
         text: String,
         #[arg(long)]
@@ -325,6 +337,8 @@ pub(super) enum Commands {
     },
     /// List jobs with a bounded page and continuation cursor
     List {
+        #[command(flatten)]
+        session: SessionFilter,
         #[arg(long, default_value_t = 0)]
         after: i64,
         #[arg(long, default_value_t = 20)]

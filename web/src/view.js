@@ -70,6 +70,12 @@ const shorten = (text, limit) => {
   const chars = Array.from(text);
   return chars.length > limit ? `${chars.slice(0, limit - 1).join("")}…` : text;
 };
+export function submittingSession(job, t = english) {
+  if (!job.session) return t("No session");
+  const { agent_kind, session_id } = job.origin || {};
+  return agent_kind && session_id ? `${agent_kind} · ${session_id}` : job.session;
+}
+
 export const taskTitle = (job, t = english) => {
   if (job?.title?.trim()) return job.title.trim();
   // Legacy jobs have no purpose label. This is only a command hint for display.
