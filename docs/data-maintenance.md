@@ -6,7 +6,7 @@ Examples below use `ajr` (the online ChatGPT/Codex profile). Substitute your nat
 
 ## Schema upgrades
 
-Current source uses SQLite schema **v17** (0.1.30–0.1.33 use v16, 0.1.29 uses v15, 0.1.20–0.1.28 use v14, 0.1.17–0.1.19 use v12, 0.1.12–0.1.16 use v11, 0.1.11 uses v9). Always let active jobs finish before a schema upgrade. Migration refuses active old daemons or running jobs, older binaries refuse newer schemas, and used databases are never downgraded.
+Current source uses SQLite schema **v18** (0.1.34–0.4.1 use v17, 0.1.30–0.1.33 use v16, 0.1.29 uses v15, 0.1.20–0.1.28 use v14, 0.1.17–0.1.19 use v12, 0.1.12–0.1.16 use v11, 0.1.11 uses v9). Always let active jobs finish before a schema upgrade. Migration refuses active old daemons or running jobs, older binaries refuse newer schemas, and used databases are never downgraded.
 
 ## Automatic archival and rolling backups
 

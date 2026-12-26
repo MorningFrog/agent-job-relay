@@ -26,6 +26,7 @@ Commands are grouped below by task: [tasks](#start-and-read-tasks), [search](#se
 | `ai list` / `ai models` / `ai refresh` / `ai doctor` | Discover tools and compatible model/effort pairs, optionally filter by `--tool` or `--instance` |
 | `ai configure` / `ai delegate` / `ai continue` | Set policy, delegate authorized tasks or continue a pinned session. See [AI delegation](ai-delegation.md) |
 | `remote init` / `remote serve` | Provision a remote profile UUID / handle one authenticated stdio remote request |
+| `budgets [scope]` | Development builds show [limits and usage](usage.md#execution-slots-and-fifo-queue). Set a scope with `--parallel` or `--waiting`. Use `--reset` for the named scope or omit the scope to reset all. |
 | `list` | List job history (`--after`, `--limit`) with optional [session filter](runtime-monitoring.md#find-a-chats-tasks) (`--session <key>`, `--same-chat`) |
 | `status <job-id>` | Show durable job/run state and exit outcome |
 | `logs <job-id>` | Read stdout/stderr (`--stream`, byte `--cursor`, `--limit`, `--follow`, or `--export <new-file>`) |
@@ -34,7 +35,7 @@ Commands are grouped below by task: [tasks](#start-and-read-tasks), [search](#se
 | `stop <job-id>` | Request idempotent stop (`--grace <0..300s>`, `--wait <0..30s>`); read-only remote/CI jobs stop observation only |
 | `stop-batch <job-id>:<run-id> ...` | Request stops for [1–100 reviewed runs](runtime-monitoring.md#review-and-stop-several-tasks) together (`--grace <0..300s>`, Relay 0.4.0+) |
 
-Jobs default to FIFO queuing when all 8 execution slots are full (up to 64 waiting jobs, 24-hour queue deadline). Use `--queue-timeout` to adjust or `--no-queue` to reject immediately.
+Jobs wait in submission order for up to 24 hours by default. Use `--queue-timeout` to adjust the deadline or `--no-queue` to reject immediately if no slot is available.
 
 ## Search history and retained logs
 

@@ -68,16 +68,46 @@ Use `ajr ui`, `ajr inspect [job-id] [--watch]`, `ajr monitor add/list/update/ena
 
 ## Execution slots and FIFO queue
 
-Each profile runs up to **8 concurrent jobs** and queues up to **64 extra waiting jobs** in FIFO order by default, with a **24-hour** queue deadline from admission:
+**Development builds** schedule each type independently. Relay 0.4.1 uses one shared queue with 8 parallel and 64 extra waiting jobs. Use a separate state directory to try the development build because it upgrades the [task database](data-maintenance.md).
+
+| Task | CLI scope | Parallel | Extra waiting |
+|---|---|---:|---:|
+| Local command | `local` | 8 | 64 |
+| Explicit background server | `background_server` | 8 | 8 |
+| AI delegation | `ai` | 8 | 8 |
+| GitHub Actions observation | `github_actions` | 8 | 16 |
+| All remote observations | `remote` | 16 | 32 |
+| Each remote target | `remote_default` or `remote:<target_id>` | 8 | 16 |
+
+Relay assigns the queue at submission. Use `--background-server` for a local foreground process serving requests. Ordinary `ssh` and `gh` commands count as local commands. AI tools keep their own limits, by default two unfinished jobs per tool including queued work.
+
+Remote starts and attachments to the same target share an observation queue. The target accounts for command execution separately. Relay serves each queue in submission order. When a target is full, the oldest eligible task on another target can use the next remote slot. A disconnected observer retains its slot while reconnecting.
+
+Open **Parallelism and queues** in the Web UI or run these commands with the same profile. Replace `$TARGET_ID` with the UUID from [remote setup](remote-execution.md#prepare-a-remote-profile).
+
+```bash
+ajr budgets
+ajr budgets local --parallel 6 --waiting 32
+ajr budgets remote_default --parallel 4
+ajr budgets "remote:$TARGET_ID" --parallel 2 --waiting 0
+ajr budgets "remote:$TARGET_ID" --reset
+ajr budgets --reset
+```
+
+Each group needs at least one parallel slot and can have zero extra waiting slots. The profile defaults to 48 parallel and 128 extra waiting slots, with configurable totals up to 64 and 256. Remote capacity counts once through the remote total. Each target inherits the remote default until you save a target override. Reset that target to resume inheritance. The profile stores up to 256 target overrides.
+
+Raising a limit lets eligible tasks start immediately. Lowering it keeps accepted work, order and deadlines. You may need to wait for earlier tasks to finish before reallocating their slots. Settings follow the task database through backup and restore.
+
+A queued job is already accepted. Check `job.scheduling` for its position and reason, or use MCP `job_doctor` to read `bounded_queue.groups`. The default first-launch deadline is 24 hours after admission.
 
 ```bash
 ajr start --timeout 600 --queue-timeout 30m --title "Project tests" -- cargo test
-ajr start --no-queue -- cargo check   # Reject immediately if all 8 slots are full
+ajr start --no-queue -- cargo check   # Reject immediately if no local slot is available
 ```
 
 - In MCP/JSON, omit `spec.queue_timeout_seconds` for the 24-hour default, pass `1..604800` for a custom wait limit, or pass `0` to disable queuing.
 - The queue deadline runs from admission until the first launch reservation; execution timeout and silence/elapsed rules begin when execution starts.
-- Stopping a queued job cancels it locally before launch without executing any command or contacting a remote target. Unchanged-key retries preserve the original IDs and queue deadline. The daemon must stay running to schedule or expire queued jobs.
+- Stopping an unstarted job with waiting enabled cancels it locally before launch without executing any command or contacting a remote target. Unchanged-key retries preserve the original IDs and queue deadline. The daemon must stay running to schedule or expire queued jobs.
 
 ## Submit independent commands together
 

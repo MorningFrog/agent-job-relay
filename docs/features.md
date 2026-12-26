@@ -11,7 +11,7 @@ AgentJobRelay is a single-user local runtime for long-running commands and persi
 | Explicit commands & local services | Run explicit `argv` or an explicit shell with a validated working directory, timeout, and idempotency key—suitable for long builds/tests as well as persistent local services (such as a preview web server that stays easy to inspect and stop cleanly) |
 | Independent lifetime | A detached runner owns the workload; closing the chat, MCP client, terminal viewer, or browser does not stop it |
 | Batch submission | Submit 1–16 independent specifications via CLI (`start-batch`) or MCP (`job_start_batch`) with per-item results and safe unchanged-key retries |
-| Bounded FIFO queue | Eight concurrent execution slots per profile; up to 64 extra waiting jobs queue FIFO with a 24-hour default queue deadline (configurable or opt-out via `--no-queue`) |
+| Bounded FIFO queues | Wait up to 24 hours by default or use `--no-queue`. Development builds provide [separate limits](usage.md#execution-slots-and-fifo-queue) per task type and remote target. |
 | [Foreground progress](usage.md#follow-a-job-in-codex) | In Relay 0.3.0+, follow a specific run in one Codex tool call. Interrupt the wait independently of the job. |
 | Goal waiting | Pause an active ChatGPT Desktop Goal with one scoped approval, deliver bounded intermediate updates when requested, and restore the original Goal on completion; see [Goal waiting](goal-waiting.md) |
 | Remote execution & CI observation | Launch or attach to commands on a pinned remote runtime over authenticated stdio, forward remote runner alerts to the originating chat, or observe a fixed GitHub Actions attempt read-only; see [remote execution](remote-execution.md) |

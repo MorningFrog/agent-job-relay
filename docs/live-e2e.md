@@ -4,6 +4,12 @@
 
 Keep only current applicable acceptance and its limits here. Raw reports/private identifiers stay in ignored repository-local storage; historical runs remain in Git. Automated totals and candidate state belong in [implementation status](IMPLEMENTATION_STATUS.md).
 
+## Independent queues
+
+In an isolated Linux profile, the Web UI showed 106 active tasks, applied a higher limit immediately and preserved running tasks after a reduction. Selecting more than 100 runs preserved the prior selection. Shared MCP read capacity and queue positions and refused a settings change. A separate 257-job CLI check filled one execution slot and 256 waiting slots. A further admission failed. Restart preserved all Job/Run pairs and positions. Reducing waiting capacity to zero retained every accepted job.
+
+Eight GitHub observers using a simulated CLI ran alongside eight local commands and a background server. Median intervals were about 10 seconds for status and 40 seconds for details. Two local Relay profiles acting as remote targets verified that a disconnected target retained its slot while the other progressed. Reconnection preserved order and each command ran once. These checks used local transports. Live GitHub throttling, physical network faults and Windows queue controls remain unverified.
+
 ## Quota readings and reminders
 
 Linux development build, 2026-12-17. An isolated Relay profile read real Codex CLI 0.178.0-alpha.5 and Antigravity CLI 1.5.32 quotas. The embedded Web UI displayed the Codex weekly window, Gemini weekly and five-hour windows, and unknown reset times for the other Antigravity group. Temporary reminder thresholds on those live readings produced a combined notification observed on the GNOME session bus and two Web history entries. This verifies submission only. Visible banners, actual resets, account switches and sleep/wake still need qualification.

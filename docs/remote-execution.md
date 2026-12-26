@@ -2,7 +2,7 @@
 
 [Documentation index](README.md) · [Commands](commands.md) · [Protocol](protocol.md)
 
-External tasks share your local execution slots, FIFO queue, CLI/MCP tools, Web UI, history, and same-chat notifications without needing an Agent polling loop.
+Use the CLI, MCP or Web UI to follow external tasks and receive same-chat notifications. Development builds give GitHub Actions and each remote target [separate observation queues](usage.md#execution-slots-and-fifo-queue).
 
 ## Execution owners and stop semantics
 
@@ -113,7 +113,8 @@ Authenticate `gh` locally with read access to the target repository (never place
 
 Submit with `ajr start-spec --file workflow.json` or MCP `job_start`. Optional `hostname` targets GitHub Enterprise and `gh_program` selects a specific binary.
 
-- Relay polls `gh api --method GET` for that exact attempt every 5 seconds (backing off to 60 seconds on errors) and reads up to 20 jobs with current step and ended/known step counts plus a direct link to the pinned attempt.
+- Relay checks the pinned attempt with `gh api --method GET`. It can show up to 20 jobs, current steps, ended and known step counts, and a link to the attempt.
+- Development builds share one request per second per profile and GitHub host, with bursts of four. A single observer checks about every five seconds. With eight observers, status checks target ten seconds and step details target forty seconds. Status has priority. Rate limits pause requests to that host for a minute. Errors and network delays can lengthen these intervals.
 - Conclusions `success`/`neutral`/`skipped` map to `completed`; `failure`/`action_required`/`stale`/`startup_failure` map to `failed`; `cancelled` and `timed_out` keep their states.
 - Only local `elapsed` rules apply (there is no workload log stream). Stopping or timing out local observation never modifies GitHub.
 

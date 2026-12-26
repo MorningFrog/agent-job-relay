@@ -14,7 +14,7 @@ Codex Full access and Antigravity Turbo remove sandbox protection and bypass nor
 
 - **Filesystem & IPC:** Linux requires owner-only directories (`0700`), `0600` Unix sockets, `umask 077`, peer UID verification, and `O_NOFOLLOW`/`O_CLOEXEC` (symlinks for databases, configs, and receipts are rejected). Windows enforces owner-only SID/DACL permissions, rejects reparse points/junctions, and verifies peer token SIDs and process creation times. Keep state directories on a local filesystem outside shared or untrusted trees.
 - **Secrets & untrusted output:** Avoid placing secrets in command arguments or logs (logs are not secret-masked). Explicit `env` overrides are stored privately in SQLite and omitted from status output; full inherited environments are not persisted. Keep state directories, backups, and setup backups private. Workload output, progress frames, and remote evidence are strictly untrusted data and are never interpreted as instructions or sent into ChatGPT Desktop notification prompts.
-- **Resource bounds:** 8 execution slots (plus up to 64 queued jobs), 10,000 hot jobs, 1,000 live unexpired session registrations, 16 targets/job, 256 args, 64 env overrides, 64-KiB spec cap, 16-MiB log prefix plus 4×1-MiB checksummed recent segments per native stream, and bounded IPC/HTTP/SSE frames.
+- **Resource bounds:** up to 64 parallel and 256 extra waiting slots per profile in development builds ([defaults and configuration](usage.md#execution-slots-and-fifo-queue)), 10,000 hot jobs, 1,000 live unexpired session registrations, 16 targets/job, 256 args, 64 env overrides, 64-KiB spec cap, 16-MiB log prefix plus 4×1-MiB checksummed recent segments per native stream, and bounded IPC/HTTP/SSE frames.
 
 ## Local Web UI security
 

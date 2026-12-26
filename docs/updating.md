@@ -24,7 +24,7 @@ Check `--version`, `doctor`, and `list` using your original launcher and profile
 - **Finish active jobs** before native offline replacement, Windows package replacement, or a database schema upgrade (`daemon stop` only stops dispatch and leaves runners active).
 - **Compatible Linux online updates:** Active Linux runners can continue across compatible online updates; incompatible schema migrations still require active tasks to finish first.
 - **Daemon handover:** Newer runtime-starting commands (`connect`, `start`, `ui`) replace older same-profile daemons automatically after schema/identity checks. Daemons older than 0.1.12 need a manual `daemon stop` after jobs finish.
-- **Schema versions:** Current source uses SQLite schema **v17** (0.1.30–0.1.33 use v16, 0.1.29 uses v15, 0.1.20–0.1.28 use v14, 0.1.17–0.1.19 use v12, 0.1.12–0.1.16 use v11). Never downgrade a used database.
+- **Schema versions:** Current source uses SQLite schema **v18** (0.1.34–0.4.1 use v17, 0.1.30–0.1.33 use v16, 0.1.29 uses v15, 0.1.20–0.1.28 use v14, 0.1.17–0.1.19 use v12, 0.1.12–0.1.16 use v11). Never downgrade a used database.
 
 ## One-command online update
 

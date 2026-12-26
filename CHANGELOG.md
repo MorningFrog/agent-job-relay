@@ -4,6 +4,16 @@ All notable changes to AgentJobRelay are documented in this file. The format fol
 
 ## [Unreleased]
 
+### Added
+
+- Local commands, background servers, AI delegations, GitHub Actions and remote targets have separate queues. View and edit limits in the Web UI or with `ajr budgets`. MCP reports availability, queue position and the reason for waiting.
+
+### Changed
+
+- The Web UI loads all matching active tasks, shows running tasks first and keeps stop selections within 100 runs.
+- GitHub observers share a request limit per profile and host, with priority for workflow status over step details.
+- Task databases upgrade to SQLite schema v18. Finish older runs before upgrading. Earlier runtimes cannot reopen the upgraded database.
+
 ## [0.4.1] - 2026-12-26
 
 ### Changed
