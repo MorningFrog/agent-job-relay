@@ -24,7 +24,7 @@ ajr ui <job-id> --no-open
 
 With Relay 0.4.0+, rows and details distinguish **Local task**, **Remote task**, **GitHub Actions**, **AI delegation** and **Background server**. The type stays the same after completion. GitHub Actions is read-only, and a remote task may be an attached observation.
 
-In the development Web UI, **Other (deprecated)** identifies historical Woodpecker workflow observations (`retired_observation`). You can review these records but cannot start a new observation of this type.
+In the Relay 0.4.1+ Web UI, **Other (deprecated)** identifies historical Woodpecker workflow observations (`retired_observation`). You can review these records but cannot start a new observation of this type.
 
 For a local server, use `ajr start --background-server -- <program> <args...>` or set `spec.background_server=true` on an `exec` or `shell` task. Keep the server in the foreground of the submitted command. The flag labels the job without changing how it starts or stops. Unmarked local commands, including earlier servers, remain **Local task**.
 
@@ -47,9 +47,9 @@ For MCP, call `job_list` with `{"session_key":"<key>","same_chat":true}` or `job
 
 With Relay 0.4.0+, choose **Group by chat** to group matching tasks by agent, host and chat across reconnects. Each heading counts matching tasks, active tasks and those needing review (failed, timed out or outcome unknown). **No session** groups unbound jobs.
 
-In the development build, open **Filters** to check multiple task types and statuses. A task must match one checked option in each group. Each group has **Select all** and **Clear all**. Clearing a group shows no results until you select an option. **Active only** selects queued, launching and running tasks. **Reset filters** also clears text, session, directory and date filters.
+With Relay 0.4.1+, open **Filters** to check multiple task types and statuses. A task must match one checked option in each group. Each group has **Select all** and **Clear all**. Clearing a group shows no results until you select an option. **Active only** selects queued, launching and running tasks. **Reset filters** also clears text, session, directory and date filters.
 
-Grouped views in the development build collapse inactive tasks by default. Choose **Show inactive** to reveal a chat’s other tasks or **Hide inactive** to collapse them again. Filtering by an outcome such as **Failed** opens matching groups automatically. A task you’re inspecting stays visible when it ends.
+Grouped views in Relay 0.4.1+ collapse inactive tasks by default. Choose **Show inactive** to reveal a chat’s other tasks or **Hide inactive** to collapse them again. Filtering by an outcome such as **Failed** opens matching groups automatically. A task you’re inspecting stays visible when it ends.
 
 Filter by type and status, then choose **Select tasks**. Select individual rows or the displayed active tasks in one group. **Review stop** shows the exact runs, including which actions only end observation. **Confirm stop** applies that selection even if more work arrives.
 

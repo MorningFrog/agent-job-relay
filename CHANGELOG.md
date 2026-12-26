@@ -4,9 +4,13 @@ All notable changes to AgentJobRelay are documented in this file. The format fol
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-26
+
 ### Changed
 
-- Filter jobs by multiple task types and statuses in the Web UI and MCP. The Web UI collapses inactive jobs by chat until you expand them or filter by outcome.
+- Filter jobs by multiple task types and statuses in the Web UI and MCP. The Web UI lets you select or clear each group of filters in one click.
+- Grouping by chat now collapses inactive jobs by default. Expand a chat to review its history, or filter by outcome to show matching jobs.
+- Historical Woodpecker observations now appear under **Other (deprecated)** in the Web UI.
 
 ## [0.4.0] - 2026-12-26
 
