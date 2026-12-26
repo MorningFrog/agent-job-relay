@@ -32,7 +32,7 @@ Commands are grouped below by task: [tasks](#start-and-read-tasks), [search](#se
 | `events <job-id>` | Read durable event log (`--after`, `--limit`) |
 | `wait <job-id>` | Wait up to 30 seconds for new events (`--after`, `--seconds`) |
 | `stop <job-id>` | Request idempotent stop (`--grace <0..300s>`, `--wait <0..30s>`); read-only remote/CI jobs stop observation only |
-| `stop-batch <job-id>:<run-id> ...` | Request stops for [1–100 reviewed runs](runtime-monitoring.md#review-and-stop-several-tasks) together (`--grace <0..300s>`, development build) |
+| `stop-batch <job-id>:<run-id> ...` | Request stops for [1–100 reviewed runs](runtime-monitoring.md#review-and-stop-several-tasks) together (`--grace <0..300s>`, Relay 0.4.0+) |
 
 Jobs default to FIFO queuing when all 8 execution slots are full (up to 64 waiting jobs, 24-hour queue deadline). Use `--queue-timeout` to adjust or `--no-queue` to reject immediately.
 
@@ -43,7 +43,7 @@ Jobs default to FIFO queuing when all 8 execution slots are full (up to 64 waiti
 | `search` | Search hot and archived history (`--current-chat` in Desktop or `--session <key>`, `--same-chat`, `--text`, `--status <state\|active>`, `--task-type <type>`, `--cwd`, `--created-after`, `--created-before`, `--before`, `--limit <1..100>`) |
 | `search-logs <job-id> --text <literal>` | Case-sensitive literal byte search over retained logs (`--stream stdout\|stderr`, `--cursor`, `--end`, `--limit <1..100>`) |
 
-Both commands are read-only, work on stopped profiles without starting a daemon, and return pagination cursors. Chat and task-type filters require the development build. See [retained logs & search](runtime-monitoring.md#read-and-export-retained-logs).
+Both commands are read-only, work on stopped profiles without starting a daemon, and return pagination cursors. Chat and task-type filters require Relay 0.4.0+. See [retained logs & search](runtime-monitoring.md#read-and-export-retained-logs).
 
 ## Inspect, monitor, and open the task manager
 
@@ -126,7 +126,7 @@ For [foreground observation](protocol.md#foreground-observation-with-mcp-tasks),
 | Category | Tools |
 |---|---|
 | Local AI | `ai_tools`, `ai_models`, `ai_delegate`, `ai_continue`, `ai_transcript` (see [delegation](ai-delegation.md)) |
-| Jobs & results | `job_start`, `job_start_batch`, `job_status`, `job_list`, `job_logs`, `job_events`, `job_wait`, `job_stop`, `job_stop_batch` (development build) |
+| Jobs & results | `job_start`, `job_start_batch`, `job_status`, `job_list`, `job_logs`, `job_events`, `job_wait`, `job_stop`, `job_stop_batch` (Relay 0.4.0+) |
 | Inspection, rules & search | `job_inspect`, `job_monitor`, `job_search`, `job_search_logs` |
 | Goal control | `job_goal_consent`, `job_goal_wait` |
 | Health | `job_doctor` |

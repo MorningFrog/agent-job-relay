@@ -26,7 +26,7 @@ Commands run with your normal OS user permissions—AgentJobRelay is not a comma
 CLI, MCP, and the embedded React + Vite Web UI share the same inspection, rule, search, and stop controls:
 
 - **Embedded Web UI:** Enabled by default on authenticated loopback HTTP (`127.0.0.1`), with an English / Simplified Chinese header switcher, terminal-first output viewer, separate progress/feedback/rules/events tabs, and responsive layout for narrow chat side panels.
-- **[Group controls](runtime-monitoring.md#review-and-stop-several-tasks)** — The development build groups displayed jobs by chat, filters by task type and stops reviewed Job/Run pairs together.
+- **[Group controls](runtime-monitoring.md#review-and-stop-several-tasks)** — Relay 0.4.0+ groups displayed jobs by chat, filters by task type and stops reviewed Job/Run pairs together.
 - **Persistent monitor rules:** Runner-owned literal output, silence, elapsed-time, structured progress (`AJR_PROGRESS` v1), and native remote-alert rules continue running even if the browser, chat, or daemon disconnects. See [monitoring & Web UI](runtime-monitoring.md) and [mid-run feedback](progress.md).
 - **Search & diagnostics:** Full-history search across hot and archived jobs (`ajr search`), literal byte-offset log search (`ajr search-logs`), task-level notification status, and read-only recovery plans.
 - **[Quota](usage.md#weekly-quota-reminders) (requires 0.2.0 or later):** Codex and Antigravity windows, configurable weekly surplus reminders, local history and optional desktop notifications.

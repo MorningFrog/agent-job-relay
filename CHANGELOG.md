@@ -4,6 +4,8 @@ All notable changes to AgentJobRelay are documented in this file. The format fol
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-26
+
 ### Added
 
 - See which session submitted a task and filter job history by registration or chat across reconnects in the Web UI, CLI and MCP.

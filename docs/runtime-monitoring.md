@@ -22,13 +22,13 @@ ajr ui <job-id> --no-open
 
 ## Task types
 
-In the development build, rows and details distinguish **Local task**, **Remote task**, **GitHub Actions**, **AI delegation** and **Background server**. The type stays the same after completion. GitHub Actions is read-only, and a remote task may be an attached observation.
+With Relay 0.4.0+, rows and details distinguish **Local task**, **Remote task**, **GitHub Actions**, **AI delegation** and **Background server**. The type stays the same after completion. GitHub Actions is read-only, and a remote task may be an attached observation.
 
 For a local server, use `ajr start --background-server -- <program> <args...>` or set `spec.background_server=true` on an `exec` or `shell` task. Keep the server in the foreground of the submitted command. The flag labels the job without changing how it starts or stops. Unmarked local commands, including earlier servers, remain **Local task**.
 
 ## Find a chat’s tasks
 
-In the development build, choose **Show chat tasks** in a bound task’s details. The list includes earlier registrations of the same chat. Clear **Include other registrations of this chat** to narrow it to one key. **Session, directory and dates** lists registrations from loaded tasks. Search by session ID or key to find older ones. **No session** means the job was submitted without a binding.
+With Relay 0.4.0+, choose **Show chat tasks** in a bound task’s details. The list includes earlier registrations of the same chat. Clear **Include other registrations of this chat** to narrow it to one key. **Session, directory and dates** lists registrations from loaded tasks. Search by session ID or key to find older ones. **No session** means the job was submitted without a binding.
 
 In the originating ChatGPT Desktop terminal, run `ajr search --current-chat` for this chat’s history across reconnects. Add `--status active` for unfinished work. This reads history without registering a session, requesting Goal consent or starting a daemon.
 
@@ -43,7 +43,7 @@ For MCP, call `job_list` with `{"session_key":"<key>","same_chat":true}` or `job
 
 ## Review and stop several tasks
 
-In the development build, choose **Group by chat** to group the displayed rows by agent, host and chat across reconnects. Each heading counts tasks shown, active tasks and those needing review (failed, timed out or outcome unknown). **No session** groups unbound jobs. Filter by type and status, then choose **Select tasks**. Select individual rows or the displayed active tasks in one group. **Review stop** shows the exact runs, including which actions only end observation. **Confirm stop** applies that selection even if more work arrives.
+With Relay 0.4.0+, choose **Group by chat** to group the displayed rows by agent, host and chat across reconnects. Each heading counts tasks shown, active tasks and those needing review (failed, timed out or outcome unknown). **No session** groups unbound jobs. Filter by type and status, then choose **Select tasks**. Select individual rows or the displayed active tasks in one group. **Review stop** shows the exact runs, including which actions only end observation. **Confirm stop** applies that selection even if more work arrives.
 
 To review this chat’s active servers in its Desktop terminal, run `ajr search --current-chat --status active --task-type background_server --limit 100`. CLI `--task-type` and MCP `query.task_type` accept `local`, `background_server`, `remote`, `github_actions`, `ai` and historical `retired_observation`. Active queries skip terminal history.
 

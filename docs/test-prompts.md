@@ -64,7 +64,7 @@ Expected in an active Goal: asks once if pause consent is missing; one natural a
 Use AgentJobRelay to observe this GitHub Actions run in the background: <run URL>. Tell me the result when it finishes.
 ```
 
-## Review this chat’s jobs (development build)
+## Review this chat’s jobs (Relay 0.4.0+)
 
 ```text
 Show the tasks this chat submitted, including earlier connections. Group them by state, identify active servers and flag failures. Leave everything running.

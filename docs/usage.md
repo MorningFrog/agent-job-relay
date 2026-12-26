@@ -6,7 +6,7 @@ Examples below use the global CLI shorthand `ajr` (which selects the online Chat
 
 ## Agent quick start
 
-Run `ajr instructions` through the selected launcher and read the JSON `workflow` field. Append one topic, for example `ajr instructions delegate`. Use the topics offered by that installation. The development build adds chat and type filters, selected stops, and separate management, AI and panel topics.
+Run `ajr instructions` through the selected launcher and read the JSON `workflow` field. Append one topic, for example `ajr instructions delegate`. Use the topics offered by that installation. Relay 0.4.0 adds chat and type filters, selected stops, and separate management, AI and panel topics.
 
 | Intent | First action | What to check |
 |---|---|---|
@@ -28,7 +28,7 @@ In a local ChatGPT Desktop chat with **AgentJobRelay** selected, describe your t
 
 The plugin obtains a fresh caller binding from the initiating chat's terminal, submits the job and opens the bundled task manager beside the chat when supported. The Agent can then yield or continue independent work in [Persistent mode](#use-codex-persistent-mode). If host binding is unavailable, the Agent reports that limitation instead of guessing a chat. Host acceptance (`accepted_by_host`) is separate from observed Agent continuation, and standalone Codex CLI provides an inbox only.
 
-In the development build, ask “Which jobs did this chat submit?” or run `ajr search --current-chat` from the chat’s Desktop terminal. In the Web UI, open a task and choose **Show chat tasks**. See [session filters and pagination](runtime-monitoring.md#find-a-chats-tasks).
+With Relay 0.4.0+, ask “Which jobs did this chat submit?” or run `ajr search --current-chat` from the chat’s Desktop terminal. In the Web UI, open a task and choose **Show chat tasks**. See [session filters and pagination](runtime-monitoring.md#find-a-chats-tasks).
 
 ## Follow a job in Codex
 
