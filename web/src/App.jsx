@@ -564,6 +564,7 @@ export default function App() {
                 )}
                 <TaskGroups key={JSON.stringify([token, page, searchKey, navigation.jobId])}
                   jobs={displayed} token={token} grouped={grouped} setGrouped={setGrouped}
+                  selected={selected} closeDetail={closeDetail} status={status}
                   disabled={busy || searchBusy || connection !== "connected"}>
                   {(j, checkbox) => (
                     <>

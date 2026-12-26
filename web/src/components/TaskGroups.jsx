@@ -1,7 +1,7 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useId, useRef, useState } from "react";
 import { useLocale } from "../LocaleProvider.jsx";
 import { api } from "../transport.js";
-import { groupTasks, selectableRuns, selectedRuns, submittingSession, taskTitle, taskType } from "../view.js";
+import { groupTasks, selectableRuns, selectedRuns, submittingSession, taskTitle, taskType, terminal } from "../view.js";
 import { Icon } from "./Icons.jsx";
 import "./TaskGroups.css";
 
@@ -38,16 +38,59 @@ function StopReview({ jobs, busy, onCancel, onConfirm }) {
   );
 }
 
-export function TaskGroups({ jobs, token, grouped, setGrouped, disabled, children }) {
+function ChatGroup({ group, selected, closeDetail, status, selection, busy, toggle, children }) {
+  const { t } = useLocale();
+  const labelId = useId();
+  const { jobs, active, issues } = group;
+  const first = jobs[0];
+  const inactive = jobs.length - active;
+  const selectable = selection ? selectableRuns(jobs) : [];
+  const inspecting = selected && jobs.some(job => job.job_id === selected && terminal.has(job.status));
+  const [expanded, setExpanded] = useState(terminal.has(status));
+  // Keep a linked task or a just-finished run visible, including its inline details.
+  useEffect(() => {
+    if (inspecting) setExpanded(true);
+  }, [inspecting]);
+  const open = expanded || Boolean(inspecting);
+  function toggleInactive() {
+    if (inspecting) closeDetail();
+    setExpanded(!open);
+  }
+  return <>
+    <div className="task-group">
+      <strong id={labelId}><bdi>{submittingSession(first, t)}</bdi>{first.origin && <> · <bdi>{first.origin.host_id}</bdi></>}</strong>
+      <span>{t("{total} total · {active} active", { total: jobs.length, active })}</span>
+      {issues > 0 && <span className="group-issues">{t("Needs review ({count})", { count: issues })}</span>}
+      {inactive > 0 && <button type="button" className="text-action inactive-toggle"
+        aria-describedby={labelId} aria-expanded={open} onClick={toggleInactive}>
+        <Icon name="arrow" size={14} />
+        {open ? t("Hide inactive ({count})", { count: inactive }) : t("Show inactive ({count})", { count: inactive })}
+      </button>}
+      {selectable.length > 0 && <button className="text-action" disabled={busy} onClick={() => toggle(selectable)}>
+        {selectable.every(j => selection.get(j.job_id) === j.run_id) ? t("Clear selection") : t("Select displayed active tasks")}
+      </button>}
+    </div>
+    {jobs.map(job => (open || !terminal.has(job.status)) && children(job))}
+  </>;
+}
+
+export function TaskGroups({ jobs, token, grouped, setGrouped, selected, closeDetail, status, disabled, children }) {
   const { t, formatError } = useLocale();
   const [selection, setSelection] = useState(null);
   const [review, setReview] = useState(null);
   const [pending, setPending] = useState(false);
   const [notice, setNotice] = useState(null);
-  const groups = grouped ? groupTasks(jobs) : [{ key: "all", jobs }];
   const eligible = selectableRuns(jobs);
+  const eligibleSet = new Set(eligible);
   const chosen = selection ? selectedRuns(jobs, selection) : [];
   const busy = disabled || pending;
+  function renderTask(job) {
+    return <React.Fragment key={job.job_id}>
+      {children(job, selection && eligibleSet.has(job) && <input type="checkbox" className="task-check"
+        aria-label={t("Select {title} ({id})", { title: taskTitle(job, t), id: job.job_id.slice(0, 8) })}
+        disabled={busy} checked={selection.get(job.job_id) === job.run_id} onChange={() => toggle([job])} />)}
+    </React.Fragment>;
+  }
   function toggle(runs) {
     const next = new Map(selection);
     const remove = runs.every(job => next.get(job.job_id) === job.run_id);
@@ -98,25 +141,12 @@ export function TaskGroups({ jobs, token, grouped, setGrouped, disabled, childre
           <span>{t("Status")}</span>
           <span>{t("Elapsed time")}</span>
         </div>
-        {groups.map(group => {
-          const active = selectableRuns(group.jobs);
-          const activeSet = new Set(active);
-          const first = group.jobs[0];
-          return <React.Fragment key={group.key}>
-            {grouped && <div className="task-group">
-              <strong><bdi>{submittingSession(first, t)}</bdi>{first.origin && <> · <bdi>{first.origin.host_id}</bdi></>}</strong>
-              <span>{t("{total} shown · {active} active · {issues} need review", { total: group.jobs.length, active: group.active, issues: group.issues })}</span>
-              {selection && active.length > 0 && <button className="text-action" disabled={busy} onClick={() => toggle(active)}>
-                {active.every(j => selection.get(j.job_id) === j.run_id) ? t("Clear selection") : t("Select displayed active tasks")}
-              </button>}
-            </div>}
-            {group.jobs.map(job => <React.Fragment key={job.job_id}>
-              {children(job, selection && activeSet.has(job) && <input type="checkbox" className="task-check"
-                aria-label={t("Select {title} ({id})", { title: taskTitle(job, t), id: job.job_id.slice(0, 8) })}
-                disabled={busy} checked={selection.get(job.job_id) === job.run_id} onChange={() => toggle([job])} />)}
-            </React.Fragment>)}
-          </React.Fragment>;
-        })}
+        {grouped ? groupTasks(jobs).map(group => (
+          <ChatGroup key={group.key} group={group} selected={selected} closeDetail={closeDetail}
+            status={status} selection={selection} busy={busy} toggle={toggle}>
+            {renderTask}
+          </ChatGroup>
+        )) : jobs.map(renderTask)}
       </div>
     </>
   );

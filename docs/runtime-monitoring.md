@@ -43,7 +43,11 @@ For MCP, call `job_list` with `{"session_key":"<key>","same_chat":true}` or `job
 
 ## Review and stop several tasks
 
-With Relay 0.4.0+, choose **Group by chat** to group the displayed rows by agent, host and chat across reconnects. Each heading counts tasks shown, active tasks and those needing review (failed, timed out or outcome unknown). **No session** groups unbound jobs. Filter by type and status, then choose **Select tasks**. Select individual rows or the displayed active tasks in one group. **Review stop** shows the exact runs, including which actions only end observation. **Confirm stop** applies that selection even if more work arrives.
+With Relay 0.4.0+, choose **Group by chat** to group matching tasks by agent, host and chat across reconnects. Each heading counts matching tasks, active tasks and those needing review (failed, timed out or outcome unknown). **No session** groups unbound jobs.
+
+In the development build, grouped views keep queued, launching and running tasks visible. Choose **Show inactive** to reveal a chat’s other tasks or **Hide inactive** to fold them again. Filtering by an outcome such as **Failed** opens matching groups automatically. A task you’re inspecting stays visible when it ends.
+
+Filter by type and status, then choose **Select tasks**. Select individual rows or the displayed active tasks in one group. **Review stop** shows the exact runs, including which actions only end observation. **Confirm stop** applies that selection even if more work arrives.
 
 To review this chat’s active servers in its Desktop terminal, run `ajr search --current-chat --status active --task-type background_server --limit 100`. CLI `--task-type` and MCP `query.task_type` accept `local`, `background_server`, `remote`, `github_actions`, `ai` and historical `retired_observation`. Active queries skip terminal history.
 

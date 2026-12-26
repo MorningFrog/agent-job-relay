@@ -4,6 +4,10 @@ All notable changes to AgentJobRelay are documented in this file. The format fol
 
 ## [Unreleased]
 
+### Changed
+
+- Grouping tasks by chat now collapses inactive jobs by default. Expand a chat’s history or filter by an outcome to see matching jobs.
+
 ## [0.4.0] - 2026-12-26
 
 ### Added

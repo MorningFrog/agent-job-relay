@@ -29,6 +29,7 @@ const { recoveryCommand } = await server.ssrLoadModule("/src/components/Notifica
 const { RuleForm } = await server.ssrLoadModule("/src/components/RuleForm.jsx");
 const { TaskProgress } = await server.ssrLoadModule("/src/components/TaskProgress.jsx");
 const { PageHeader } = await server.ssrLoadModule("/src/components/PageHeader.jsx");
+const { TaskGroups } = await server.ssrLoadModule("/src/components/TaskGroups.jsx");
 
 test("Retired workflow observations retain their historical command and status", () => {
   const job = { job_id: "observer", status: "orphaned", created_at: Date.now(),
@@ -591,6 +592,37 @@ test("task groups separate host identities and count only displayed outcomes", (
   assert.deepEqual(groups[0].jobs, rows.slice(0, 2));
   assert.equal(groups[0].active, 1);
   assert.equal(groups[0].issues, 1);
+});
+
+const taskList = (jobs, props = {}, locale = "en") => renderToStaticMarkup(
+  React.createElement(TaskGroups, { jobs, grouped: true, ...props },
+    job => React.createElement("span", null, job.job_id)), locale);
+
+test("chat groups fold all inactive outcomes without hiding pending stops or review counts", () => {
+  const jobs = ["queued", "launching", "running", "completed", "failed", "timeout", "cancelled", "orphaned"]
+    .map(status => ({ job_id: `job-${status}`, status, cancel_requested: status === "running" }));
+  const html = taskList(jobs);
+  for (const job of jobs.slice(0, 3)) assert.ok(html.includes(job.job_id));
+  for (const job of jobs.slice(3)) assert.ok(!html.includes(job.job_id));
+  assert.match(html, /8 total · 3 active/);
+  assert.match(html, /Needs review \(3\)/);
+  assert.match(html, /aria-expanded="false"[^>]*>.*Show inactive \(5\)/);
+  assert.doesNotMatch(taskList(jobs.slice(0, 3)), /Show inactive/);
+  const flat = taskList(jobs, { grouped: false });
+  for (const job of jobs) assert.ok(flat.includes(job.job_id));
+});
+
+test("history-only groups remain accessible and reveal a selected job or explicit outcome filter", () => {
+  const jobs = ["first", "second"].map(session => ({ session, job_id: session + "-job", status: "failed" }));
+  const grouped = taskList(jobs, {}, "zh-CN");
+  assert.equal(grouped.match(/展开已结束任务（1）/g).length, 2);
+  assert.doesNotMatch(grouped, /first-job|second-job/);
+  const linked = taskList(jobs, { selected: "second-job" });
+  assert.match(linked, /second-job/);
+  assert.doesNotMatch(linked, /first-job/);
+  const filtered = taskList(jobs, { status: "failed" });
+  assert.match(filtered, /first-job.*second-job/);
+  assert.equal(filtered.match(/aria-expanded="true"/g).length, 2);
 });
 
 test("a selection cannot expand to new, replaced, ended or already stopping runs", () => {

@@ -3,6 +3,10 @@
 .task-actions input,.task-check{width:15px;height:15px;accent-color:#705dd3;cursor:pointer;margin:0}
 .task-group{background:#f4f3fc;border-block:1px solid #e8e6f3}
 .task-group strong{overflow-wrap:anywhere;color:#50458e;font-weight:550;margin-right:auto}
+.task-group .group-issues{color:#994521;font-weight:550}
+.task-group .inactive-toggle{display:inline-flex;align-items:center;gap:4px;min-height:28px;color:#5544b7;padding:4px 7px;border-radius:6px;background:#fff;box-shadow:inset 0 0 0 1px #dcd8f2}
+.task-group .inactive-toggle:hover{background:#ebe8fc}
+.inactive-toggle[aria-expanded=true] svg{transform:rotate(90deg)}
 .task-item{display:flex;align-items:center}
 .task-item .task-row{min-width:0;flex:1}
 .task-check{margin-left:var(--task-panel-inset);flex-shrink:0}
