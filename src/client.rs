@@ -1043,7 +1043,8 @@ pub async fn call(config: &Config, request: Request) -> Result<Value> {
         request @ (Request::Monitor {
             mutation: Some(_), ..
         }
-        | Request::Stop { .. }) => {
+        | Request::Stop { .. }
+        | Request::StopBatch { .. }) => {
             ensure_daemon(config).await?;
             if let Request::Monitor {
                 mutation:

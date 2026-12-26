@@ -313,8 +313,12 @@ pub(super) enum Commands {
         session: SessionFilter,
         #[arg(long, default_value = "")]
         text: String,
+        /// active (queued, launching or running) or an exact job status
         #[arg(long)]
         status: Option<String>,
+        /// local, background_server, remote, github_actions, ai or retired_observation
+        #[arg(long, value_parser = parse_task_type)]
+        task_type: Option<agent_job_relay::core::TaskType>,
         #[arg(long)]
         cwd: Option<String>,
         /// Inclusive Unix timestamp in milliseconds
@@ -384,13 +388,21 @@ pub(super) enum Commands {
         #[arg(long, default_value_t = 10)]
         seconds: u32,
     },
-    /// Request idempotent process-group cancellation
+    /// Request a stop for one job or end read-only observation
     Stop {
         job_id: String,
         #[arg(long, default_value_t = 5, value_parser=parse_grace)]
         grace: u32,
         #[arg(long, default_value_t = 0, value_parser=parse_grace)]
         wait: u32,
+    },
+    /// Stop up to 100 reviewed runs together. Read-only targets keep running.
+    StopBatch {
+        /// Use exact pairs from search. A mismatch rejects the whole selection.
+        #[arg(required = true, value_name = "JOB_ID:RUN_ID", value_parser = parse_run)]
+        runs: Vec<agent_job_relay::batch::SelectedRun>,
+        #[arg(long, default_value_t = 5, value_parser=parse_grace)]
+        grace: u32,
     },
     /// Inspect jobs, output tails and monitor evidence; watching never owns a job
     Inspect {
@@ -772,4 +784,19 @@ fn parse_seconds(value: &str) -> Result<u64, String> {
 }
 fn parse_grace(value: &str) -> Result<u32, String> {
     u32::try_from(parse_seconds(value)?).map_err(|_| "duration is too large".into())
+}
+
+fn parse_task_type(value: &str) -> Result<agent_job_relay::core::TaskType, String> {
+    serde_json::from_value(serde_json::json!(value)).map_err(|e| e.to_string())
+}
+
+fn parse_run(value: &str) -> Result<agent_job_relay::batch::SelectedRun, String> {
+    let (job_id, run_id) = value.split_once(':').ok_or("expected JOB_ID:RUN_ID")?;
+    for id in [job_id, run_id] {
+        agent_job_relay::core::validate_id(id).map_err(|e| e.to_string())?;
+    }
+    Ok(agent_job_relay::batch::SelectedRun {
+        job_id: job_id.into(),
+        run_id: run_id.into(),
+    })
 }

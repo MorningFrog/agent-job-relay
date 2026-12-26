@@ -704,6 +704,7 @@ pub(crate) fn summary(job: Job) -> Value {
         "run_id": job.run_id, "sequence": job.sequence, "queue": job.queue, "status": job.status,
         "created_at": job.created_at, "updated_at": job.updated_at,
         "cancel_requested": job.cancel_requested, "exit_code": job.exit_code,
+        "task_type": job.task_type(), "observation_only": job.command.observation_only(),
         "command_kind": command_kind, "background_server": job.background_server,
         "command_preview": preview.chars().take(256).collect::<String>(),
         "cwd": job.cwd.to_string_lossy().chars().take(512).collect::<String>(),

@@ -19,9 +19,15 @@ pub struct TaskQuery {
     /// Exact origin from a previous result, as an alternative to session_key.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub origin: Option<crate::session::JobOrigin>,
+    /// Use active for queued, launching and running jobs, or an exact job status.
     pub status: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub task_type: Option<TaskType>,
+    /// Case-insensitive directory substring.
     pub cwd: Option<String>,
+    /// Inclusive Unix timestamp in milliseconds.
     pub created_after: Option<i64>,
+    /// Inclusive Unix timestamp in milliseconds.
     pub created_before: Option<i64>,
 }
 impl TaskQuery {
@@ -68,6 +74,9 @@ impl TaskQuery {
         Ok(())
     }
     fn matches(&self, job: &Job, origin: Option<&crate::session::JobOrigin>) -> bool {
+        if self.task_type.is_some_and(|kind| job.task_type() != kind) {
+            return false;
+        }
         if self.same_chat || self.origin.is_some() {
             if job.origin.as_ref() != self.origin.as_ref().or(origin) {
                 return false;
@@ -184,9 +193,14 @@ impl Store {
                 Page::List(after) => (Some(after), "sequence>?1 ORDER BY sequence"),
                 Page::Search(before) => (before, "(?1 IS NULL OR sequence<?1) ORDER BY sequence DESC"),
             };
-            let mut q = tx.prepare(&format!("SELECT id,sequence FROM (
-                SELECT id,rowid AS sequence FROM jobs UNION ALL SELECT id,sequence FROM archive_jobs
-                ) WHERE {order} LIMIT 129"))?;
+            // Active work cannot be archived. Skip terminal history entirely,
+            // including when a long-running service predates many short jobs.
+            let source = match query.status.as_deref() {
+                Some("active" | "queued" | "launching" | "running") =>
+                    "SELECT id,rowid AS sequence FROM jobs WHERE status IN ('queued','launching','running')",
+                _ => "SELECT id,rowid AS sequence FROM jobs UNION ALL SELECT id,sequence FROM archive_jobs",
+            };
+            let mut q = tx.prepare(&format!("SELECT id,sequence FROM ({source}) WHERE {order} LIMIT 129"))?;
             let rows = q.query_map(params![cursor], |r| Ok((r.get::<_,String>(0)?, r.get::<_,i64>(1)?)))?
                 .collect::<rusqlite::Result<Vec<_>>>()?;
             let mut jobs = Vec::new();

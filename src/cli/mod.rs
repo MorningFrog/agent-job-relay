@@ -836,6 +836,7 @@ pub(super) async fn run() -> Result<()> {
             session,
             text,
             status,
+            task_type,
             cwd,
             created_after,
             created_before,
@@ -853,6 +854,7 @@ pub(super) async fn run() -> Result<()> {
                         same_chat: session.same_chat,
                         text,
                         status,
+                        task_type,
                         cwd,
                         created_after,
                         created_before,
@@ -928,6 +930,10 @@ pub(super) async fn run() -> Result<()> {
             job_id,
             after,
             seconds,
+        },
+        Commands::StopBatch { runs, grace } => Request::StopBatch {
+            runs,
+            grace_seconds: grace,
         },
         Commands::Stop {
             job_id,

@@ -1,11 +1,66 @@
-//! Ordered partial admission; execution and idempotency remain per job.
-use crate::{core::StartSpec, storage::Store};
+//! Independent job admission and exact-run stop requests.
+use crate::{
+    core::{StartSpec, validate_id},
+    storage::{Store, read_job},
+};
 use anyhow::{Result, ensure};
+use rmcp::schemars;
 use serde_json::{Value, json};
 use std::collections::HashSet;
 
 pub const MAX_JOBS: usize = 16;
 pub const MAX_BYTES: usize = 131072;
+
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SelectedRun {
+    pub job_id: String,
+    pub run_id: String,
+}
+
+/// Record all requests in one transaction. A stale selection must not stop
+/// any other run. Runners still observe and finish each request independently.
+pub async fn stop(store: &Store, runs: Vec<SelectedRun>, grace: u32) -> Result<Value> {
+    ensure!((1..=100).contains(&runs.len()), "select 1..100 runs");
+    ensure!(grace <= 300, "grace_seconds must be 0..300");
+    let mut seen = HashSet::new();
+    for run in &runs {
+        validate_id(&run.job_id)?;
+        validate_id(&run.run_id)?;
+        ensure!(seen.insert(&run.job_id), "select each job only once");
+    }
+    store
+        .call(move |db| {
+            let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+            let mut results = Vec::with_capacity(runs.len());
+            for run in runs {
+                let mut job = read_job(&tx, &run.job_id)?;
+                ensure!(
+                    job.run_id == run.run_id,
+                    "run changed for job {}. Review the selection again",
+                    run.job_id
+                );
+                let outcome = if job.status.is_terminal() {
+                    "already_terminal"
+                } else {
+                    crate::monitor::stop_tx(&tx, &run.job_id, grace, "manual")?;
+                    job = read_job(&tx, &run.job_id)?;
+                    if job.status.is_terminal() {
+                        "terminal_observed"
+                    } else {
+                        "requested"
+                    }
+                };
+                results.push(json!({
+                    "job_id":job.job_id, "run_id":job.run_id, "status":job.status,
+                    "stop_outcome":outcome, "observation_only":job.command.observation_only()
+                }));
+            }
+            tx.commit()?;
+            Ok(json!({"results":results}))
+        })
+        .await
+}
 
 /// Reject an invalid envelope before admitting any item, including on raw IPC.
 pub fn validate(specs: &[StartSpec]) -> Result<()> {

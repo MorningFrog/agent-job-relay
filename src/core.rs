@@ -118,6 +118,13 @@ impl CommandSpec {
             Self::Remote { .. } | Self::GithubActions { .. } | Self::RetiredObservation { .. }
         )
     }
+    pub fn observation_only(&self) -> bool {
+        match self {
+            Self::Remote { remote } => !remote.can_stop(),
+            Self::GithubActions { .. } | Self::RetiredObservation { .. } => true,
+            _ => false,
+        }
+    }
     pub(crate) fn is_retired(&self) -> bool {
         matches!(self, Self::RetiredObservation { .. })
     }
@@ -310,6 +317,32 @@ pub struct Job {
     pub exit_code: Option<i32>,
     pub signal: Option<i32>,
     pub detail: Option<String>,
+}
+
+/// Stable task categories independent of execution state or delivery.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum TaskType {
+    Local,
+    BackgroundServer,
+    Remote,
+    GithubActions,
+    Ai,
+    RetiredObservation,
+}
+impl Job {
+    pub fn task_type(&self) -> TaskType {
+        match &self.command {
+            CommandSpec::Exec { .. } | CommandSpec::Shell { .. } if self.background_server => {
+                TaskType::BackgroundServer
+            }
+            CommandSpec::Exec { .. } | CommandSpec::Shell { .. } => TaskType::Local,
+            CommandSpec::Remote { .. } => TaskType::Remote,
+            CommandSpec::GithubActions { .. } => TaskType::GithubActions,
+            CommandSpec::Agent { .. } => TaskType::Ai,
+            CommandSpec::RetiredObservation { .. } => TaskType::RetiredObservation,
+        }
+    }
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct QueueInfo {

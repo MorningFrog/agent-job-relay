@@ -132,6 +132,14 @@ pub enum Request {
         #[serde(default)]
         wait_seconds: u32,
     },
+    StopBatch {
+        /// Exact local Job/Run pairs from the reviewed search results.
+        #[schemars(length(min = 1, max = 100))]
+        runs: Vec<crate::batch::SelectedRun>,
+        #[serde(default = "crate::monitor::default_grace")]
+        #[schemars(range(max = 300))]
+        grace_seconds: u32,
+    },
     Inspect {
         #[serde(default)]
         job_id: Option<String>,
@@ -651,6 +659,10 @@ pub async fn dispatch(store: &Store, req: Request) -> Result<Value> {
             limit,
         } => store.inspect(job_id, before, limit).await,
         Request::Monitor { job_id, mutation } => store.monitor(job_id, mutation).await,
+        Request::StopBatch {
+            runs,
+            grace_seconds,
+        } => crate::batch::stop(store, runs, grace_seconds).await,
         Request::Stop {
             job_id,
             grace_seconds,
@@ -737,6 +749,7 @@ pub async fn dispatch(store: &Store, req: Request) -> Result<Value> {
             value["structured_progress_v1"] = json!(true);
             value["remote_alert_feedback"] = json!(true);
             value["batch_submission"] = json!(true);
+            value["batch_stop"] = json!(true);
             value["bounded_queue"] = json!({"execution_limit":crate::scheduling::EXECUTION_LIMIT,
                 "waiting_limit":crate::scheduling::WAITING_LIMIT,"policy":"fifo",
                 "enabled_by_default":true,"default_timeout_seconds":crate::scheduling::DEFAULT_QUEUE_TIMEOUT_SECONDS,

@@ -254,3 +254,66 @@ async fn cli_and_shared_mcp_report_queued_admission_and_cancel_without_starting(
     assert!(!r.dir.path().join("must-not-run").exists());
     std::fs::write(r.dir.path().join("release"), "").unwrap();
 }
+
+#[tokio::test]
+async fn cli_stops_reviewed_services_without_touching_other_work() {
+    let r = Rig::new().await;
+    let keep = r.start("sleep 30").await;
+    for _ in 0..2 {
+        let mut spec = r.spec("sleep 30");
+        spec.background_server = true;
+        let job = r.call(Request::Start { spec }).await;
+        r.state(job["job"]["job_id"].as_str().unwrap(), &["running"])
+            .await;
+    }
+    let cli = |args: &[&str]| {
+        let output = std::process::Command::new(env!("CARGO_BIN_EXE_agent-job-relay"))
+            .arg("--state-dir")
+            .arg(&r.config.root)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    };
+    let review = cli(&[
+        "search",
+        "--task-type",
+        "background_server",
+        "--status",
+        "active",
+    ]);
+    let jobs = review["jobs"].as_array().unwrap();
+    assert_eq!(jobs.len(), 2);
+    let pairs = jobs
+        .iter()
+        .map(|job| {
+            format!(
+                "{}:{}",
+                job["job_id"].as_str().unwrap(),
+                job["run_id"].as_str().unwrap()
+            )
+        })
+        .collect::<Vec<_>>();
+    let response = cli(&["stop-batch", &pairs[0], &pairs[1], "--grace", "0"]);
+    for (item, job) in response["results"].as_array().unwrap().iter().zip(jobs) {
+        assert_eq!(item["stop_outcome"], "requested");
+        assert_eq!(item["run_id"], job["run_id"]);
+        r.state(job["job_id"].as_str().unwrap(), &["cancelled"])
+            .await;
+    }
+    assert_eq!(
+        r.state(&keep, &["running"]).await["cancel_requested"],
+        false
+    );
+    r.call(Request::Stop {
+        job_id: keep,
+        grace_seconds: 0,
+        wait_seconds: 5,
+    })
+    .await;
+}

@@ -132,6 +132,23 @@ async fn history_search_reaches_cold_records_after_empty_pages_and_preserves_sta
         .unwrap();
     spec.session = Some(registration.key.clone());
     let bound = store.start(spec).await.unwrap();
+    let active = store
+        .search_tasks(
+            TaskQuery {
+                session_key: Some(registration.key.clone()),
+                same_chat: true,
+                status: Some("active".into()),
+                task_type: Some(TaskType::Local),
+                ..Default::default()
+            },
+            None,
+            20,
+        )
+        .await
+        .unwrap();
+    assert_eq!(active["scanned"], 1);
+    assert_eq!(active["has_more"], false);
+    assert_eq!(active["jobs"][0]["job_id"], bound.job_id);
     let list = |after| Request::List {
         session_key: Some(registration.key.clone()),
         same_chat: false,
@@ -178,6 +195,74 @@ async fn history_search_reaches_cold_records_after_empty_pages_and_preserves_sta
             )
             .await
             .is_err()
+    );
+}
+
+#[tokio::test]
+async fn batch_stop_rolls_back_stale_selections_and_skips_finished_runs() {
+    let (_dir, store, mut spec) = fixture().await;
+    let finished = store.start(spec.clone()).await.unwrap();
+    let unselected = store.start(spec.clone()).await.unwrap();
+    spec.background_server = true;
+    let service = store.start(spec.clone()).await.unwrap();
+    let other = store.start(spec).await.unwrap();
+    let review = store
+        .search_tasks(
+            TaskQuery {
+                task_type: Some(TaskType::BackgroundServer),
+                status: Some("active".into()),
+                ..Default::default()
+            },
+            None,
+            100,
+        )
+        .await
+        .unwrap();
+    assert_eq!(review["jobs"].as_array().unwrap().len(), 2);
+    assert_eq!(review["jobs"][0]["task_type"], "background_server");
+    assert_eq!(review["jobs"][0]["job_id"], other.job_id);
+    let selected = |job: &Job| json!({"job_id":job.job_id,"run_id":job.run_id});
+    let request =
+        |runs: Value| serde_json::from_value(json!({"op":"stop_batch","runs":runs})).unwrap();
+    for invalid in [
+        json!([]),
+        json!([selected(&service), selected(&service)]),
+        json!([selected(&service), {"job_id":other.job_id, "run_id":service.run_id}]),
+    ] {
+        assert!(ipc::dispatch(&store, request(invalid)).await.is_err());
+        assert!(
+            !store
+                .status(service.job_id.clone())
+                .await
+                .unwrap()
+                .cancel_requested
+        );
+    }
+    store
+        .finish(
+            finished.job_id.clone(),
+            "completed",
+            Some(0),
+            None,
+            "fixture".into(),
+        )
+        .await
+        .unwrap();
+    let runs = json!([selected(&service), selected(&finished), selected(&other)]);
+    let result = ipc::dispatch(&store, request(runs)).await.unwrap();
+    assert_eq!(result["results"][0]["stop_outcome"], "terminal_observed");
+    assert_eq!(result["results"][0]["status"], "cancelled");
+    assert_eq!(result["results"][1]["stop_outcome"], "already_terminal");
+    assert_eq!(result["results"][1]["status"], "completed");
+    for job in [service, other] {
+        assert!(store.status(job.job_id).await.unwrap().cancel_requested);
+    }
+    assert!(
+        !store
+            .status(unselected.job_id)
+            .await
+            .unwrap()
+            .cancel_requested
     );
 }
 
@@ -304,6 +389,7 @@ async fn remote_command_search_and_summaries_preserve_hot_and_archived_intent() 
             assert_eq!(summary["job_id"], original.job_id);
             assert_eq!(summary["run_id"], original.run_id);
             assert_eq!(summary["command_kind"], "remote");
+            assert_eq!(summary["observation_only"], false);
             let preview = summary["command_preview"].as_str().unwrap();
             assert_eq!(preview.chars().count(), 256);
             assert!(!preview.contains("深处参数"));
@@ -326,6 +412,7 @@ async fn remote_command_search_and_summaries_preserve_hot_and_archived_intent() 
             .await
             .unwrap();
         assert_eq!(unavailable["jobs"][0]["job_id"], attach.job_id);
+        assert_eq!(unavailable["jobs"][0]["observation_only"], true);
         for hidden in ["not-searchable-env", "not-searchable-transport"] {
             assert_eq!(
                 store.search_tasks(query(hidden), None, 20).await.unwrap()["jobs"],

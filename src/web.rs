@@ -179,6 +179,7 @@ async fn request(State(state): State<Web>, Json(req): Json<Request>) -> Response
             | Request::SearchLogs { .. }
             | Request::Monitor { .. }
             | Request::Stop { .. }
+            | Request::StopBatch { .. }
             | Request::Status { .. }
             | Request::Logs { .. }
             | Request::Events { .. }
