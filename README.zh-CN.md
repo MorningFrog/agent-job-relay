@@ -18,7 +18,7 @@ AgentJobRelay 让耗时命令和常驻后台服务独立于 AI 聊天连接运�
 - **同聊天通知与续接：** 将结果和告警投递回发起任务的聊天。Relay 0.3.2 及以上版本支持在 [Codex 持续模式（Persistent）](docs/usage.md#use-codex-persistent-mode) 的当前轮次中等待结果。只有活动的原生 Goal 需要暂停。
 - **Goal 等待与中途反馈：** 经一次限定范围的授权后，在后台任务期间暂停活动的 ChatGPT Desktop Goal，按需接收有界阶段／步数／指标或阈值汇报，任务结束后自动恢复原 Goal。见 [Goal 等待](docs/goal-waiting.md) 与[中途反馈](docs/progress.md)。
 - **批量提交与有界排队：** 一次提交 1–16 个独立命令并支持逐项安全重试；超过 8 个并发执行槽时，新任务默认按 FIFO 排队等待。见[使用指南](docs/usage.md)。
-- **内置 Web UI 与 CLI 任务面板：** 在终端或随包 Web 面板（支持英文与简体中文）中实时查看输出、搜索历史任务与保留日志、配置持久输出／静默／时长规则以及停止任务。见[监控与 Web UI](docs/runtime-monitoring.md)。
+- **[任务管理器](docs/runtime-monitoring.md)** — 在终端或 Web 面板（支持英文与简体中文）中实时查看输出、搜索历史任务与保留日志、配置监控规则以及停止任务。开发版还支持[显示任务类型与按会话筛选](docs/runtime-monitoring.md#task-types)。
 - **远程任务与 CI 观察：** 通过 SSH/stdio 在固定身份的远端运行时启动或附加命令、将远端告警直接回传原聊天，或只读观察固定的 GitHub Actions attempt。见[远程任务](docs/remote-execution.md)。
 - **[额度管理](docs/usage.md#weekly-quota-reminders)（需 0.2.0 或更高版本）：** 对比 Codex 和 Antigravity 各周期的剩余额度，按距离周重置的时间和剩余百分比设置多条提醒。
 - **Codex 会话恢复（实验性）：** 账户额度恢复后自动续接已启用的聊天，或在额度耗尽时预先排队新的普通／Goal 聊天文本与图片。见 [Codex 会话管理](docs/codex-sessions.md)。
