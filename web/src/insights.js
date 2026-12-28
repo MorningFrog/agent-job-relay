@@ -121,6 +121,160 @@ export function categoryLabel(category, t) {
   return t(labels[category] || category);
 }
 
+export function severityLabel(severity, t) {
+  const labels = {
+    high: "High",
+    medium: "Medium",
+    low: "Low",
+  };
+  return t(labels[severity] || severity);
+}
+
+export function scopeModeLabel(mode, paths, t) {
+  const count = (paths || []).length;
+  if (mode === "allowlist") {
+    return t("Only {count} workspaces", { count });
+  }
+  if (mode === "denylist") {
+    return t("Exclude {count} workspaces", { count });
+  }
+  return t("All projects");
+}
+
+export function proposalCountLabel(count, t) {
+  return count === 1
+    ? t("1 proposal")
+    : t("{count} proposals", { count });
+}
+
+export function selectedCountLabel(count, t) {
+  return count === 1
+    ? t("1 proposal selected")
+    : t("{count} proposals selected", { count });
+}
+
+export function formatDurationCompact(seconds, t) {
+  const s = Number(seconds);
+  if (!Number.isFinite(s) || s <= 0) return "0 s";
+  if (s >= 3600 && s % 3600 === 0) {
+    return t("{count} h", { count: s / 3600 });
+  }
+  if (s >= 60 && s % 60 === 0) {
+    return t("{count} min", { count: s / 60 });
+  }
+  return t("{count} s", { count: Math.round(s) });
+}
+
+export function formatBytesCompact(bytes) {
+  const n = Number(bytes);
+  if (!Number.isFinite(n) || n <= 0) return "0 B";
+  if (n >= 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} MiB`;
+  if (n >= 1024) return `${Math.round(n / 1024)} KiB`;
+  return `${n} B`;
+}
+
+export function describePolicyTriggers(triggers, t) {
+  const tr = triggers || {};
+  const items = [];
+  if (tr.schedule_interval_min != null) {
+    items.push({
+      key: "schedule",
+      label: t("Schedule"),
+      value: t("Every {duration}", {
+        duration: formatDurationCompact(tr.schedule_interval_min * 60, t),
+      }),
+    });
+  }
+  if (tr.min_new_turns != null) {
+    items.push({
+      key: "turns",
+      label: t("Min turns"),
+      value: `≥ ${tr.min_new_turns}`,
+    });
+  }
+  if (tr.min_idle_sec != null) {
+    items.push({
+      key: "idle",
+      label: t("Idle"),
+      value: `≥ ${formatDurationCompact(tr.min_idle_sec, t)}`,
+    });
+  }
+  if (tr.compaction_threshold != null) {
+    items.push({
+      key: "compactions",
+      label: t("Compactions"),
+      value: `≥ ${tr.compaction_threshold}`,
+    });
+  }
+  if (tr.repeated_failure_threshold != null) {
+    items.push({
+      key: "failures",
+      label: t("Repeated failures"),
+      value: `≥ ${tr.repeated_failure_threshold}`,
+    });
+  }
+  if (tr.sleep_poll_threshold != null) {
+    items.push({
+      key: "polls",
+      label: t("Sleep / poll"),
+      value: `≥ ${tr.sleep_poll_threshold}`,
+    });
+  }
+  if (tr.todo_max_bytes != null) {
+    items.push({
+      key: "todo_bytes",
+      label: "TODO.md",
+      value: `> ${formatBytesCompact(tr.todo_max_bytes)}`,
+    });
+  }
+  if (tr.todo_max_checked != null) {
+    items.push({
+      key: "todo_checked",
+      label: t("TODO checked"),
+      value: `≥ ${tr.todo_max_checked}`,
+    });
+  }
+  if (Array.isArray(tr.steering_patterns) && tr.steering_patterns.length > 0) {
+    const preview = tr.steering_patterns.slice(0, 4).join(", ");
+    const extra = tr.steering_patterns.length > 4
+      ? ` +${tr.steering_patterns.length - 4}`
+      : "";
+    items.push({
+      key: "keywords",
+      label: t("Keywords"),
+      value: `${preview}${extra}`,
+    });
+  }
+  return items;
+}
+
+export function summarizeDigestMetrics(metrics, t) {
+  const m = metrics || {};
+  const pills = [];
+  if (m.new_turns != null) {
+    pills.push({ key: "turns", text: t("{count} turns", { count: m.new_turns }) });
+  }
+  if (m.new_items != null) {
+    pills.push({ key: "items", text: t("{count} items", { count: m.new_items }) });
+  }
+  if ((m.compactions || 0) > 0) {
+    pills.push({ key: "compactions", text: t("{count} compactions", { count: m.compactions }), tone: "warn" });
+  }
+  if ((m.repeated_failures_max || 0) > 0) {
+    pills.push({ key: "failures", text: t("{count} max failures", { count: m.repeated_failures_max }), tone: m.repeated_failures_max >= 3 ? "danger" : "neutral" });
+  }
+  if ((m.sleep_poll_events || 0) > 0) {
+    pills.push({ key: "polls", text: t("{count} polls", { count: m.sleep_poll_events }), tone: m.sleep_poll_events >= 12 ? "warn" : "neutral" });
+  }
+  if ((m.steering_matches || 0) > 0) {
+    pills.push({ key: "steering", text: t("{count} steering hits", { count: m.steering_matches }), tone: "accent" });
+  }
+  if ((m.todo_bytes || 0) > 0) {
+    pills.push({ key: "todo", text: `TODO ${formatBytesCompact(m.todo_bytes)}` });
+  }
+  return pills;
+}
+
 export function parseLines(text) {
   return String(text || "")
     .split(/\r?\n/)

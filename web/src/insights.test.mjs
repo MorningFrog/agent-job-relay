@@ -2,12 +2,17 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   buildPolicyPayload,
+  describePolicyTriggers,
   emptyPolicyForm,
   filterProposals,
+  formatBytesCompact,
+  formatDurationCompact,
   groupProposalsByRoot,
   policyToForm,
+  proposalCountLabel,
   proposalStatusLabel,
   selectableForDispatch,
+  summarizeDigestMetrics,
 } from "./insights.js";
 import { translator } from "./i18n.js";
 
@@ -91,4 +96,50 @@ test("policy payload builder round-trips auto-distill settings and enforces expl
   assert.equal(back.repeated_failure_threshold, "4");
 
   assert.equal(proposalStatusLabel("applied_in_worktree", translator("zh-CN")), "已应用至工作树");
+});
+
+test("trigger and digest formatters render concise localized summaries", () => {
+  const en = translator("en");
+  const zh = translator("zh-CN");
+
+  assert.equal(formatDurationCompact(1800, en), "30 min");
+  assert.equal(formatDurationCompact(43200, en), "12 h");
+  assert.equal(formatDurationCompact(3600, zh), "1 小时");
+  assert.equal(formatBytesCompact(32768), "32 KiB");
+  assert.equal(proposalCountLabel(1, en), "1 proposal");
+  assert.equal(proposalCountLabel(3, en), "3 proposals");
+  assert.equal(proposalCountLabel(1, zh), "1 条提案");
+
+  const items = describePolicyTriggers(
+    {
+      schedule_interval_min: 1440,
+      repeated_failure_threshold: 3,
+      todo_max_bytes: 32768,
+      steering_patterns: ["AGENTS.md", "SKILL.md", "写入", "记住", "guardrail"],
+    },
+    en,
+  );
+  assert.deepEqual(
+    items.map((x) => `${x.label}: ${x.value}`),
+    [
+      "Schedule: Every 24 h",
+      "Repeated failures: ≥ 3",
+      "TODO.md: > 32 KiB",
+      "Keywords: AGENTS.md, SKILL.md, 写入, 记住 +1",
+    ],
+  );
+
+  const pills = summarizeDigestMetrics(
+    {
+      new_turns: 3,
+      new_items: 900,
+      compactions: 3,
+      repeated_failures_max: 11,
+      sleep_poll_events: 25,
+    },
+    en,
+  );
+  assert.equal(pills.length, 5);
+  assert.equal(pills[3].tone, "danger");
+  assert.equal(pills[4].tone, "warn");
 });

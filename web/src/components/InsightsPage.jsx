@@ -1,20 +1,28 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { useLocale } from "../LocaleProvider.jsx";
 import { postJson } from "../transport.js";
+import { Icon } from "./Icons.jsx";
 import {
   PROPOSAL_CATEGORIES,
   PROPOSAL_STATUSES,
   PROPOSAL_TARGET_KINDS,
   buildPolicyPayload,
   categoryLabel,
+  describePolicyTriggers,
   digestStatusLabel,
   emptyPolicyForm,
   filterProposals,
+  formatDurationCompact,
   groupProposalsByRoot,
   parseLines,
   policyToForm,
+  proposalCountLabel,
   proposalStatusLabel,
+  scopeModeLabel,
   selectableForDispatch,
+  selectedCountLabel,
+  severityLabel,
+  summarizeDigestMetrics,
   targetKindLabel,
 } from "../insights.js";
 import "./InsightsPage.css";
@@ -49,6 +57,7 @@ export function useInsightsCount(token, page) {
 function ProposalCard({
   proposal,
   selected,
+  showRoot,
   onToggle,
   busy,
   onStatus,
@@ -64,6 +73,7 @@ function ProposalCard({
   const [draft, setDraft] = useState(null);
 
   function startEdit() {
+    setRejecting(false);
     setDraft({
       title: proposal.title,
       summary: proposal.summary,
@@ -95,13 +105,16 @@ function ProposalCard({
   }
 
   const canSelect = selectableForDispatch(proposal);
+  const canReject = ["pending", "approved", "snoozed", "apply_failed"].includes(proposal.status);
+
   return (
-    <article className="insights-card">
+    <article className={`insights-card${selected ? " selected" : ""}`}>
       <div className="insights-card-head">
         <div className="insights-card-title">
           {canSelect && (
             <input
               type="checkbox"
+              className="insights-checkbox"
               aria-label={t("Select proposal {title}", { title: proposal.title })}
               checked={selected}
               onChange={() => onToggle(proposal.id)}
@@ -111,36 +124,45 @@ function ProposalCard({
         </div>
         <div className="insights-badges">
           <span className={`insights-chip status-${proposal.status}`}>
+            <i />
             {proposalStatusLabel(proposal.status, t)}
           </span>
           <span className={`insights-chip sev-${proposal.severity}`}>
-            {t(proposal.severity)}
+            {severityLabel(proposal.severity, t)}
           </span>
           <span className="insights-chip">{categoryLabel(proposal.category, t)}</span>
           <span className="insights-chip">{targetKindLabel(proposal.target_kind, t)}</span>
-          <span className="insights-chip">
-            {t("Evidence {count}", { count: proposal.evidence_count || 1 })}
-          </span>
         </div>
       </div>
 
-      <div className="insights-paths">
-        <code>{proposal.target_root}</code>
-        {(proposal.target_paths || []).map((rel) => (
-          <code key={rel}>{rel}</code>
-        ))}
-        <span>{t("Updated {date}", { date: date(proposal.updated_at) })}</span>
+      <div className="insights-meta-row">
+        <div className="insights-paths">
+          {showRoot && <code className="root-chip">{proposal.target_root}</code>}
+          {(proposal.target_paths || []).map((rel) => (
+            <code key={rel}>{rel}</code>
+          ))}
+        </div>
+        <span>
+          {t("Evidence {count}", { count: proposal.evidence_count || 1 })} ·{" "}
+          {t("Updated {date}", { date: date(proposal.updated_at) })}
+        </span>
       </div>
 
-      <p>{proposal.summary}</p>
-      <pre className="insights-pre">{proposal.proposed_change}</pre>
+      <p className="insights-summary">{proposal.summary}</p>
+
+      <div className="insights-change-box">
+        <div className="insights-change-label">{t("Proposed change")}</div>
+        <p className="insights-change-text">{proposal.proposed_change}</p>
+      </div>
 
       {proposal.reviewer_note && (
-        <p>
+        <div className="insights-reviewer-note">
           <strong>{t("Reviewer note")}:</strong> {proposal.reviewer_note}
-        </p>
+        </div>
       )}
+
       {proposal.apply_error && <p className="error">{proposal.apply_error}</p>}
+
       {proposal.worktree_path && (
         <div className="insights-paths">
           <strong>{t("Worktree")}:</strong>
@@ -152,25 +174,19 @@ function ProposalCard({
       )}
 
       {proposal.evidence?.length > 0 && (
-        <details>
+        <details className="insights-disclosure">
           <summary>
             {t("Supporting evidence ({count})", { count: proposal.evidence.length })}
           </summary>
           <div className="insights-evidence">
             {proposal.evidence.map((ev, i) => (
               <div key={`${ev.digest_id}-${i}`} className="insights-evidence-item">
-                <div>
-                  <code>{ev.thread_id}</code>
-                  {ev.turn_id && (
-                    <>
-                      {" · "}
-                      <code>{ev.turn_id}</code>
-                    </>
-                  )}
-                  {" · "}
+                <div className="insights-evidence-meta">
+                  <code title={ev.thread_id}>{ev.thread_id}</code>
+                  {ev.turn_id && <code title={ev.turn_id}>{ev.turn_id}</code>}
                   <span>{date(ev.observed_at)}</span>
                 </div>
-                {ev.excerpt && <div>{ev.excerpt}</div>}
+                {ev.excerpt && <p className="insights-evidence-quote">{ev.excerpt}</p>}
               </div>
             ))}
           </div>
@@ -179,7 +195,20 @@ function ProposalCard({
 
       {editing && draft && (
         <form className="insights-drawer" onSubmit={saveEdit}>
-          <div className="insights-form-grid">
+          <div className="insights-drawer-head">
+            <div>
+              <h3>{t("Edit & re-route")}</h3>
+            </div>
+            <button
+              type="button"
+              className="icon-button"
+              aria-label={t("Close")}
+              onClick={() => setEditing(false)}
+            >
+              <Icon name="close" size={16} />
+            </button>
+          </div>
+          <div className="insights-form-grid cols-2">
             <label>
               {t("Title")}
               <input
@@ -188,6 +217,16 @@ function ProposalCard({
                 required
               />
             </label>
+            <label>
+              {t("Target root path")}
+              <input
+                value={draft.target_root}
+                onChange={(e) => setDraft({ ...draft, target_root: e.target.value })}
+                required
+              />
+            </label>
+          </div>
+          <div className="insights-form-grid cols-3">
             <label>
               {t("Target kind")}
               <select
@@ -215,11 +254,10 @@ function ProposalCard({
               </select>
             </label>
             <label>
-              {t("Target root path")}
+              {t("Reviewer note")}
               <input
-                value={draft.target_root}
-                onChange={(e) => setDraft({ ...draft, target_root: e.target.value })}
-                required
+                value={draft.reviewer_note}
+                onChange={(e) => setDraft({ ...draft, reviewer_note: e.target.value })}
               />
             </label>
           </div>
@@ -250,13 +288,6 @@ function ProposalCard({
               required
             />
           </label>
-          <label>
-            {t("Reviewer note")}
-            <input
-              value={draft.reviewer_note}
-              onChange={(e) => setDraft({ ...draft, reviewer_note: e.target.value })}
-            />
-          </label>
           <div className="insights-actions">
             <button type="submit" className="button primary" disabled={busy}>
               {t("Save proposal")}
@@ -270,7 +301,7 @@ function ProposalCard({
 
       {rejecting && (
         <div className="insights-drawer">
-          <div className="insights-form-grid">
+          <div className="insights-form-grid cols-2">
             <label>
               {t("Rejection reason (optional)")}
               <input
@@ -292,7 +323,7 @@ function ProposalCard({
           <div className="insights-actions">
             <button
               type="button"
-              className="button"
+              className="button danger"
               disabled={busy}
               onClick={async () => {
                 const days = suppressDays.trim() ? Number(suppressDays) : null;
@@ -309,64 +340,74 @@ function ProposalCard({
         </div>
       )}
 
-      <div className="insights-actions">
-        {canSelect && (
-          <button type="button" className="button" disabled={busy} onClick={startEdit}>
-            {t("Edit & re-route")}
-          </button>
-        )}
-        {proposal.status === "pending" && (
+      <div className="insights-card-footer">
+        <div className="insights-actions">
+          {proposal.status === "applied_in_worktree" && (
+            <button
+              type="button"
+              className="button primary"
+              disabled={busy}
+              onClick={() => onMerge(proposal.id)}
+            >
+              {t("Merge from worktree")}
+            </button>
+          )}
+          {proposal.status === "pending" && (
+            <button
+              type="button"
+              className="button accent"
+              disabled={busy}
+              onClick={() => onStatus(proposal.id, "approved")}
+            >
+              {t("Approve")}
+            </button>
+          )}
+          {canSelect && (
+            <button type="button" className="button" disabled={busy} onClick={startEdit}>
+              {t("Edit & re-route")}
+            </button>
+          )}
+          {["pending", "approved"].includes(proposal.status) && (
+            <button
+              type="button"
+              className="button"
+              disabled={busy}
+              onClick={() => onStatus(proposal.id, "snoozed")}
+            >
+              {t("Snooze")}
+            </button>
+          )}
+          {["rejected", "snoozed", "superseded", "apply_failed"].includes(proposal.status) && (
+            <button
+              type="button"
+              className="button"
+              disabled={busy}
+              onClick={() => onStatus(proposal.id, "pending")}
+            >
+              {t("Reopen")}
+            </button>
+          )}
+          {proposal.apply_job_id && openJob && (
+            <button
+              type="button"
+              className="button"
+              onClick={() => openJob(proposal.apply_job_id)}
+            >
+              {t("Open AI job")}
+            </button>
+          )}
+        </div>
+        {canReject && (
           <button
             type="button"
-            className="button"
+            className="button danger"
             disabled={busy}
-            onClick={() => onStatus(proposal.id, "approved")}
+            onClick={() => {
+              setEditing(false);
+              setRejecting((v) => !v);
+            }}
           >
-            {t("Approve")}
-          </button>
-        )}
-        {["pending", "approved"].includes(proposal.status) && (
-          <button
-            type="button"
-            className="button"
-            disabled={busy}
-            onClick={() => onStatus(proposal.id, "snoozed")}
-          >
-            {t("Snooze")}
-          </button>
-        )}
-        {["pending", "approved", "snoozed", "apply_failed"].includes(proposal.status) && (
-          <button type="button" className="button" disabled={busy} onClick={() => setRejecting(true)}>
             {t("Reject")}
-          </button>
-        )}
-        {["rejected", "snoozed", "superseded", "apply_failed"].includes(proposal.status) && (
-          <button
-            type="button"
-            className="button"
-            disabled={busy}
-            onClick={() => onStatus(proposal.id, "pending")}
-          >
-            {t("Reopen")}
-          </button>
-        )}
-        {proposal.apply_job_id && openJob && (
-          <button
-            type="button"
-            className="button"
-            onClick={() => openJob(proposal.apply_job_id)}
-          >
-            {t("Open AI job")}
-          </button>
-        )}
-        {proposal.status === "applied_in_worktree" && (
-          <button
-            type="button"
-            className="button primary"
-            disabled={busy}
-            onClick={() => onMerge(proposal.id)}
-          >
-            {t("Merge from worktree")}
           </button>
         )}
       </div>
@@ -455,6 +496,17 @@ export function InsightsPage({ token, openJob }) {
   }
 
   const proposals = data?.proposals || [];
+  const policies = data?.policies || [];
+  const targets = data?.targets || [];
+  const digests = data?.digests || [];
+  const dispatches = data?.dispatches || [];
+
+  const targetByRoot = new Map(targets.map((tg) => [tg.root_path, tg]));
+  const availableTools = tools.filter((row) => row.status !== "not_installed");
+  const toolOptions = availableTools.length
+    ? availableTools
+    : [{ tool: "agy" }, { tool: "codex" }];
+
   const filtered = filterProposals(proposals, {
     status: statusFilter,
     targetKind: kindFilter,
@@ -462,10 +514,52 @@ export function InsightsPage({ token, openJob }) {
     query,
   });
   const groupedProposals = groupProposalsByRoot(filtered);
+  const selectableVisible = filtered.filter(selectableForDispatch);
+  const allVisibleSelected =
+    selectableVisible.length > 0 &&
+    selectableVisible.every((p) => selectedIds.includes(p.id));
+  const hasActiveFilters =
+    statusFilter !== "all" ||
+    kindFilter !== "all" ||
+    catFilter !== "all" ||
+    Boolean(query.trim());
+
+  const selectedRootCount = new Set(
+    proposals
+      .filter((p) => selectedIds.includes(p.id))
+      .map((p) => p.target_root || ""),
+  ).size;
+
+  const pendingCount = data?.pending_count ?? 0;
+  const readyCount = proposals.filter((p) =>
+    ["approved", "applied_in_worktree", "applied", "merged"].includes(p.status),
+  ).length;
+  const worktreeCount = proposals.filter(
+    (p) => p.status === "applied_in_worktree",
+  ).length;
+  const enabledPolicies = policies.filter((p) => p.enabled).length;
+
+  function clearFilters() {
+    setStatusFilter("all");
+    setKindFilter("all");
+    setCatFilter("all");
+    setQuery("");
+  }
 
   function toggleSelect(id) {
     setSelectedIds((prev) =>
       prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
+    );
+  }
+
+  function toggleSelectMany(list) {
+    const ids = list.filter(selectableForDispatch).map((p) => p.id);
+    if (!ids.length) return;
+    const allChecked = ids.every((id) => selectedIds.includes(id));
+    setSelectedIds((prev) =>
+      allChecked
+        ? prev.filter((id) => !ids.includes(id))
+        : [...new Set([...prev, ...ids])],
     );
   }
 
@@ -518,15 +612,55 @@ export function InsightsPage({ token, openJob }) {
     }
   }
 
+  function renderProposalCard(p, showRoot) {
+    return (
+      <ProposalCard
+        key={p.id}
+        proposal={p}
+        selected={selectedIds.includes(p.id)}
+        showRoot={showRoot}
+        onToggle={toggleSelect}
+        busy={busy}
+        openJob={openJob}
+        onStatus={(id, status, reason = null, suppress_days = null) =>
+          mutate({
+            op: "set_proposal_status",
+            id,
+            status,
+            reason,
+            suppress_days,
+          })
+        }
+        onSaveEdit={(id, edit) =>
+          mutate({ op: "edit_proposal", id, edit }, t("Proposal updated."))
+        }
+        onMerge={(id) =>
+          mutate(
+            { op: "merge_worktree", id, keep_worktree: false },
+            t("Worktree changes merged into target repository."),
+          )
+        }
+      />
+    );
+  }
+
   return (
     <div className="insights-page">
       {error && (
         <div className="error" role="alert">
           <span>{error}</span>
+          <button
+            type="button"
+            className="icon-button"
+            aria-label={t("Dismiss message")}
+            onClick={() => setError("")}
+          >
+            <Icon name="close" size={16} />
+          </button>
         </div>
       )}
       {notice && (
-        <div className="insights-notice">
+        <div className="insights-notice" role="status">
           <span>{notice}</span>
           <button type="button" className="button" onClick={() => setNotice("")}>
             {t("Dismiss")}
@@ -534,7 +668,7 @@ export function InsightsPage({ token, openJob }) {
         </div>
       )}
 
-      <div className="insights-tabs">
+      <div className="insights-topbar">
         <div className="insights-tab-group" role="tablist" aria-label={t("Insights sections")}>
           <button
             type="button"
@@ -542,7 +676,10 @@ export function InsightsPage({ token, openJob }) {
             aria-selected={tab === "proposals"}
             onClick={() => setTab("proposals")}
           >
-            {t("Proposals")} ({data?.pending_count ?? 0})
+            <span>{t("Proposals")}</span>
+            <span className={`insights-tab-count${pendingCount > 0 ? " has-pending" : ""}`}>
+              {pendingCount}
+            </span>
           </button>
           <button
             type="button"
@@ -550,7 +687,8 @@ export function InsightsPage({ token, openJob }) {
             aria-selected={tab === "policies"}
             onClick={() => setTab("policies")}
           >
-            {t("Trigger policies")} ({data?.policies?.length ?? 0})
+            <span>{t("Trigger policies")}</span>
+            <span className="insights-tab-count">{policies.length}</span>
           </button>
           <button
             type="button"
@@ -558,22 +696,122 @@ export function InsightsPage({ token, openJob }) {
             aria-selected={tab === "targets"}
             onClick={() => setTab("targets")}
           >
-            {t("Targets & digests")} ({data?.digests?.length ?? 0})
+            <span>{t("Targets & digests")}</span>
+            <span className="insights-tab-count">{digests.length}</span>
           </button>
         </div>
-        <div className="insights-actions">
-          <span className="insights-chip">
+
+        <div className="insights-topbar-meta">
+          {(data?.active_distillations ?? 0) > 0 && (
+            <span className="insights-chip status-distilling">
+              <i />
+              {t("Distilling ({count})", { count: data.active_distillations })}
+            </span>
+          )}
+          <span
+            className={`badge runtime-connection ${data?.codex_connected ? "connected" : "disconnected"}`}
+          >
+            <i />
             {data?.codex_connected ? t("Codex connected") : t("Codex disconnected")}
           </span>
           <button type="button" className="button" disabled={busy} onClick={load}>
+            <Icon name="pulse" size={14} />
             {t("Refresh status")}
           </button>
         </div>
       </div>
 
+      <div className="insights-kpi-strip">
+        <button
+          type="button"
+          className="insights-kpi-card"
+          onClick={() => {
+            setTab("proposals");
+            setStatusFilter("pending");
+          }}
+        >
+          <span className="insights-kpi-label">{t("Pending review")}</span>
+          <span className={`insights-kpi-value${pendingCount > 0 ? " accent" : ""}`}>
+            {pendingCount}
+          </span>
+          <span className="insights-kpi-sub">
+            {proposalCountLabel(proposals.length, t)}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          className="insights-kpi-card"
+          onClick={() => {
+            setTab("proposals");
+            setStatusFilter(worktreeCount > 0 ? "applied_in_worktree" : "all");
+          }}
+        >
+          <span className="insights-kpi-label">{t("Approved & applied")}</span>
+          <span className={`insights-kpi-value${readyCount > 0 ? " good" : ""}`}>
+            {readyCount}
+          </span>
+          <span className="insights-kpi-sub">
+            {worktreeCount > 0
+              ? t("{count} awaiting worktree merge", { count: worktreeCount })
+              : t("{count} unified dispatches", { count: dispatches.length })}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          className="insights-kpi-card"
+          onClick={() => setTab("policies")}
+        >
+          <span className="insights-kpi-label">{t("Active policies")}</span>
+          <span className="insights-kpi-value">{enabledPolicies}</span>
+          <span className="insights-kpi-sub">
+            {t("{enabled} of {total} enabled", {
+              enabled: enabledPolicies,
+              total: policies.length,
+            })}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          className="insights-kpi-card"
+          onClick={() => setTab("targets")}
+        >
+          <span className="insights-kpi-label">{t("Knowledge targets")}</span>
+          <span className="insights-kpi-value">{targets.length}</span>
+          <span className="insights-kpi-sub">
+            {t("{targets} targets · {digests} digests", {
+              targets: targets.length,
+              digests: digests.length,
+            })}
+          </span>
+        </button>
+      </div>
+
       {tab === "proposals" && (
         <section className="panel">
           <div className="insights-toolbar">
+            <div className="search">
+              <Icon name="search" size={14} />
+              <input
+                type="search"
+                aria-label={t("Search proposals…")}
+                placeholder={t("Search proposals…")}
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+              />
+              {query && (
+                <button
+                  type="button"
+                  className="icon-button search-clear"
+                  aria-label={t("Clear search")}
+                  onClick={() => setQuery("")}
+                >
+                  <Icon name="close" size={13} />
+                </button>
+              )}
+            </div>
             <select
               aria-label={t("Filter by proposal status")}
               value={statusFilter}
@@ -610,27 +848,44 @@ export function InsightsPage({ token, openJob }) {
                 </option>
               ))}
             </select>
-            <input
-              type="search"
-              placeholder={t("Search proposals…")}
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-            />
-            <label className="insights-check">
-              <input
-                type="checkbox"
-                checked={grouped}
-                onChange={(e) => setGrouped(e.target.checked)}
-              />
-              {t("Group by target root")}
-            </label>
+
+            <div className="insights-toolbar-right">
+              <label className="insights-check">
+                <input
+                  type="checkbox"
+                  checked={grouped}
+                  onChange={(e) => setGrouped(e.target.checked)}
+                />
+                <span>{t("Group by target root")}</span>
+              </label>
+              {selectableVisible.length > 0 && (
+                <button
+                  type="button"
+                  className="button"
+                  onClick={() => toggleSelectMany(selectableVisible)}
+                >
+                  {allVisibleSelected ? t("Clear selection") : t("Select all")}
+                </button>
+              )}
+              {hasActiveFilters && (
+                <button type="button" className="text-action" onClick={clearFilters}>
+                  {t("Clear filters")}
+                </button>
+              )}
+            </div>
           </div>
 
           {selectedIds.length > 0 && (
             <div className="insights-batch-bar">
-              <span>
-                {t("{count} proposals selected", { count: selectedIds.length })}
-              </span>
+              <div className="insights-batch-summary">
+                <strong>{selectedCountLabel(selectedIds.length, t)}</strong>
+                <span>
+                  ·{" "}
+                  {selectedRootCount === 1
+                    ? t("1 target root")
+                    : t("across {count} target roots", { count: selectedRootCount })}
+                </span>
+              </div>
               <div className="insights-actions">
                 <button
                   type="button"
@@ -656,22 +911,43 @@ export function InsightsPage({ token, openJob }) {
 
           {dispatchOpen && (
             <form className="insights-drawer" onSubmit={submitDispatch}>
-              <h3>{t("Unified AI delegation dispatch")}</h3>
-              <p>
-                {t(
-                  "Selected proposals are auto-grouped by target root so each repository receives one unified prompt.",
-                )}
-              </p>
-              <div className="insights-evidence">
+              <div className="insights-drawer-head">
+                <div>
+                  <h3>{t("Unified AI delegation dispatch")}</h3>
+                  <p>
+                    {t(
+                      "Selected proposals are auto-grouped by target root so each repository receives one unified prompt.",
+                    )}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  className="icon-button"
+                  aria-label={t("Close")}
+                  onClick={() => setDispatchOpen(false)}
+                >
+                  <Icon name="close" size={16} />
+                </button>
+              </div>
+
+              <div className="insights-dispatch-groups">
                 {dispatchPreview.map((g) => (
-                  <div key={g.target_root} className="insights-evidence-item">
-                    <strong>{g.target_root}</strong> ·{" "}
-                    {t("{count} proposals", { count: g.count })} ·{" "}
-                    <span>
-                      {g.is_git_repo
-                        ? t("Git repo (default isolated worktree)")
-                        : t("Non-Git doc root (SHA-256 snapshot verification)")}
-                    </span>
+                  <div key={g.target_root} className="insights-dispatch-group">
+                    <div className="insights-dispatch-group-head">
+                      <span className="insights-group-root">{g.target_root}</span>
+                      <div className="insights-badges">
+                        <span className="insights-chip">
+                          {proposalCountLabel(g.count, t)}
+                        </span>
+                        <span
+                          className={`insights-chip ${g.is_git_repo ? "tone-git" : "tone-nongit"}`}
+                        >
+                          {g.is_git_repo
+                            ? t("Git repo (default isolated worktree)")
+                            : t("Non-Git doc root (SHA-256 snapshot verification)")}
+                        </span>
+                      </div>
+                    </div>
                     <div className="insights-paths">
                       {(g.write_paths || []).map((w) => (
                         <code key={w}>{w}</code>
@@ -680,7 +956,8 @@ export function InsightsPage({ token, openJob }) {
                   </div>
                 ))}
               </div>
-              <div className="insights-form-grid">
+
+              <div className="insights-form-grid cols-3">
                 <label>
                   {t("AI tool")}
                   <select
@@ -689,13 +966,11 @@ export function InsightsPage({ token, openJob }) {
                       setDispatchForm({ ...dispatchForm, tool: e.target.value })
                     }
                   >
-                    {(tools.length ? tools : [{ tool: "agy" }, { tool: "codex" }]).map(
-                      (row) => (
-                        <option key={row.instance || row.tool} value={row.tool}>
-                          {row.tool}
-                        </option>
-                      ),
-                    )}
+                    {toolOptions.map((row) => (
+                      <option key={row.instance || row.tool} value={row.tool}>
+                        {row.tool}
+                      </option>
+                    ))}
                   </select>
                 </label>
                 <label>
@@ -717,6 +992,9 @@ export function InsightsPage({ token, openJob }) {
                     }
                   />
                 </label>
+              </div>
+
+              <div className="insights-form-grid cols-2">
                 <label>
                   {t("Workspace mode (Git repos)")}
                   <select
@@ -725,7 +1003,9 @@ export function InsightsPage({ token, openJob }) {
                       setDispatchForm({ ...dispatchForm, mode: e.target.value })
                     }
                   >
-                    <option value="isolated">{t("Isolated Git worktree (recommended)")}</option>
+                    <option value="isolated">
+                      {t("Isolated Git worktree (recommended)")}
+                    </option>
                     <option value="workspace-edit">{t("Direct workspace edit")}</option>
                   </select>
                 </label>
@@ -744,6 +1024,7 @@ export function InsightsPage({ token, openJob }) {
                   </select>
                 </label>
               </div>
+
               <label>
                 {t("Unified reviewer instructions (optional)")}
                 <textarea
@@ -754,152 +1035,159 @@ export function InsightsPage({ token, openJob }) {
                   }
                 />
               </label>
-              <label className="insights-check">
-                <input
-                  type="checkbox"
-                  checked={dispatchForm.git_commit}
-                  onChange={(e) =>
-                    setDispatchForm({ ...dispatchForm, git_commit: e.target.checked })
-                  }
-                />
-                {t("Authorize local Git commit in worktree/repo")}
-              </label>
-              <label className="insights-check">
-                <input
-                  type="checkbox"
-                  checked={dispatchForm.user_authorized}
-                  onChange={(e) =>
-                    setDispatchForm({
-                      ...dispatchForm,
-                      user_authorized: e.target.checked,
-                    })
-                  }
-                />
-                {t("I authorize delegating these approved edits with the selected tool and permissions")}
-              </label>
-              <div className="insights-actions">
-                <button
-                  type="submit"
-                  className="button primary"
-                  disabled={busy || !dispatchForm.user_authorized}
-                >
-                  {t("Send unified message")}
-                </button>
-                <button
-                  type="button"
-                  className="button"
-                  onClick={() => setDispatchOpen(false)}
-                >
-                  {t("Cancel")}
-                </button>
+
+              <div className="insights-auth-box">
+                <div className="insights-auth-checks">
+                  <label className="insights-check">
+                    <input
+                      type="checkbox"
+                      checked={dispatchForm.git_commit}
+                      onChange={(e) =>
+                        setDispatchForm({ ...dispatchForm, git_commit: e.target.checked })
+                      }
+                    />
+                    <span>{t("Authorize local Git commit in worktree/repo")}</span>
+                  </label>
+                  <label className="insights-check">
+                    <input
+                      type="checkbox"
+                      checked={dispatchForm.user_authorized}
+                      onChange={(e) =>
+                        setDispatchForm({
+                          ...dispatchForm,
+                          user_authorized: e.target.checked,
+                        })
+                      }
+                    />
+                    <span>
+                      {t(
+                        "I authorize delegating these approved edits with the selected tool and permissions",
+                      )}
+                    </span>
+                  </label>
+                </div>
+                <div className="insights-actions">
+                  <button
+                    type="button"
+                    className="button"
+                    onClick={() => setDispatchOpen(false)}
+                  >
+                    {t("Cancel")}
+                  </button>
+                  <button
+                    type="submit"
+                    className="button primary"
+                    disabled={busy || !dispatchForm.user_authorized}
+                  >
+                    {t("Send unified message")}
+                  </button>
+                </div>
               </div>
             </form>
           )}
 
           <div className="insights-list">
             {filtered.length === 0 ? (
-              <p>
-                {t(
-                  "No workflow proposals match the current filter. Enable a trigger policy or run a manual scan under Targets & digests.",
+              <div className="insights-empty">
+                <Icon name="spark" size={28} />
+                <h3>{t("No matching proposals")}</h3>
+                <p>
+                  {t(
+                    "No workflow proposals match the current filter. Enable a trigger policy or run a manual scan under Targets & digests.",
+                  )}
+                </p>
+                {hasActiveFilters && (
+                  <button type="button" className="button" onClick={clearFilters}>
+                    {t("Clear filters")}
+                  </button>
                 )}
-              </p>
+              </div>
             ) : grouped ? (
-              groupedProposals.map((group) => (
-                <React.Fragment key={group.target_root}>
-                  <div className="insights-group-heading">
-                    {group.target_root} · {t("{count} proposals", { count: group.proposals.length })}
+              groupedProposals.map((group) => {
+                const targetMeta = targetByRoot.get(group.target_root);
+                const groupSelectable = group.proposals.filter(selectableForDispatch);
+                const groupAllChecked =
+                  groupSelectable.length > 0 &&
+                  groupSelectable.every((p) => selectedIds.includes(p.id));
+                return (
+                  <div key={group.target_root} className="insights-group">
+                    <div className="insights-group-header">
+                      <div className="insights-group-title">
+                        {groupSelectable.length > 0 && (
+                          <input
+                            type="checkbox"
+                            className="insights-checkbox"
+                            aria-label={t("Select all in {root}", {
+                              root: group.target_root,
+                            })}
+                            checked={groupAllChecked}
+                            onChange={() => toggleSelectMany(group.proposals)}
+                          />
+                        )}
+                        <span className="insights-group-root">{group.target_root}</span>
+                        {targetMeta && (
+                          <span
+                            className={`insights-chip ${targetMeta.is_git_repo ? "tone-git" : "tone-nongit"}`}
+                          >
+                            {targetMeta.is_git_repo
+                              ? "Git"
+                              : t("Non-Git (snapshot hash)")}
+                          </span>
+                        )}
+                      </div>
+                      <span className="insights-group-count">
+                        {proposalCountLabel(group.proposals.length, t)}
+                      </span>
+                    </div>
+                    {group.proposals.map((p) => renderProposalCard(p, false))}
                   </div>
-                  {group.proposals.map((p) => (
-                    <ProposalCard
-                      key={p.id}
-                      proposal={p}
-                      selected={selectedIds.includes(p.id)}
-                      onToggle={toggleSelect}
-                      busy={busy}
-                      openJob={openJob}
-                      onStatus={(id, status, reason = null, suppress_days = null) =>
-                        mutate({
-                          op: "set_proposal_status",
-                          id,
-                          status,
-                          reason,
-                          suppress_days,
-                        })
-                      }
-                      onSaveEdit={(id, edit) =>
-                        mutate(
-                          { op: "edit_proposal", id, edit },
-                          t("Proposal updated."),
-                        )
-                      }
-                      onMerge={(id) =>
-                        mutate(
-                          { op: "merge_worktree", id, keep_worktree: false },
-                          t("Worktree changes merged into target repository."),
-                        )
-                      }
-                    />
-                  ))}
-                </React.Fragment>
-              ))
+                );
+              })
             ) : (
-              filtered.map((p) => (
-                <ProposalCard
-                  key={p.id}
-                  proposal={p}
-                  selected={selectedIds.includes(p.id)}
-                  onToggle={toggleSelect}
-                  busy={busy}
-                  openJob={openJob}
-                  onStatus={(id, status, reason = null, suppress_days = null) =>
-                    mutate({
-                      op: "set_proposal_status",
-                      id,
-                      status,
-                      reason,
-                      suppress_days,
-                    })
-                  }
-                  onSaveEdit={(id, edit) =>
-                    mutate(
-                      { op: "edit_proposal", id, edit },
-                      t("Proposal updated."),
-                    )
-                  }
-                  onMerge={(id) =>
-                    mutate(
-                      { op: "merge_worktree", id, keep_worktree: false },
-                      t("Worktree changes merged into target repository."),
-                    )
-                  }
-                />
-              ))
+              filtered.map((p) => renderProposalCard(p, true))
             )}
           </div>
+
+          {dispatches.length > 0 && (
+            <div className="insights-dispatches">
+              <div className="insights-dispatches-title">
+                {t("Recent unified dispatches")} ({dispatches.length})
+              </div>
+              {dispatches.slice(0, 5).map((d) => (
+                <div key={d.id} className="insights-dispatch-row">
+                  <div className="insights-paths">
+                    <code className="root-chip">{d.target_root}</code>
+                    <span className="insights-chip">
+                      {proposalCountLabel((d.proposal_ids || []).length, t)}
+                    </span>
+                    <span className={`insights-chip status-${d.status}`}>{d.status}</span>
+                    <span>{date(d.created_at)}</span>
+                  </div>
+                  {d.job_id && openJob && (
+                    <button
+                      type="button"
+                      className="button"
+                      onClick={() => openJob(d.job_id)}
+                    >
+                      {t("Open AI job")}
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
         </section>
       )}
 
       {tab === "policies" && (
         <section className="panel">
-          <div className="insights-toolbar">
-            <strong>{t("Starter presets")}:</strong>
-            {(data?.presets || []).map((preset) => (
-              <button
-                key={preset.key}
-                type="button"
-                className="button"
-                disabled={busy}
-                title={preset.description}
-                onClick={() =>
-                  mutate(
-                    { op: "save_policy", policy: preset.policy },
-                    t("Preset policy added (disabled by default)."),
-                  )
-                }
-              >
-                + {preset.name}
-              </button>
-            ))}
+          <div className="section-heading">
+            <div>
+              <h2>
+                {t("Trigger policies")}
+                <span className="count">{policies.length}</span>
+              </h2>
+            </div>
             <button
               type="button"
               className="button primary"
@@ -908,13 +1196,42 @@ export function InsightsPage({ token, openJob }) {
                 setPolicyFormOpen(true);
               }}
             >
+              <Icon name="plus" size={14} />
               {t("New trigger policy")}
             </button>
           </div>
 
+          {(data?.presets || []).length > 0 && (
+            <div className="insights-presets-shelf">
+              <div className="insights-presets-head">{t("Starter presets")}</div>
+              <div className="insights-presets-grid">
+                {(data?.presets || []).map((preset) => (
+                  <button
+                    key={preset.key}
+                    type="button"
+                    className="insights-preset-btn"
+                    disabled={busy}
+                    onClick={() =>
+                      mutate(
+                        { op: "save_policy", policy: preset.policy },
+                        t("Preset policy added (disabled by default)."),
+                      )
+                    }
+                  >
+                    <div className="insights-preset-top">
+                      <span>{preset.name}</span>
+                      <span className="insights-preset-add">+ {t("Add preset")}</span>
+                    </div>
+                    <span className="insights-preset-desc">{preset.description}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
           {policyFormOpen && (
             <form
-              className="insights-stack"
+              className="insights-drawer"
               onSubmit={async (e) => {
                 e.preventDefault();
                 const res = await mutate(
@@ -924,350 +1241,436 @@ export function InsightsPage({ token, openJob }) {
                 if (res) setPolicyFormOpen(false);
               }}
             >
-              <h3>{policyForm.id ? t("Edit trigger policy") : t("Create trigger policy")}</h3>
-              <div className="insights-form-grid">
+              <div className="insights-drawer-head">
+                <div>
+                  <h3>
+                    {policyForm.id ? t("Edit trigger policy") : t("Create trigger policy")}
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  className="icon-button"
+                  aria-label={t("Close")}
+                  onClick={() => setPolicyFormOpen(false)}
+                >
+                  <Icon name="close" size={16} />
+                </button>
+              </div>
+
+              <div className="insights-form-section">
+                <div className="insights-form-section-title">{t("Identity & scope")}</div>
+                <div className="insights-form-grid cols-3">
+                  <label>
+                    {t("Policy name")}
+                    <input
+                      value={policyForm.name}
+                      onChange={(e) =>
+                        setPolicyForm({ ...policyForm, name: e.target.value })
+                      }
+                      required
+                    />
+                  </label>
+                  <label>
+                    {t("Scope")}
+                    <select
+                      value={policyForm.scope_mode}
+                      onChange={(e) =>
+                        setPolicyForm({ ...policyForm, scope_mode: e.target.value })
+                      }
+                    >
+                      <option value="global">{t("All projects")}</option>
+                      <option value="allowlist">{t("Only listed workspaces")}</option>
+                      <option value="denylist">{t("Exclude listed workspaces")}</option>
+                    </select>
+                  </label>
+                  <label>
+                    {t("Action when triggered")}
+                    <select
+                      value={policyForm.action_mode}
+                      onChange={(e) =>
+                        setPolicyForm({ ...policyForm, action_mode: e.target.value })
+                      }
+                    >
+                      <option value="digest_only">{t("Digest only (manual distill)")}</option>
+                      <option value="auto_distill">
+                        {t("Auto read-only AI distillation")}
+                      </option>
+                    </select>
+                  </label>
+                </div>
+                {policyForm.scope_mode !== "global" && (
+                  <label>
+                    {t("Workspace scope paths (absolute, one per line)")}
+                    <textarea
+                      rows={2}
+                      value={policyForm.scope_paths}
+                      onChange={(e) =>
+                        setPolicyForm({ ...policyForm, scope_paths: e.target.value })
+                      }
+                    />
+                  </label>
+                )}
+              </div>
+
+              <div className="insights-form-section">
+                <div className="insights-form-section-title">
+                  {t("Trigger conditions")}
+                </div>
+                <div className="insights-form-grid">
+                  <label>
+                    {t("Schedule interval (minutes)")}
+                    <input
+                      type="number"
+                      min="5"
+                      value={policyForm.schedule_interval_min}
+                      onChange={(e) =>
+                        setPolicyForm({
+                          ...policyForm,
+                          schedule_interval_min: e.target.value,
+                        })
+                      }
+                    />
+                  </label>
+                  <label>
+                    {t("Minimum new turns")}
+                    <input
+                      type="number"
+                      min="1"
+                      value={policyForm.min_new_turns}
+                      onChange={(e) =>
+                        setPolicyForm({ ...policyForm, min_new_turns: e.target.value })
+                      }
+                    />
+                  </label>
+                  <label>
+                    {t("Idle seconds before milestone")}
+                    <input
+                      type="number"
+                      min="60"
+                      value={policyForm.min_idle_sec}
+                      onChange={(e) =>
+                        setPolicyForm({ ...policyForm, min_idle_sec: e.target.value })
+                      }
+                    />
+                  </label>
+                  <label>
+                    {t("Context compaction threshold")}
+                    <input
+                      type="number"
+                      min="1"
+                      value={policyForm.compaction_threshold}
+                      onChange={(e) =>
+                        setPolicyForm({
+                          ...policyForm,
+                          compaction_threshold: e.target.value,
+                        })
+                      }
+                    />
+                  </label>
+                  <label>
+                    {t("Repeated command failure threshold")}
+                    <input
+                      type="number"
+                      min="2"
+                      value={policyForm.repeated_failure_threshold}
+                      onChange={(e) =>
+                        setPolicyForm({
+                          ...policyForm,
+                          repeated_failure_threshold: e.target.value,
+                        })
+                      }
+                    />
+                  </label>
+                  <label>
+                    {t("Sleep / poll threshold")}
+                    <input
+                      type="number"
+                      min="3"
+                      value={policyForm.sleep_poll_threshold}
+                      onChange={(e) =>
+                        setPolicyForm({
+                          ...policyForm,
+                          sleep_poll_threshold: e.target.value,
+                        })
+                      }
+                    />
+                  </label>
+                  <label>
+                    {t("TODO.md max bytes")}
+                    <input
+                      type="number"
+                      min="4096"
+                      value={policyForm.todo_max_bytes}
+                      onChange={(e) =>
+                        setPolicyForm({ ...policyForm, todo_max_bytes: e.target.value })
+                      }
+                    />
+                  </label>
+                  <label>
+                    {t("TODO.md max checked items")}
+                    <input
+                      type="number"
+                      min="10"
+                      value={policyForm.todo_max_checked}
+                      onChange={(e) =>
+                        setPolicyForm({ ...policyForm, todo_max_checked: e.target.value })
+                      }
+                    />
+                  </label>
+                </div>
                 <label>
-                  {t("Policy name")}
-                  <input
-                    value={policyForm.name}
+                  {t("User steering keywords (one per line, optional)")}
+                  <textarea
+                    rows={2}
+                    value={policyForm.steering_patterns}
                     onChange={(e) =>
-                      setPolicyForm({ ...policyForm, name: e.target.value })
-                    }
-                    required
-                  />
-                </label>
-                <label>
-                  {t("Scope")}
-                  <select
-                    value={policyForm.scope_mode}
-                    onChange={(e) =>
-                      setPolicyForm({ ...policyForm, scope_mode: e.target.value })
-                    }
-                  >
-                    <option value="global">{t("All projects")}</option>
-                    <option value="allowlist">{t("Only listed workspaces")}</option>
-                    <option value="denylist">{t("Exclude listed workspaces")}</option>
-                  </select>
-                </label>
-                <label>
-                  {t("Action when triggered")}
-                  <select
-                    value={policyForm.action_mode}
-                    onChange={(e) =>
-                      setPolicyForm({ ...policyForm, action_mode: e.target.value })
-                    }
-                  >
-                    <option value="digest_only">{t("Digest only (manual distill)")}</option>
-                    <option value="auto_distill">{t("Auto read-only AI distillation")}</option>
-                  </select>
-                </label>
-                <label>
-                  {t("Schedule interval (minutes)")}
-                  <input
-                    type="number"
-                    min="5"
-                    value={policyForm.schedule_interval_min}
-                    onChange={(e) =>
-                      setPolicyForm({
-                        ...policyForm,
-                        schedule_interval_min: e.target.value,
-                      })
-                    }
-                  />
-                </label>
-                <label>
-                  {t("Minimum new turns")}
-                  <input
-                    type="number"
-                    min="1"
-                    value={policyForm.min_new_turns}
-                    onChange={(e) =>
-                      setPolicyForm({ ...policyForm, min_new_turns: e.target.value })
-                    }
-                  />
-                </label>
-                <label>
-                  {t("Idle seconds before milestone")}
-                  <input
-                    type="number"
-                    min="60"
-                    value={policyForm.min_idle_sec}
-                    onChange={(e) =>
-                      setPolicyForm({ ...policyForm, min_idle_sec: e.target.value })
-                    }
-                  />
-                </label>
-                <label>
-                  {t("Context compaction threshold")}
-                  <input
-                    type="number"
-                    min="1"
-                    value={policyForm.compaction_threshold}
-                    onChange={(e) =>
-                      setPolicyForm({
-                        ...policyForm,
-                        compaction_threshold: e.target.value,
-                      })
-                    }
-                  />
-                </label>
-                <label>
-                  {t("Repeated command failure threshold")}
-                  <input
-                    type="number"
-                    min="2"
-                    value={policyForm.repeated_failure_threshold}
-                    onChange={(e) =>
-                      setPolicyForm({
-                        ...policyForm,
-                        repeated_failure_threshold: e.target.value,
-                      })
-                    }
-                  />
-                </label>
-                <label>
-                  {t("Sleep / poll threshold")}
-                  <input
-                    type="number"
-                    min="3"
-                    value={policyForm.sleep_poll_threshold}
-                    onChange={(e) =>
-                      setPolicyForm({
-                        ...policyForm,
-                        sleep_poll_threshold: e.target.value,
-                      })
-                    }
-                  />
-                </label>
-                <label>
-                  {t("TODO.md max bytes")}
-                  <input
-                    type="number"
-                    min="4096"
-                    value={policyForm.todo_max_bytes}
-                    onChange={(e) =>
-                      setPolicyForm({ ...policyForm, todo_max_bytes: e.target.value })
-                    }
-                  />
-                </label>
-                <label>
-                  {t("TODO.md max checked items")}
-                  <input
-                    type="number"
-                    min="10"
-                    value={policyForm.todo_max_checked}
-                    onChange={(e) =>
-                      setPolicyForm({ ...policyForm, todo_max_checked: e.target.value })
-                    }
-                  />
-                </label>
-                <label>
-                  {t("Cooldown (seconds)")}
-                  <input
-                    type="number"
-                    min="60"
-                    value={policyForm.cooldown_sec}
-                    onChange={(e) =>
-                      setPolicyForm({ ...policyForm, cooldown_sec: e.target.value })
-                    }
-                  />
-                </label>
-                <label>
-                  {t("Max distillations per 24h")}
-                  <input
-                    type="number"
-                    min="1"
-                    value={policyForm.max_runs_per_day}
-                    onChange={(e) =>
-                      setPolicyForm({ ...policyForm, max_runs_per_day: e.target.value })
-                    }
-                  />
-                </label>
-                <label>
-                  {t("Minimum remaining quota (%)")}
-                  <input
-                    type="number"
-                    min="0"
-                    max="95"
-                    value={policyForm.min_quota_pct}
-                    onChange={(e) =>
-                      setPolicyForm({ ...policyForm, min_quota_pct: e.target.value })
+                      setPolicyForm({ ...policyForm, steering_patterns: e.target.value })
                     }
                   />
                 </label>
               </div>
-              {policyForm.scope_mode !== "global" && (
-                <label>
-                  {t("Workspace scope paths (absolute, one per line)")}
-                  <textarea
-                    rows={2}
-                    value={policyForm.scope_paths}
-                    onChange={(e) =>
-                      setPolicyForm({ ...policyForm, scope_paths: e.target.value })
-                    }
-                  />
-                </label>
-              )}
-              <label>
-                {t("User steering keywords (one per line, optional)")}
-                <textarea
-                  rows={2}
-                  value={policyForm.steering_patterns}
-                  onChange={(e) =>
-                    setPolicyForm({ ...policyForm, steering_patterns: e.target.value })
-                  }
-                />
-              </label>
-              {policyForm.action_mode === "auto_distill" && (
-                <div className="insights-drawer">
-                  <div className="insights-form-grid">
-                    <label>
-                      {t("Read-only distiller tool")}
+
+              <div className="insights-form-section">
+                <div className="insights-form-section-title">
+                  {t("Budgets & execution")}
+                </div>
+                <div className="insights-form-grid cols-3">
+                  <label>
+                    {t("Cooldown (seconds)")}
+                    <input
+                      type="number"
+                      min="60"
+                      value={policyForm.cooldown_sec}
+                      onChange={(e) =>
+                        setPolicyForm({ ...policyForm, cooldown_sec: e.target.value })
+                      }
+                    />
+                  </label>
+                  <label>
+                    {t("Max distillations per 24h")}
+                    <input
+                      type="number"
+                      min="1"
+                      value={policyForm.max_runs_per_day}
+                      onChange={(e) =>
+                        setPolicyForm({ ...policyForm, max_runs_per_day: e.target.value })
+                      }
+                    />
+                  </label>
+                  <label>
+                    {t("Minimum remaining quota (%)")}
+                    <input
+                      type="number"
+                      min="0"
+                      max="95"
+                      value={policyForm.min_quota_pct}
+                      onChange={(e) =>
+                        setPolicyForm({ ...policyForm, min_quota_pct: e.target.value })
+                      }
+                    />
+                  </label>
+                </div>
+
+                {policyForm.action_mode === "auto_distill" && (
+                  <div className="insights-dispatch-group">
+                    <div className="insights-form-grid cols-3">
+                      <label>
+                        {t("Read-only distiller tool")}
+                        <input
+                          value={policyForm.distill_tool}
+                          onChange={(e) =>
+                            setPolicyForm({ ...policyForm, distill_tool: e.target.value })
+                          }
+                          required
+                        />
+                      </label>
+                      <label>
+                        {t("Model (blank = configured default)")}
+                        <input
+                          value={policyForm.distill_model}
+                          onChange={(e) =>
+                            setPolicyForm({ ...policyForm, distill_model: e.target.value })
+                          }
+                        />
+                      </label>
+                      <label>
+                        {t("Task preference (optional)")}
+                        <input
+                          value={policyForm.distill_preference}
+                          onChange={(e) =>
+                            setPolicyForm({
+                              ...policyForm,
+                              distill_preference: e.target.value,
+                            })
+                          }
+                        />
+                      </label>
+                    </div>
+                    <label className="insights-check">
                       <input
-                        value={policyForm.distill_tool}
-                        onChange={(e) =>
-                          setPolicyForm({ ...policyForm, distill_tool: e.target.value })
-                        }
-                        required
-                      />
-                    </label>
-                    <label>
-                      {t("Model (blank = configured default)")}
-                      <input
-                        value={policyForm.distill_model}
-                        onChange={(e) =>
-                          setPolicyForm({ ...policyForm, distill_model: e.target.value })
-                        }
-                      />
-                    </label>
-                    <label>
-                      {t("Task preference (optional)")}
-                      <input
-                        value={policyForm.distill_preference}
+                        type="checkbox"
+                        checked={policyForm.authorize_auto_distill}
                         onChange={(e) =>
                           setPolicyForm({
                             ...policyForm,
-                            distill_preference: e.target.value,
+                            authorize_auto_distill: e.target.checked,
                           })
                         }
                       />
+                      <span>
+                        {t(
+                          "Authorize automatic read-only distillation runs under this policy (capped at 1 background slot and quota floor)",
+                        )}
+                      </span>
                     </label>
                   </div>
+                )}
+
+                <div className="insights-auth-box">
                   <label className="insights-check">
                     <input
                       type="checkbox"
-                      checked={policyForm.authorize_auto_distill}
+                      checked={policyForm.enabled}
                       onChange={(e) =>
-                        setPolicyForm({
-                          ...policyForm,
-                          authorize_auto_distill: e.target.checked,
-                        })
+                        setPolicyForm({ ...policyForm, enabled: e.target.checked })
                       }
                     />
-                    {t(
-                      "Authorize automatic read-only distillation runs under this policy (capped at 1 background slot and quota floor)",
-                    )}
+                    <span>{t("Enable policy immediately")}</span>
                   </label>
+                  <div className="insights-actions">
+                    <button
+                      type="button"
+                      className="button"
+                      onClick={() => setPolicyFormOpen(false)}
+                    >
+                      {t("Cancel")}
+                    </button>
+                    <button type="submit" className="button primary" disabled={busy}>
+                      {t("Save policy")}
+                    </button>
+                  </div>
                 </div>
-              )}
-              <label className="insights-check">
-                <input
-                  type="checkbox"
-                  checked={policyForm.enabled}
-                  onChange={(e) =>
-                    setPolicyForm({ ...policyForm, enabled: e.target.checked })
-                  }
-                />
-                {t("Enable policy immediately")}
-              </label>
-              <div className="insights-actions">
-                <button type="submit" className="button primary" disabled={busy}>
-                  {t("Save policy")}
-                </button>
-                <button
-                  type="button"
-                  className="button"
-                  onClick={() => setPolicyFormOpen(false)}
-                >
-                  {t("Cancel")}
-                </button>
               </div>
             </form>
           )}
 
           <div className="insights-list">
-            {(data?.policies || []).length === 0 ? (
-              <p>
-                {t(
-                  "No trigger policies configured yet. Add a starter preset above or create a custom policy.",
-                )}
-              </p>
+            {policies.length === 0 ? (
+              <div className="insights-empty">
+                <Icon name="spark" size={28} />
+                <h3>{t("Trigger policies")}</h3>
+                <p>
+                  {t(
+                    "No trigger policies configured yet. Add a starter preset above or create a custom policy.",
+                  )}
+                </p>
+              </div>
             ) : (
-              (data?.policies || []).map((p) => (
-                <article key={p.id} className="insights-card">
-                  <div className="insights-card-head">
-                    <strong>{p.name}</strong>
-                    <div className="insights-badges">
-                      <span
-                        className={`insights-chip ${p.enabled ? "status-approved" : ""}`}
-                      >
-                        {p.enabled ? t("Enabled") : t("Disabled")}
-                      </span>
-                      <span className="insights-chip">
-                        {p.action_mode === "auto_distill"
-                          ? t("Auto read-only AI distillation")
-                          : t("Digest only")}
-                      </span>
-                      <span className="insights-chip">
-                        {t("Quota floor {pct}%", { pct: p.min_quota_pct })}
-                      </span>
-                      <span className="insights-chip">
-                        {t("Max {count}/day", { count: p.max_runs_per_day })}
-                      </span>
+              policies.map((p) => {
+                const triggerItems = describePolicyTriggers(p.triggers, t);
+                return (
+                  <article key={p.id} className="insights-card">
+                    <div className="insights-card-head">
+                      <div className="insights-card-title">
+                        <span>{p.name}</span>
+                      </div>
+                      <div className="insights-badges">
+                        <span
+                          className={`insights-chip ${p.enabled ? "status-approved" : ""}`}
+                        >
+                          <i />
+                          {p.enabled ? t("Enabled") : t("Disabled")}
+                        </span>
+                        <span
+                          className={`insights-chip ${p.action_mode === "auto_distill" ? "tone-accent" : ""}`}
+                        >
+                          {p.action_mode === "auto_distill"
+                            ? t("Auto read-only AI distillation")
+                            : t("Digest only")}
+                        </span>
+                        <span className="insights-chip">
+                          {t("Quota floor {pct}%", { pct: p.min_quota_pct })}
+                        </span>
+                        <span className="insights-chip">
+                          {t("Max {count}/day", { count: p.max_runs_per_day })}
+                        </span>
+                      </div>
                     </div>
-                  </div>
-                  <pre className="insights-pre">{JSON.stringify(p.triggers)}</pre>
-                  <div className="insights-actions">
-                    <button
-                      type="button"
-                      className="button"
-                      disabled={busy}
-                      onClick={() =>
-                        mutate({
-                          op: "set_policy_enabled",
-                          id: p.id,
-                          enabled: !p.enabled,
-                        })
-                      }
-                    >
-                      {p.enabled ? t("Disable") : t("Enable")}
-                    </button>
-                    <button
-                      type="button"
-                      className="button"
-                      onClick={() => {
-                        setPolicyForm(policyToForm(p));
-                        setPolicyFormOpen(true);
-                      }}
-                    >
-                      {t("Edit")}
-                    </button>
-                    <button
-                      type="button"
-                      className="button"
-                      disabled={busy}
-                      onClick={() =>
-                        mutate(
-                          { op: "delete_policy", id: p.id },
-                          t("Policy deleted."),
-                        )
-                      }
-                    >
-                      {t("Delete")}
-                    </button>
-                  </div>
-                </article>
-              ))
+
+                    <div className="insights-meta-row">
+                      <span>
+                        {t("Scope: {scope}", {
+                          scope: scopeModeLabel(p.scope_mode, p.scope_paths, t),
+                        })}{" "}
+                        ·{" "}
+                        {t("Cooldown {duration}", {
+                          duration: formatDurationCompact(p.cooldown_sec, t),
+                        })}
+                      </span>
+                      {p.last_triggered_at && (
+                        <span>
+                          {t("Updated {date}", { date: date(p.last_triggered_at) })}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="insights-trigger-grid">
+                      {triggerItems.length === 0 ? (
+                        <span className="muted">{t("No trigger rules configured.")}</span>
+                      ) : (
+                        triggerItems.map((item) => (
+                          <div key={item.key} className="insights-trigger-pill">
+                            <span>{item.label}</span>
+                            <strong>{item.value}</strong>
+                          </div>
+                        ))
+                      )}
+                    </div>
+
+                    <div className="insights-card-footer">
+                      <div className="insights-actions">
+                        <button
+                          type="button"
+                          className={`button${p.enabled ? "" : " accent"}`}
+                          disabled={busy}
+                          onClick={() =>
+                            mutate({
+                              op: "set_policy_enabled",
+                              id: p.id,
+                              enabled: !p.enabled,
+                            })
+                          }
+                        >
+                          {p.enabled ? t("Disable") : t("Enable")}
+                        </button>
+                        <button
+                          type="button"
+                          className="button"
+                          onClick={() => {
+                            setPolicyForm(policyToForm(p));
+                            setPolicyFormOpen(true);
+                          }}
+                        >
+                          {t("Edit")}
+                        </button>
+                      </div>
+                      <button
+                        type="button"
+                        className="button danger"
+                        disabled={busy}
+                        onClick={() =>
+                          mutate(
+                            { op: "delete_policy", id: p.id },
+                            t("Policy deleted."),
+                          )
+                        }
+                      >
+                        {t("Delete")}
+                      </button>
+                    </div>
+                  </article>
+                );
+              })
             )}
           </div>
         </section>
@@ -1276,214 +1679,278 @@ export function InsightsPage({ token, openJob }) {
       {tab === "targets" && (
         <div className="insights-page">
           <section className="panel">
-            <div className="insights-stack">
-              <h3>{t("Knowledge targets (skills & documentation roots)")}</h3>
-              <form
-                className="insights-form-grid"
-                onSubmit={async (e) => {
-                  e.preventDefault();
-                  const res = await mutate(
-                    {
-                      op: "add_target",
-                      target: {
-                        kind: targetForm.kind,
-                        name: targetForm.name.trim() || null,
-                        root_path: targetForm.root_path.trim(),
-                        include_globs: [],
-                        enabled: true,
-                      },
-                    },
-                    t("Target registered."),
-                  );
-                  if (res) {
-                    setTargetForm({ kind: "skill_root", name: "", root_path: "" });
-                  }
-                }}
-              >
-                <label>
-                  {t("Target type")}
-                  <select
-                    value={targetForm.kind}
-                    onChange={(e) =>
-                      setTargetForm({ ...targetForm, kind: e.target.value })
-                    }
-                  >
-                    <option value="skill_root">{t("Skill root")}</option>
-                    <option value="doc_root">{t("Doc root")}</option>
-                    <option value="project">{t("Project")}</option>
-                  </select>
-                </label>
-                <label>
-                  {t("Absolute directory path")}
-                  <input
-                    value={targetForm.root_path}
-                    onChange={(e) =>
-                      setTargetForm({ ...targetForm, root_path: e.target.value })
-                    }
-                    placeholder="/path/to/skills"
-                    required
-                  />
-                </label>
-                <label>
-                  {t("Display name (optional)")}
-                  <input
-                    value={targetForm.name}
-                    onChange={(e) =>
-                      setTargetForm({ ...targetForm, name: e.target.value })
-                    }
-                  />
-                </label>
-                <div className="insights-actions">
-                  <button type="submit" className="button primary" disabled={busy}>
-                    {t("Register target")}
-                  </button>
-                </div>
-              </form>
+            <div className="section-heading">
+              <div>
+                <h2>
+                  {t("Knowledge targets")}
+                  <span className="count">{targets.length}</span>
+                </h2>
+                <p className="section-subtitle">
+                  {t(
+                    "Register shared skill roots, non-Git doc folders, and project repositories.",
+                  )}
+                </p>
+              </div>
+            </div>
 
-              <div className="insights-list">
-                {(data?.targets || []).map((tg) => (
-                  <div key={tg.id} className="insights-card">
-                    <div className="insights-card-head">
-                      <strong>{tg.name}</strong>
-                      <div className="insights-badges">
-                        <span className="insights-chip">{targetKindLabel(tg.kind, t)}</span>
+            <form
+              className="insights-target-form"
+              onSubmit={async (e) => {
+                e.preventDefault();
+                const res = await mutate(
+                  {
+                    op: "add_target",
+                    target: {
+                      kind: targetForm.kind,
+                      name: targetForm.name.trim() || null,
+                      root_path: targetForm.root_path.trim(),
+                      include_globs: [],
+                      enabled: true,
+                    },
+                  },
+                  t("Target registered."),
+                );
+                if (res) {
+                  setTargetForm({ kind: "skill_root", name: "", root_path: "" });
+                }
+              }}
+            >
+              <label>
+                {t("Target type")}
+                <select
+                  value={targetForm.kind}
+                  onChange={(e) =>
+                    setTargetForm({ ...targetForm, kind: e.target.value })
+                  }
+                >
+                  <option value="skill_root">{t("Skill root")}</option>
+                  <option value="doc_root">{t("Doc root")}</option>
+                  <option value="project">{t("Project")}</option>
+                </select>
+              </label>
+              <label>
+                {t("Absolute directory path")}
+                <input
+                  value={targetForm.root_path}
+                  onChange={(e) =>
+                    setTargetForm({ ...targetForm, root_path: e.target.value })
+                  }
+                  placeholder="/path/to/skills"
+                  required
+                />
+              </label>
+              <label>
+                {t("Display name (optional)")}
+                <input
+                  value={targetForm.name}
+                  onChange={(e) =>
+                    setTargetForm({ ...targetForm, name: e.target.value })
+                  }
+                />
+              </label>
+              <button type="submit" className="button primary" disabled={busy}>
+                <Icon name="plus" size={14} />
+                {t("Register target")}
+              </button>
+            </form>
+
+            {targets.length === 0 ? (
+              <div className="insights-empty">
+                <p>{t("No knowledge targets registered yet.")}</p>
+              </div>
+            ) : (
+              <div className="insights-targets-grid">
+                {targets.map((tg) => (
+                  <div key={tg.id} className="insights-target-card">
+                    <div className="insights-target-info">
+                      <div className="insights-target-head">
+                        <strong>{tg.name}</strong>
                         <span className="insights-chip">
+                          {targetKindLabel(tg.kind, t)}
+                        </span>
+                        <span
+                          className={`insights-chip ${tg.is_git_repo ? "tone-git" : "tone-nongit"}`}
+                        >
                           {tg.is_git_repo ? "Git" : t("Non-Git (snapshot hash)")}
                         </span>
                         {tg.auto_discovered && (
                           <span className="insights-chip">{t("Auto-discovered")}</span>
                         )}
                       </div>
+                      <div className="insights-target-path" title={tg.root_path}>
+                        {tg.root_path}
+                      </div>
                     </div>
-                    <div className="insights-paths">
-                      <code>{tg.root_path}</code>
-                    </div>
-                    <div className="insights-actions">
-                      <button
-                        type="button"
-                        className="button"
-                        disabled={busy}
-                        onClick={() => mutate({ op: "remove_target", id: tg.id })}
-                      >
-                        {t("Remove")}
-                      </button>
-                    </div>
+                    <button
+                      type="button"
+                      className="button danger"
+                      disabled={busy}
+                      onClick={() => mutate({ op: "remove_target", id: tg.id })}
+                    >
+                      {t("Remove")}
+                    </button>
                   </div>
                 ))}
               </div>
-            </div>
+            )}
           </section>
 
           <section className="panel">
-            <div className="insights-toolbar">
-              <strong>{t("Deterministic extraction digests")}</strong>
-              <input
-                type="text"
-                placeholder={t("Optional distiller tool (e.g. agy)")}
-                value={scanDistillTool}
-                onChange={(e) => setScanDistillTool(e.target.value)}
-              />
-              <input
-                type="text"
-                placeholder={t("Optional model")}
-                value={scanDistillModel}
-                onChange={(e) => setScanDistillModel(e.target.value)}
-              />
-              <button
-                type="button"
-                className="button primary"
-                disabled={busy}
-                onClick={() =>
-                  mutate(
-                    {
-                      op: "scan",
-                      thread_id: null,
-                      distill_target: scanDistillTool.trim()
-                        ? {
-                            target: {
-                              tool: scanDistillTool.trim(),
-                              instance: null,
-                              model: scanDistillModel.trim(),
-                              effort: null,
-                            },
-                            preference: null,
-                            timeout_seconds: 300,
-                          }
-                        : null,
-                    },
-                    t("Codex workflow scan finished."),
-                  )
-                }
-              >
-                {t("Scan Codex now")}
-              </button>
-            </div>
-            <div className="insights-list">
-              {(data?.digests || []).length === 0 ? (
-                <p>{t("No extraction digests recorded yet.")}</p>
-              ) : (
-                (data?.digests || []).map((d) => (
-                  <article key={d.id} className="insights-card">
-                    <div className="insights-card-head">
-                      <code>{d.thread_id}</code>
-                      <div className="insights-badges">
-                        <span className={`insights-chip status-${d.status}`}>
-                          {digestStatusLabel(d.status, t)}
-                        </span>
-                        {(d.trigger_reasons || []).map((r) => (
-                          <span key={r} className="insights-chip">
-                            {r}
-                          </span>
-                        ))}
-                      </div>
-                    </div>
-                    <div className="insights-paths">
-                      <code>{d.cwd}</code>
-                      <span>{date(d.created_at)}</span>
-                    </div>
-                    {d.error && <p className="error">{d.error}</p>}
-                    <div className="insights-actions">
-                      {d.distill_job_id && openJob && (
-                        <button
-                          type="button"
-                          className="button"
-                          onClick={() => openJob(d.distill_job_id)}
-                        >
-                          {t("Open distillation job")}
-                        </button>
-                      )}
-                      {d.status !== "distilling" && (
-                        <button
-                          type="button"
-                          className="button"
-                          disabled={busy}
-                          onClick={() =>
-                            mutate(
-                              {
-                                op: "distill_digest",
-                                digest_id: d.id,
-                                distill_target: {
-                                  target: {
-                                    tool: scanDistillTool.trim() || "agy",
-                                    instance: null,
-                                    model: scanDistillModel.trim(),
-                                    effort: null,
-                                  },
-                                  preference: null,
-                                  timeout_seconds: 300,
-                                },
-                                target_ids: [],
+            <div className="section-heading">
+              <div>
+                <h2>
+                  {t("Deterministic extraction digests")}
+                  <span className="count">{digests.length}</span>
+                </h2>
+              </div>
+              <div className="insights-scan-controls">
+                <select
+                  aria-label={t("Optional distiller tool (e.g. agy)")}
+                  value={scanDistillTool}
+                  onChange={(e) => setScanDistillTool(e.target.value)}
+                >
+                  <option value="">{t("Digest only (no AI)")}</option>
+                  {toolOptions.map((row) => (
+                    <option key={row.instance || row.tool} value={row.tool}>
+                      {row.tool}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  type="text"
+                  aria-label={t("Optional model")}
+                  placeholder={t("Optional model")}
+                  value={scanDistillModel}
+                  onChange={(e) => setScanDistillModel(e.target.value)}
+                />
+                <button
+                  type="button"
+                  className="button primary"
+                  disabled={busy}
+                  onClick={() =>
+                    mutate(
+                      {
+                        op: "scan",
+                        thread_id: null,
+                        distill_target: scanDistillTool.trim()
+                          ? {
+                              target: {
+                                tool: scanDistillTool.trim(),
+                                instance: null,
+                                model: scanDistillModel.trim(),
+                                effort: null,
                               },
-                              t("Read-only distillation launched."),
-                            )
-                          }
-                        >
-                          {t("Distill now")}
-                        </button>
+                              preference: null,
+                              timeout_seconds: 300,
+                            }
+                          : null,
+                      },
+                      t("Codex workflow scan finished."),
+                    )
+                  }
+                >
+                  <Icon name="pulse" size={14} />
+                  {t("Scan Codex now")}
+                </button>
+              </div>
+            </div>
+
+            <div className="insights-list">
+              {digests.length === 0 ? (
+                <div className="insights-empty">
+                  <p>{t("No extraction digests recorded yet.")}</p>
+                </div>
+              ) : (
+                digests.map((d) => {
+                  const metricPills = summarizeDigestMetrics(d.metrics, t);
+                  return (
+                    <article key={d.id} className="insights-card">
+                      <div className="insights-card-head">
+                        <div className="insights-card-title">
+                          <span className="insights-digest-id" title={d.thread_id}>
+                            {d.thread_id}
+                          </span>
+                        </div>
+                        <div className="insights-badges">
+                          <span className={`insights-chip status-${d.status}`}>
+                            <i />
+                            {digestStatusLabel(d.status, t)}
+                          </span>
+                          {(d.trigger_reasons || []).map((r) => (
+                            <span key={r} className="insights-chip">
+                              {r}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="insights-meta-row">
+                        <div className="insights-paths">
+                          <code className="root-chip">{d.cwd}</code>
+                        </div>
+                        <span>{date(d.created_at)}</span>
+                      </div>
+
+                      {metricPills.length > 0 && (
+                        <div className="insights-digest-metrics">
+                          {metricPills.map((mp) => (
+                            <span
+                              key={mp.key}
+                              className={`insights-chip${mp.tone && mp.tone !== "neutral" ? ` tone-${mp.tone}` : ""}`}
+                            >
+                              {mp.text}
+                            </span>
+                          ))}
+                        </div>
                       )}
-                    </div>
-                  </article>
-                ))
+
+                      {d.error && <p className="error">{d.error}</p>}
+
+                      <div className="insights-card-footer">
+                        <div className="insights-actions">
+                          {d.status !== "distilling" && (
+                            <button
+                              type="button"
+                              className={`button${d.status === "created" ? " accent" : ""}`}
+                              disabled={busy}
+                              onClick={() =>
+                                mutate(
+                                  {
+                                    op: "distill_digest",
+                                    digest_id: d.id,
+                                    distill_target: {
+                                      target: {
+                                        tool: scanDistillTool.trim() || "agy",
+                                        instance: null,
+                                        model: scanDistillModel.trim(),
+                                        effort: null,
+                                      },
+                                      preference: null,
+                                      timeout_seconds: 300,
+                                    },
+                                    target_ids: [],
+                                  },
+                                  t("Read-only distillation launched."),
+                                )
+                              }
+                            >
+                              {t("Distill now")}
+                            </button>
+                          )}
+                          {d.distill_job_id && openJob && (
+                            <button
+                              type="button"
+                              className="button"
+                              onClick={() => openJob(d.distill_job_id)}
+                            >
+                              {t("Open distillation job")}
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </article>
+                  );
+                })
               )}
             </div>
           </section>
