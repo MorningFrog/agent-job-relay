@@ -4,6 +4,8 @@ All notable changes to AgentJobRelay are documented in this file. The format fol
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-28
+
 ### Added
 
 - Workflow insights and proposal ledger (`ajr insights`, Web UI **Workflow insights** page, and read-only `insights_proposals` / `insights_digests` / `insights_policies` MCP tools): monitor local Codex sessions with configurable trigger policies and starter presets, choose live AI tools and models discovered from `/api/ai` across policies, scans, and unified dispatches, distill doc and skill proposals via read-only staging-snapshot AI delegation (1-slot background cap and configurable quota floor) with recorded distiller model provenance on digests and proposals, deduplicate and edit proposals in one dashboard, dispatch unified root-grouped AI updates (isolated Git worktrees or SHA-256 snapshot verification for non-Git doc roots), and merge applied worktrees cleanly when the repository is clean and Codex is idle.
