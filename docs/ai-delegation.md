@@ -18,7 +18,7 @@ Codex 委托要求所选 CLI 为 0.180.0 或更高版本。新会话与固定会
 
 ## 查询本地模型
 
-以下命令需要 `ajr` 0.1.34 或更高版本。从源码试用时，先完成[源码构建](source-install.md)，将命令中的 `ajr` 换成 `./target/release/agent-job-relay --state-dir "$PWD/.tmp/ai-demo"`，并在同一目录运行。独立状态目录可避免升级日常使用的任务库。0.1.34 至 0.4.1 使用 SQLite v17，无法打开0.5.0 升级后的 v18 任务库。
+以下命令需要 `ajr` 0.1.34 或更高版本。从源码试用时，先完成[源码构建](source-install.md)，将命令中的 `ajr` 换成 `./target/release/agent-job-relay --state-dir "$PWD/.tmp/ai-demo"`，并在同一目录运行。独立状态目录可避免升级日常使用的任务库。0.1.34 至 0.4.1 使用 SQLite v17，0.5.0 使用 v18，0.6.0 及以上使用 v19，旧版本无法打开升级后的任务库。
 
 Relay 0.5.0 及以上版本为 AI 委托提供[独立队列](usage.md#execution-slots-and-fifo-queue)，默认可并行 8 项、额外等待 8 项。每种工具默认最多接收 2 项未结束任务，包含排队中的任务。会话、工作区和授权限制仍然生效。
 

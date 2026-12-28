@@ -8,8 +8,9 @@ use serde_json::json;
 use std::path::{Path, PathBuf};
 
 const MAX_FILE_BYTES: usize = 16 * 1024;
-const MAX_TOTAL_SNAPSHOT_BYTES: usize = 256 * 1024;
-const MAX_SNAPSHOT_FILES: usize = 40;
+const MAX_TOTAL_SNAPSHOT_BYTES: usize = 384 * 1024;
+const MAX_SNAPSHOT_FILES: usize = 64;
+const MAX_FILES_PER_TARGET: usize = 32;
 
 #[derive(Clone, Debug)]
 pub struct StagingSnapshot {
@@ -56,6 +57,7 @@ fn collect_target_files(target: &InsightTarget) -> Vec<String> {
             if let Ok(rd) = std::fs::read_dir(root) {
                 let mut subdirs: Vec<_> = rd.flatten().collect();
                 subdirs.sort_by_key(|e| e.file_name());
+                let mut ref_files = Vec::new();
                 for entry in subdirs {
                     let p = entry.path();
                     if !p.is_dir() {
@@ -71,7 +73,19 @@ fn collect_target_files(target: &InsightTarget) -> Vec<String> {
                     }
                     let refs = p.join("references");
                     if refs.is_dir() {
-                        collect_md_under(root, &refs, 2, &mut rels);
+                        collect_md_under(root, &refs, 2, &mut ref_files);
+                    }
+                }
+                rels.sort();
+                rels.dedup();
+                ref_files.sort();
+                ref_files.dedup();
+                for rel in ref_files {
+                    if rels.len() >= MAX_FILES_PER_TARGET {
+                        break;
+                    }
+                    if !rels.contains(&rel) {
+                        rels.push(rel);
                     }
                 }
             }
@@ -86,11 +100,11 @@ fn collect_target_files(target: &InsightTarget) -> Vec<String> {
             if docs.is_dir() {
                 collect_md_under(root, &docs, 1, &mut rels);
             }
+            rels.sort();
+            rels.dedup();
         }
     }
-    rels.sort();
-    rels.dedup();
-    rels.truncate(16);
+    rels.truncate(MAX_FILES_PER_TARGET);
     rels
 }
 
@@ -260,5 +274,46 @@ pub fn cleanup_stale_staging(config: &Config, max_age_ms: i64) {
         {
             let _ = std::fs::remove_dir_all(&p);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn skill_root_prioritizes_skill_manifests_before_references() {
+        let dir = tempfile::tempdir().unwrap();
+        let a_refs = dir.path().join("alpha/references");
+        std::fs::create_dir_all(&a_refs).unwrap();
+        std::fs::write(dir.path().join("alpha/SKILL.md"), "# alpha\n").unwrap();
+        for i in 0..24 {
+            std::fs::write(a_refs.join(format!("ref_{i:02}.md")), "# ref\n").unwrap();
+        }
+        let z_dir = dir.path().join("zeta");
+        std::fs::create_dir_all(&z_dir).unwrap();
+        std::fs::write(z_dir.join("SKILL.md"), "# zeta\n").unwrap();
+
+        let target = InsightTarget {
+            id: "t1".into(),
+            kind: TargetKind::SkillRoot,
+            name: "skills".into(),
+            root_path: dir.path().to_string_lossy().into_owned(),
+            is_git_repo: false,
+            auto_discovered: false,
+            include_globs: vec![],
+            enabled: true,
+            created_at: 0,
+            updated_at: 0,
+        };
+        let files = collect_target_files(&target);
+        assert!(files.iter().any(|f| f == "alpha/SKILL.md"));
+        assert!(files.iter().any(|f| f == "zeta/SKILL.md"));
+        let zeta_idx = files.iter().position(|f| f == "zeta/SKILL.md").unwrap();
+        let first_ref = files
+            .iter()
+            .position(|f| f.starts_with("alpha/references/"))
+            .unwrap();
+        assert!(zeta_idx < first_ref);
     }
 }

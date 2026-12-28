@@ -442,6 +442,7 @@ async fn resolve_targets_for_digest(
                 } else if t.kind != TargetKind::Project
                     || t.root_path == cwd_c
                     || cwd_c.starts_with(&format!("{}/", t.root_path))
+                    || t.root_path.starts_with(&format!("{cwd_c}/"))
                 {
                     selected.push(t);
                 }
