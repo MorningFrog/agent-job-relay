@@ -320,6 +320,33 @@ impl Relay {
                 let query:crate::ai::TranscriptQuery=serde_json::from_value(Value::Object(r.arguments.unwrap_or_default()))?;
                 return crate::ai::transcript(&crate::storage::Store::readonly(self.config.clone()),query.job_id,query.run_id,query.include_input,Some(query.cursor)).await;
             }
+            if r.name == "insights_proposals" {
+                let query: crate::insights::store::ProposalFilter =
+                    serde_json::from_value(Value::Object(r.arguments.unwrap_or_default()))?;
+                return crate::insights::api::mcp_proposals(
+                    &crate::storage::Store::readonly(self.config.clone()),
+                    query,
+                )
+                .await;
+            }
+            if r.name == "insights_digests" {
+                let query: crate::insights::api::DigestQuery =
+                    serde_json::from_value(Value::Object(r.arguments.unwrap_or_default()))?;
+                return crate::insights::api::mcp_digests(
+                    &crate::storage::Store::readonly(self.config.clone()),
+                    query,
+                )
+                .await;
+            }
+            if r.name == "insights_policies" {
+                let query: crate::insights::api::PolicyQuery =
+                    serde_json::from_value(Value::Object(r.arguments.unwrap_or_default()))?;
+                return crate::insights::api::mcp_policies(
+                    &crate::storage::Store::readonly(self.config.clone()),
+                    query,
+                )
+                .await;
+            }
             if matches!(r.name.as_ref(),"ai_models"|"ai_tools"){
                 let query=serde_json::from_value(Value::Object(r.arguments.unwrap_or_default()))?;
                 let data=crate::ai::discover(&self.config,query,r.name=="ai_models").await?;

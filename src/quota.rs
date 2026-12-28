@@ -153,6 +153,21 @@ impl Monitor {
         }
         sources
     }
+    pub(crate) fn min_remaining_pct(&self, tool: &str, at: i64) -> Option<f64> {
+        let sources = self.current(at);
+        let snap = match tool {
+            "codex" => &sources.codex,
+            "agy" => &sources.agy,
+            _ => return None,
+        };
+        if snap.status != "ok" {
+            return None;
+        }
+        snap.windows
+            .iter()
+            .filter_map(|w| w.remaining)
+            .reduce(f64::min)
+    }
 }
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]

@@ -4,6 +4,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
 use tokio::sync::{Notify, Semaphore};
+pub(crate) const SCHEMA_VERSION: i64 = 19;
 const DB_WORKERS: usize = 4;
 pub(crate) fn configure_connection(db: &Connection) -> Result<()> {
     db.busy_timeout(std::time::Duration::from_secs(5))?;
@@ -26,6 +27,8 @@ pub struct Store {
     pub(crate) delivery_changes: Arc<Notify>,
     pub(crate) quota: Arc<crate::quota::Monitor>,
     pub(crate) codex_refresh: Arc<Notify>,
+    pub(crate) codex_rpc: Arc<Mutex<Option<crate::codex_sessions::client::RpcHandle>>>,
+    pub(crate) insights_wake: Arc<Notify>,
     pub(crate) maintenance_stop: Arc<std::sync::atomic::AtomicBool>,
 }
 impl Store {
@@ -39,12 +42,14 @@ impl Store {
             delivery_changes: Arc::new(Notify::new()),
             quota: Arc::default(),
             codex_refresh: Arc::new(Notify::new()),
+            codex_rpc: Arc::new(Mutex::new(None)),
+            insights_wake: Arc::new(Notify::new()),
             maintenance_stop: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         }
     }
     pub fn readonly(config: Config) -> Self {
         let mut store = Self::new(config);
-        store.readonly_min_schema = Some(18);
+        store.readonly_min_schema = Some(SCHEMA_VERSION);
         store
     }
     /// Receipt preview reads only the Goal/outbox tables shared by 0.1.29 and
@@ -120,8 +125,8 @@ impl Store {
                         let version =
                             db.pragma_query_value::<i64, _>(None, "user_version", |r| r.get(0))?;
                         ensure!(
-                            (min_schema..=18).contains(&version),
-                            "database schema {version} does not match runtime {} (requires schema 18); use the matching AgentJobRelay runtime",
+                            (min_schema..=SCHEMA_VERSION).contains(&version),
+                            "database schema {version} does not match runtime {} (requires schema {SCHEMA_VERSION}); use the matching AgentJobRelay runtime",
                             env!("CARGO_PKG_VERSION")
                         );
                     }
@@ -163,7 +168,7 @@ impl Store {
             .await?;
         // Older daemons allocate rowids independently of the archive high-water
         // marks. Never migrate underneath one or an older in-flight runner.
-        let _migration_lock = if version < 18 {
+        let _migration_lock = if version < SCHEMA_VERSION {
             Some(
                 self.config
                     .daemon_lock()
@@ -175,10 +180,10 @@ impl Store {
         self.call(|db| {
             let v: i64 = db.pragma_query_value(None, "user_version", |r| r.get(0))?;
             ensure!(
-                v <= 18,
+                v <= SCHEMA_VERSION,
                 "database schema is newer than this executable; downgrade refused"
             );
-            if v > 0 && v < 18 {
+            if v > 0 && v < SCHEMA_VERSION {
                 let running:bool=db.query_row("SELECT EXISTS(SELECT 1 FROM jobs WHERE status IN ('launching','running'))",[],|r|r.get(0))?;
                 ensure!(!running,"finish active runs with the previous runtime before upgrading the data schema");
             }
@@ -240,6 +245,7 @@ impl Store {
             if v < 16 { db.execute_batch(include_str!("codex_sessions_v16.sql"))?; }
             if v < 17 { db.execute_batch(include_str!("ai/schema.sql"))?; }
             if v < 18 { crate::budgets::migrate(db)?; }
+            if v < 19 { crate::insights::store::migrate(db)?; }
             Ok(())
         })
         .await
@@ -267,8 +273,8 @@ impl Store {
                 ensure!(hash==crate::archive::hash(raw.as_bytes()),"idempotency key already used with a different specification");crate::goal_wait::check_retry(&tx, &id, goal_wait.as_deref())?;return read_job(&tx,&id);
             }
             crate::maintenance::admit_disk(&tx, &disk_root)?;
-            ensure!(tx.pragma_query_value::<i64, _>(None, "user_version", |r| r.get(0))? == 18,
-                "default queuing requires schema 18; finish older runs and upgrade this profile first");
+            ensure!(tx.pragma_query_value::<i64, _>(None, "user_version", |r| r.get(0))? == SCHEMA_VERSION,
+                "default queuing requires schema {SCHEMA_VERSION}; finish older runs and upgrade this profile first");
             let queue_timeout = spec.queue_timeout_seconds.unwrap_or(crate::scheduling::DEFAULT_QUEUE_TIMEOUT_SECONDS);
             if goal_wait.is_none() && let Some(session)=&spec.session {
                 for related in crate::session::related_restarted_desktop_keys(&tx, session)? {

@@ -227,6 +227,7 @@ async fn delegate(config: &Config, d: Delegate) -> Result<serde_json::Value> {
         write_paths: d.write_path,
         base_commit: d.base_commit,
         git_commit: d.git_commit,
+        snapshot_audit: false,
         request_id: d.request_id,
         job_limit: d.job_limit,
     };

@@ -248,6 +248,7 @@ fn job_tool(variant: &Value, definitions: &Value, shared: bool) -> Option<Tool> 
             | "prepare_goal_consent"
             | "start_goal"
             | "start_goal_batch"
+            | "insights"
     ) {
         return None;
     }
@@ -345,5 +346,23 @@ pub(super) fn for_host(shared: bool) -> Vec<Tool> {
     ] {
         tools.push(Tool::new(name, desc, query.as_object().unwrap().clone()));
     }
+    let proposal_q = schema::<crate::insights::store::ProposalFilter>();
+    tools.push(Tool::new(
+        "insights_proposals",
+        "Read-only query of staged workflow insight proposals (docs and skills) with evidence and status.",
+        proposal_q.as_object().unwrap().clone(),
+    ));
+    let digest_q = schema::<crate::insights::api::DigestQuery>();
+    tools.push(Tool::new(
+        "insights_digests",
+        "Read-only query of deterministic Codex workflow extraction digests and distillation status.",
+        digest_q.as_object().unwrap().clone(),
+    ));
+    let policy_q = schema::<crate::insights::api::PolicyQuery>();
+    tools.push(Tool::new(
+        "insights_policies",
+        "Read-only query of configured workflow insight trigger policies.",
+        policy_q.as_object().unwrap().clone(),
+    ));
     tools
 }

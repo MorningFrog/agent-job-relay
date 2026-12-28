@@ -38,6 +38,30 @@ enum Command {
     },
 }
 
+#[derive(Clone)]
+pub struct RpcHandle {
+    commands: mpsc::Sender<Command>,
+    pub codex_home: PathBuf,
+}
+
+impl RpcHandle {
+    pub async fn rpc(&self, method: &str, params: Value, deadline: Duration) -> Result<Value> {
+        let (reply, response) = oneshot::channel();
+        self.commands
+            .send(Command::Rpc {
+                method: method.into(),
+                params,
+                reply,
+            })
+            .await
+            .context("Codex client actor stopped")?;
+        tokio::time::timeout(deadline, response)
+            .await
+            .map_err(|_| anyhow::anyhow!("Codex RPC {method} deadline exceeded; outcome unknown"))?
+            .context("Codex client actor dropped the request")?
+    }
+}
+
 pub struct Client {
     commands: mpsc::Sender<Command>,
     pub notifications: mpsc::Receiver<Value>,
@@ -136,6 +160,13 @@ impl Client {
             .await
             .map_err(|_| anyhow::anyhow!("Codex RPC {method} deadline exceeded; outcome unknown"))?
             .context("Codex client actor dropped the request")?
+    }
+
+    pub fn handle(&self) -> RpcHandle {
+        RpcHandle {
+            commands: self.commands.clone(),
+            codex_home: self.codex_home.clone(),
+        }
     }
 
     pub async fn close(self) {

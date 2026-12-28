@@ -145,6 +145,8 @@ pub async fn serve(config: Config) -> Result<()> {
             stopped.clone(),
         ));
         let quota_task = tokio::spawn(crate::quota::run(store.clone()));
+        let mut insights_task =
+            tokio::spawn(crate::insights::worker::run(store.clone(), stopped.clone()));
         let maintenance_task = tokio::spawn(crate::maintenance::worker(store.clone(), stopped));
         let slots = std::sync::Arc::new(tokio::sync::Semaphore::new(32));
         let mut tasks = tokio::task::JoinSet::new();
@@ -179,6 +181,13 @@ pub async fn serve(config: Config) -> Result<()> {
         {
             codex_task.abort();
             let _ = codex_task.await;
+        }
+        if tokio::time::timeout(std::time::Duration::from_secs(2), &mut insights_task)
+            .await
+            .is_err()
+        {
+            insights_task.abort();
+            let _ = insights_task.await;
         }
         if let Some(mut task) = web_task
             && tokio::time::timeout(std::time::Duration::from_secs(6), &mut task)

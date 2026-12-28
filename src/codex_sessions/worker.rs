@@ -99,6 +99,20 @@ async fn session_loop(
         connected = Client::connect(&executable) => connected?,
     };
     let agent = client.user_agent.clone();
+    if let Ok(mut guard) = store.codex_rpc.lock() {
+        *guard = Some(client.handle());
+    }
+    struct RpcReset(
+        std::sync::Arc<std::sync::Mutex<Option<crate::codex_sessions::client::RpcHandle>>>,
+    );
+    impl Drop for RpcReset {
+        fn drop(&mut self) {
+            if let Ok(mut guard) = self.0.lock() {
+                *guard = None;
+            }
+        }
+    }
+    let _rpc_reset = RpcReset(store.codex_rpc.clone());
     let now = crate::core::now();
     store
         .call(move |db| {

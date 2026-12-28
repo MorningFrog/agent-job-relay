@@ -16,6 +16,7 @@ pub mod goal_consent;
 pub mod goal_control;
 mod goal_question;
 pub mod goal_wait;
+pub mod insights;
 pub mod integration;
 pub mod ipc;
 pub mod lifecycle;

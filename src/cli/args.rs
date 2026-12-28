@@ -37,6 +37,11 @@ pub(super) enum Commands {
         #[command(subcommand)]
         command: super::ai::Action,
     },
+    /// Monitor Codex workflows, manage trigger policies, and review/apply doc & skill proposals
+    Insights {
+        #[command(subcommand)]
+        command: super::insights::Action,
+    },
     /// Update the global npm CLI and matching ChatGPT Desktop/Codex plugin
     #[command(after_help = format!("For Codex below {}, run `codex update` first.", agent_job_relay::tool_version::CODEX.minimum))]
     Update {

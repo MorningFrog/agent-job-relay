@@ -1234,7 +1234,7 @@ async fn schema_ten_upgrade_preserves_existing_history_and_adds_empty_consent_st
             .read(|db| Ok(db.pragma_query_value::<i64, _>(None, "user_version", |r| r.get(0))?))
             .await
             .unwrap(),
-        18
+        19
     );
     assert_eq!(f.count("goal_consents").await, 0);
     assert_eq!(f.count("goal_consent_audits").await, 0);

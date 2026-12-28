@@ -20,6 +20,7 @@ use std::{convert::Infallible, sync::Arc, time::Duration};
 use tokio::sync::{Mutex, Semaphore, mpsc, watch};
 use tokio_stream::wrappers::ReceiverStream;
 mod ai;
+mod insights;
 mod sampling;
 include!(concat!(env!("OUT_DIR"), "/web_assets.rs"));
 #[derive(Clone)]
@@ -72,6 +73,10 @@ pub(crate) async fn start(
         .route(
             "/api/ai",
             post(ai::handle).layer(DefaultBodyLimit::max(131072)),
+        )
+        .route(
+            "/api/insights",
+            post(insights::handle).layer(DefaultBodyLimit::max(131072)),
         )
         .route("/api/quota", post(quota))
         .route("/api/request", post(request))

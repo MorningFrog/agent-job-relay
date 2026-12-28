@@ -32,7 +32,7 @@ pub enum Mode {
     Configured,
 }
 impl Mode {
-    pub(super) fn read_only(self) -> bool {
+    pub fn read_only(self) -> bool {
         matches!(self, Self::ReadOnly | Self::IsolatedReadOnly)
     }
 }
@@ -121,6 +121,9 @@ pub struct Task {
     pub write_paths: Vec<String>,
     #[serde(default)]
     pub git_commit: bool,
+    /// Opt-in SHA-256 snapshot verification for non-Git directories (staging or non-Git doc roots).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub snapshot_audit: bool,
     pub request_id: Option<String>,
     pub job_limit: Option<u32>,
 }
@@ -174,6 +177,20 @@ impl Task {
             !self.mode.read_only() || (!self.git_commit && self.write_paths.is_empty()),
             "read-only tasks cannot authorize edits"
         );
+        if self.snapshot_audit {
+            ensure!(
+                !self.git_commit && !matches!(self.mode, Mode::Isolated | Mode::IsolatedReadOnly),
+                "snapshot_audit cannot use git_commit or isolated worktrees"
+            );
+            ensure!(
+                self.mode.read_only() || !self.write_paths.is_empty(),
+                "writable snapshot_audit tasks require explicit write_paths"
+            );
+            ensure!(
+                self.base_commit.is_none(),
+                "snapshot_audit cannot pin base_commit"
+            );
+        }
         ensure!(
             self.alternatives.len() <= 7,
             "at most eight authorized candidates"

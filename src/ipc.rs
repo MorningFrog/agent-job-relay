@@ -282,6 +282,10 @@ pub enum Request {
     CodexResumeRetry {
         thread_id: String,
     },
+    /// Internal IPC carrier for CLI workflow-insights operations.
+    Insights {
+        payload: Value,
+    },
 }
 fn default_limit() -> u32 {
     20
@@ -297,6 +301,10 @@ fn default_wait() -> u32 {
 }
 pub async fn dispatch(store: &Store, req: Request) -> Result<Value> {
     match req {
+        Request::Insights { payload } => {
+            let op: crate::insights::api::Operation = serde_json::from_value(payload)?;
+            crate::insights::api::handle(store, op).await
+        }
         Request::Shutdown => {
             Ok(json!({"daemon":"stopping","runners":"continue independently","data":"preserved"}))
         }
@@ -779,6 +787,7 @@ pub async fn dispatch(store: &Store, req: Request) -> Result<Value> {
             value["goal_waits"] = store.read(|db|Ok(json!({"pending":db.query_row("SELECT count(*) FROM goal_waits WHERE status IN ('prepared','sealed','pausing','waiting','resuming')",[],|r|r.get::<_,i64>(0))?,"attention":db.query_row("SELECT count(*) FROM goal_waits WHERE status='attention'",[],|r|r.get::<_,i64>(0))?}))).await?;
             value["remote_execution"] = json!(true);
             value["github_actions_observation"] = json!(true);
+            value["workflow_insights"] = json!(true);
             let mut ui = store
                 .web_info
                 .lock()

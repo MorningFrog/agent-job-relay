@@ -2,6 +2,7 @@
 
 mod ai;
 mod args;
+mod insights;
 
 use agent_job_relay::{
     config::Config,
@@ -80,6 +81,7 @@ pub(super) async fn run() -> Result<()> {
     }
     let req = match cli.command {
         Commands::Ai { command } => return ai::run(&config, command).await,
+        Commands::Insights { command } => return insights::run(&config, command).await,
         Commands::Update {
             dry_run,
             cli_only,

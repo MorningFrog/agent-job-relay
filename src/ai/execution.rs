@@ -6,7 +6,9 @@ use crate::{
     storage::Store,
 };
 use serde_json::{Value, json};
+use sha2::{Digest as Sha2Digest, Sha256};
 use std::{
+    collections::BTreeMap,
     path::Path,
     process::{Command, Stdio},
 };
@@ -271,6 +273,73 @@ async fn changes(cwd: &Path, base: &str) -> Result<Vec<String>> {
     changed.dedup();
     Ok(changed)
 }
+const SNAPSHOT_PREFIX: &str = "snapshot:";
+
+fn walk_snapshot(
+    root: &Path,
+    dir: &Path,
+    depth: usize,
+    out: &mut BTreeMap<String, String>,
+) -> Result<()> {
+    if depth > 4 || out.len() >= 512 {
+        return Ok(());
+    }
+    let mut entries: Vec<_> = std::fs::read_dir(dir)?.filter_map(|e| e.ok()).collect();
+    entries.sort_by_key(|e| e.file_name());
+    for entry in entries {
+        if out.len() >= 512 {
+            break;
+        }
+        let name = entry.file_name();
+        let name_str = name.to_string_lossy();
+        if matches!(
+            name_str.as_ref(),
+            ".git" | "node_modules" | "target" | ".venv" | "__pycache__" | ".pytest_cache"
+        ) {
+            continue;
+        }
+        let path = entry.path();
+        let meta = match std::fs::symlink_metadata(&path) {
+            Ok(m) => m,
+            Err(_) => continue,
+        };
+        if crate::platform::is_link(&meta) {
+            continue;
+        }
+        if meta.is_dir() {
+            walk_snapshot(root, &path, depth + 1, out)?;
+        } else if meta.is_file() && meta.len() <= 4 * 1024 * 1024 {
+            let rel = path
+                .strip_prefix(root)
+                .map(|p| p.to_string_lossy().replace('\\', "/"))
+                .unwrap_or_default();
+            if !rel.is_empty() {
+                let bytes = std::fs::read(&path)?;
+                let hash = format!("{:x}", Sha256::digest(&bytes));
+                out.insert(rel, hash);
+            }
+        }
+    }
+    Ok(())
+}
+
+fn capture_snapshot(cwd: &Path, write_paths: &[String]) -> Result<BTreeMap<String, String>> {
+    ensure!(cwd.is_dir(), "snapshot workspace does not exist");
+    let mut map = BTreeMap::new();
+    walk_snapshot(cwd, cwd, 0, &mut map)?;
+    for rel in write_paths {
+        let p = cwd.join(rel);
+        if let Ok(meta) = std::fs::symlink_metadata(&p)
+            && meta.is_file()
+            && !crate::platform::is_link(&meta)
+        {
+            let bytes = std::fs::read(&p)?;
+            map.insert(rel.clone(), format!("{:x}", Sha256::digest(&bytes)));
+        }
+    }
+    Ok(map)
+}
+
 pub(crate) async fn before(job: &Job) -> Result<String> {
     let t = task(job)?;
     let plan = pinned(job)?;
@@ -285,6 +354,16 @@ pub(crate) async fn before(job: &Job) -> Result<String> {
                 .is_dir(),
             "write_paths needs exact file names, not directories. List the files to edit."
         );
+    }
+    if t.snapshot_audit {
+        let cwd = job.cwd.clone();
+        let write_paths = t.write_paths.clone();
+        let snap =
+            tokio::task::spawn_blocking(move || capture_snapshot(&cwd, &write_paths)).await??;
+        return Ok(format!(
+            "{SNAPSHOT_PREFIX}{}",
+            serde_json::to_string(&snap)?
+        ));
     }
     if let Some(path) = &plan.worktree
         && plan.session_id.is_some()
@@ -343,6 +422,44 @@ pub(crate) async fn before(job: &Job) -> Result<String> {
 async fn audit(job: &Job, base: &str, result: &mut Value) -> Result<()> {
     let t = task(job)?;
     let plan = pinned(job)?;
+    if let Some(raw_before) = base.strip_prefix(SNAPSHOT_PREFIX) {
+        let before_map: BTreeMap<String, String> = serde_json::from_str(raw_before)?;
+        let cwd = job.cwd.clone();
+        let write_paths = t.write_paths.clone();
+        let after_map =
+            tokio::task::spawn_blocking(move || capture_snapshot(&cwd, &write_paths)).await??;
+        let mut paths = Vec::new();
+        for (k, v) in &after_map {
+            if before_map.get(k) != Some(v) {
+                paths.push(k.clone());
+            }
+        }
+        for k in before_map.keys() {
+            if !after_map.contains_key(k) {
+                paths.push(k.clone());
+            }
+        }
+        paths.sort();
+        paths.dedup();
+        result["audit_mode"] = json!("snapshot");
+        result["changed_files"] = json!(
+            paths
+                .iter()
+                .take(32)
+                .map(|p| p.chars().take(128).collect::<String>())
+                .collect::<Vec<_>>()
+        );
+        result["changed_count"] = json!(paths.len());
+        ensure!(
+            paths.is_empty() || !plan.mode.read_only(),
+            "Read-only snapshot directory changed during execution."
+        );
+        ensure!(
+            t.write_paths.is_empty() || paths.iter().all(|p| t.write_paths.contains(p)),
+            "changes outside authorized file list"
+        );
+        return Ok(());
+    }
     let cwd = plan.worktree.as_ref().unwrap_or(&job.cwd);
     let after = head(cwd).await?;
     let paths = changes(cwd, base).await?;
@@ -420,7 +537,9 @@ pub(crate) async fn finish(
             tx.commit()?;
             Ok(())
         })
-        .await
+        .await?;
+    store.insights_wake.notify_one();
+    Ok(())
 }
 
 pub(crate) fn environment(cmd: &mut Command, tool: &str) {

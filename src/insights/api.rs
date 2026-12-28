@@ -1,0 +1,355 @@
+//! Shared Insights operations invoked by the authenticated Web HTTP handler,
+//! private daemon IPC (CLI), and read-only MCP query tools.
+use super::*;
+use crate::storage::Store;
+use anyhow::{Context, Result};
+use rmcp::schemars;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+#[derive(Clone, Debug, Default, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DigestQuery {
+    #[serde(default)]
+    pub status: Option<DigestStatus>,
+    #[serde(default)]
+    pub limit: Option<u32>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PolicyQuery {
+    #[serde(default)]
+    pub enabled_only: bool,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Operation {
+    Overview,
+    Summary,
+    ListProposals {
+        #[serde(default)]
+        status: Option<ProposalStatus>,
+        #[serde(default)]
+        target_kind: Option<ProposalTargetKind>,
+        #[serde(default)]
+        target_root: Option<String>,
+        #[serde(default)]
+        category: Option<ProposalCategory>,
+        #[serde(default)]
+        limit: Option<u32>,
+    },
+    GetProposal {
+        id: String,
+    },
+    EditProposal {
+        id: String,
+        edit: ProposalEditInput,
+    },
+    SetProposalStatus {
+        id: String,
+        status: ProposalStatus,
+        #[serde(default)]
+        reason: Option<String>,
+        #[serde(default)]
+        suppress_days: Option<u32>,
+    },
+    PreviewDispatch {
+        proposal_ids: Vec<String>,
+    },
+    Dispatch {
+        request: dispatch::DispatchRequest,
+    },
+    ListDispatches {
+        #[serde(default)]
+        limit: Option<u32>,
+    },
+    MergeWorktree {
+        id: String,
+        #[serde(default)]
+        keep_worktree: bool,
+    },
+    ListPolicies {
+        #[serde(default)]
+        enabled_only: bool,
+    },
+    Presets,
+    SavePolicy {
+        policy: PolicyInput,
+    },
+    SetPolicyEnabled {
+        id: String,
+        enabled: bool,
+    },
+    DeletePolicy {
+        id: String,
+    },
+    ListTargets {
+        #[serde(default)]
+        include_disabled: bool,
+    },
+    AddTarget {
+        target: NewTargetInput,
+    },
+    RemoveTarget {
+        id: String,
+    },
+    ListDigests {
+        #[serde(default)]
+        status: Option<DigestStatus>,
+        #[serde(default)]
+        limit: Option<u32>,
+    },
+    Scan {
+        #[serde(default)]
+        thread_id: Option<String>,
+        #[serde(default)]
+        distill_target: Option<DistillTarget>,
+    },
+    DistillDigest {
+        digest_id: String,
+        distill_target: DistillTarget,
+        #[serde(default)]
+        target_ids: Vec<String>,
+    },
+}
+
+pub async fn handle(store: &Store, op: Operation) -> Result<Value> {
+    match op {
+        Operation::Overview => {
+            // Reconcile any finished distillations/dispatches opportunistically on overview load.
+            let _ = worker::reconcile_distillations(store).await;
+            let _ = dispatch::reconcile_dispatches(store).await;
+            let codex_connected = store.codex_rpc.lock().ok().is_some_and(|g| g.is_some());
+            let data = store
+                .read(move |db| {
+                    let pending_count = store::count_pending_proposals(db)?;
+                    let active_distillations = store::count_active_distillations(db)?;
+                    let targets = store::list_targets(db, true)?;
+                    let policies = store::list_policies(db, false)?;
+                    let digests = store::list_digests(db, None, 50)?;
+                    let proposals = store::list_proposals(db, &store::ProposalFilter::default())?;
+                    let dispatches = store::list_dispatches(db, 30)?;
+                    Ok(json!({
+                        "pending_count": pending_count,
+                        "active_distillations": active_distillations,
+                        "codex_connected": codex_connected,
+                        "presets": starter_presets(),
+                        "targets": targets,
+                        "policies": policies,
+                        "digests": digests,
+                        "proposals": proposals,
+                        "dispatches": dispatches,
+                    }))
+                })
+                .await?;
+            Ok(data)
+        }
+        Operation::Summary => {
+            let codex_connected = store.codex_rpc.lock().ok().is_some_and(|g| g.is_some());
+            store
+                .read(move |db| {
+                    let pending_count = store::count_pending_proposals(db)?;
+                    let active_distillations = store::count_active_distillations(db)?;
+                    let enabled_policies = store::list_policies(db, true)?.len();
+                    Ok(json!({
+                        "pending_count": pending_count,
+                        "active_distillations": active_distillations,
+                        "enabled_policies": enabled_policies,
+                        "codex_connected": codex_connected,
+                    }))
+                })
+                .await
+        }
+        Operation::ListProposals {
+            status,
+            target_kind,
+            target_root,
+            category,
+            limit,
+        } => {
+            let filter = store::ProposalFilter {
+                status,
+                target_kind,
+                target_root,
+                category,
+                limit,
+            };
+            let proposals = store
+                .read(move |db| store::list_proposals(db, &filter))
+                .await?;
+            Ok(json!({"proposals": proposals}))
+        }
+        Operation::GetProposal { id } => {
+            let prop = store
+                .read(move |db| store::get_proposal(db, &id))
+                .await?
+                .context("proposal not found")?;
+            Ok(json!({"proposal": prop}))
+        }
+        Operation::EditProposal { id, edit } => {
+            let prop = store
+                .call(move |db| {
+                    let tx =
+                        db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+                    let p = store::edit_proposal(&tx, &id, &edit)?;
+                    tx.commit()?;
+                    Ok(p)
+                })
+                .await?;
+            Ok(json!({"proposal": prop}))
+        }
+        Operation::SetProposalStatus {
+            id,
+            status,
+            reason,
+            suppress_days,
+        } => {
+            let prop = store
+                .call(move |db| {
+                    let tx =
+                        db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+                    let p = store::set_proposal_status(
+                        &tx,
+                        &id,
+                        status,
+                        reason.as_deref(),
+                        suppress_days,
+                    )?;
+                    tx.commit()?;
+                    Ok(p)
+                })
+                .await?;
+            Ok(json!({"proposal": prop}))
+        }
+        Operation::PreviewDispatch { proposal_ids } => {
+            dispatch::preview_groups(store, proposal_ids).await
+        }
+        Operation::Dispatch { request } => {
+            let d = dispatch::approve_and_dispatch(store, request).await?;
+            Ok(json!({"dispatch": d}))
+        }
+        Operation::ListDispatches { limit } => {
+            let rows = store
+                .read(move |db| store::list_dispatches(db, limit.unwrap_or(30)))
+                .await?;
+            Ok(json!({"dispatches": rows}))
+        }
+        Operation::MergeWorktree { id, keep_worktree } => {
+            merge::merge_from_worktree(store, &id, keep_worktree).await
+        }
+        Operation::ListPolicies { enabled_only } => {
+            let rows = store
+                .read(move |db| store::list_policies(db, enabled_only))
+                .await?;
+            Ok(json!({"policies": rows}))
+        }
+        Operation::Presets => Ok(json!({"presets": starter_presets()})),
+        Operation::SavePolicy { policy } => {
+            let saved = store
+                .call(move |db| {
+                    let tx =
+                        db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+                    let p = store::upsert_policy(&tx, &policy)?;
+                    tx.commit()?;
+                    Ok(p)
+                })
+                .await?;
+            store.insights_wake.notify_one();
+            Ok(json!({"policy": saved}))
+        }
+        Operation::SetPolicyEnabled { id, enabled } => {
+            let saved = store
+                .call(move |db| {
+                    let tx =
+                        db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+                    let p = store::set_policy_enabled(&tx, &id, enabled)?;
+                    tx.commit()?;
+                    Ok(p)
+                })
+                .await?;
+            store.insights_wake.notify_one();
+            Ok(json!({"policy": saved}))
+        }
+        Operation::DeletePolicy { id } => {
+            let deleted = store
+                .call(move |db| {
+                    let tx =
+                        db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+                    let ok = store::delete_policy(&tx, &id)?;
+                    tx.commit()?;
+                    Ok(ok)
+                })
+                .await?;
+            Ok(json!({"deleted": deleted}))
+        }
+        Operation::ListTargets { include_disabled } => {
+            let rows = store
+                .read(move |db| store::list_targets(db, include_disabled))
+                .await?;
+            Ok(json!({"targets": rows}))
+        }
+        Operation::AddTarget { target } => {
+            let saved = store
+                .call(move |db| {
+                    let tx =
+                        db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+                    let t = store::add_target(&tx, &target)?;
+                    tx.commit()?;
+                    Ok(t)
+                })
+                .await?;
+            Ok(json!({"target": saved}))
+        }
+        Operation::RemoveTarget { id } => {
+            let deleted = store
+                .call(move |db| {
+                    let tx =
+                        db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+                    let ok = store::remove_target(&tx, &id)?;
+                    tx.commit()?;
+                    Ok(ok)
+                })
+                .await?;
+            Ok(json!({"deleted": deleted}))
+        }
+        Operation::ListDigests { status, limit } => {
+            let rows = store
+                .read(move |db| store::list_digests(db, status, limit.unwrap_or(50)))
+                .await?;
+            Ok(json!({"digests": rows}))
+        }
+        Operation::Scan {
+            thread_id,
+            distill_target,
+        } => worker::manual_scan(store, thread_id, distill_target).await,
+        Operation::DistillDigest {
+            digest_id,
+            distill_target,
+            target_ids,
+        } => worker::distill_digest_now(store, &digest_id, distill_target, target_ids).await,
+    }
+}
+
+/// Read-only MCP queries directly against SQLite without mutating state.
+pub async fn mcp_proposals(store: &Store, filter: store::ProposalFilter) -> Result<Value> {
+    let rows = store
+        .read(move |db| store::list_proposals(db, &filter))
+        .await?;
+    Ok(json!({"proposals": rows, "count": rows.len()}))
+}
+
+pub async fn mcp_digests(store: &Store, query: DigestQuery) -> Result<Value> {
+    let rows = store
+        .read(move |db| store::list_digests(db, query.status, query.limit.unwrap_or(20)))
+        .await?;
+    Ok(json!({"digests": rows, "count": rows.len()}))
+}
+
+pub async fn mcp_policies(store: &Store, query: PolicyQuery) -> Result<Value> {
+    let rows = store
+        .read(move |db| store::list_policies(db, query.enabled_only))
+        .await?;
+    Ok(json!({"policies": rows, "count": rows.len()}))
+}
