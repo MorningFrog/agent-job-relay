@@ -1,0 +1,94 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  buildPolicyPayload,
+  emptyPolicyForm,
+  filterProposals,
+  groupProposalsByRoot,
+  policyToForm,
+  proposalStatusLabel,
+  selectableForDispatch,
+} from "./insights.js";
+import { translator } from "./i18n.js";
+
+test("proposal filters and root grouping isolate skills and project docs cleanly", () => {
+  const rows = [
+    {
+      id: "p1",
+      status: "pending",
+      target_kind: "skill",
+      target_root: "/home/u/.agents/skills",
+      target_paths: ["adaptive-planning/SKILL.md"],
+      category: "planning",
+      title: "Compact TODO items",
+      summary: "Archive checked items",
+      proposed_change: "Keep TODO short",
+    },
+    {
+      id: "p2",
+      status: "applied_in_worktree",
+      target_kind: "project_doc",
+      target_root: "/data/proj",
+      target_paths: ["AGENTS.md"],
+      category: "convention",
+      title: "Stage git commits",
+      summary: "Commit per stage",
+      proposed_change: "Add staged git rule",
+    },
+    {
+      id: "p3",
+      status: "approved",
+      target_kind: "skill",
+      target_root: "/home/u/.agents/skills",
+      target_paths: ["algorithm-ml-rl-guardrails/SKILL.md"],
+      category: "guardrail",
+      title: "Check post-filter quotas",
+      summary: "Verify admitted subsets",
+      proposed_change: "Verify subset quotas",
+    },
+  ];
+
+  const skillsOnly = filterProposals(rows, { targetKind: "skill" });
+  assert.equal(skillsOnly.length, 2);
+  assert.equal(selectableForDispatch(rows[0]), true);
+  assert.equal(selectableForDispatch(rows[1]), false);
+  assert.equal(selectableForDispatch(rows[2]), true);
+
+  const grouped = groupProposalsByRoot(skillsOnly);
+  assert.equal(grouped.length, 1);
+  assert.equal(grouped[0].target_root, "/home/u/.agents/skills");
+  assert.deepEqual(grouped[0].paths, [
+    "adaptive-planning/SKILL.md",
+    "algorithm-ml-rl-guardrails/SKILL.md",
+  ]);
+});
+
+test("policy payload builder round-trips auto-distill settings and enforces explicit authorization", () => {
+  const form = {
+    ...emptyPolicyForm(),
+    name: "Nightly review",
+    enabled: true,
+    action_mode: "auto_distill",
+    distill_tool: "agy",
+    distill_model: "gemini-4-neon-high",
+    authorize_auto_distill: true,
+    repeated_failure_threshold: "4",
+    todo_max_checked: "50",
+    min_quota_pct: "25",
+  };
+  const payload = buildPolicyPayload(form);
+  assert.equal(payload.action_mode, "auto_distill");
+  assert.equal(payload.authorize_auto_distill, true);
+  assert.equal(payload.distill_target.target.tool, "agy");
+  assert.equal(payload.distill_target.target.model, "gemini-4-neon-high");
+  assert.equal(payload.triggers.repeated_failure_threshold, 4);
+  assert.equal(payload.triggers.todo_max_checked, 50);
+  assert.equal(payload.min_quota_pct, 25);
+
+  const back = policyToForm({ ...payload, id: "pol-1", policy_authorized_at: 1234 });
+  assert.equal(back.id, "pol-1");
+  assert.equal(back.authorize_auto_distill, true);
+  assert.equal(back.repeated_failure_threshold, "4");
+
+  assert.equal(proposalStatusLabel("applied_in_worktree", translator("zh-CN")), "已应用至工作树");
+});

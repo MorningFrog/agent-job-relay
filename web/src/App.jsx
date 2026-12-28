@@ -36,6 +36,7 @@ import { PageHeader } from "./components/PageHeader.jsx";
 import { RuntimeStatus, StorageNotice } from "./components/RuntimeStatus.jsx";
 import { QuotaPage, useQuotaCount } from "./components/QuotaPage.jsx";
 import { AiPage } from "./components/AiPage.jsx";
+import { InsightsPage, useInsightsCount } from "./components/InsightsPage.jsx";
 import { SessionsPage } from "./components/SessionsPage.jsx";
 const initialNavigation = consumePanelNavigation();
 const compactLayout = matchMedia("(max-width: 1250px)");
@@ -77,6 +78,7 @@ export default function App() {
     [cursor, setCursor] = useState(null),
     [more, setMore] = useState(true);
   const quotaCount = useQuotaCount(token, page);
+  const insightsCount = useInsightsCount(token, page);
   const [session, setSession] = useState(null), [sameChat, setSameChat] = useState(true);
   const [project, setProject] = useState(""), [createdAfter, setCreatedAfter] = useState(""),
     [createdBefore, setCreatedBefore] = useState(""), [searchResult, setSearchResult] = useState(null),
@@ -372,6 +374,11 @@ export default function App() {
             className={page === "ai" ? "selected" : ""} onClick={() => navigate("ai")}>
             <Icon name="terminal" /><span className="nav-label">{t("AI task delegation")}</span>
           </button>
+          <button aria-label={t("Workflow insights")} aria-current={page === "insights" ? "page" : undefined}
+            className={page === "insights" ? "selected" : ""} onClick={() => navigate("insights")}>
+            <Icon name="spark" /><span className="nav-label">{t("Workflow insights")}</span>
+            {page !== "insights" && insightsCount > 0 && <span className="nav-count">{insightsCount}</span>}
+          </button>
           <button
             aria-label={t("Runtime status")}
             aria-current={page === "runtime" ? "page" : undefined}
@@ -441,6 +448,9 @@ export default function App() {
         ) : page === "ai" ? (
           <AiPage openQuota={() => navigate("quota")} key={token} token={token} draft={aiDraft} setDraft={setAiDraft} idempotencyKey={aiKeyRef}
             recentWorkspaces={recentWorkspaces} jobs={jobs}
+            openJob={id => { navigate("tasks"); choose(id); clearFilters(); window.scrollTo(0, 0); }} />
+        ) : page === "insights" ? (
+          <InsightsPage key={token} token={token}
             openJob={id => { navigate("tasks"); choose(id); clearFilters(); window.scrollTo(0, 0); }} />
         ) : page === "sessions" ? (
           <SessionsPage openQuota={() => navigate("quota")} token={token} onConnection={setSessionsConnection} />

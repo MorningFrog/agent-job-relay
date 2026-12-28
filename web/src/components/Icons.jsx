@@ -58,6 +58,12 @@ export function Icon({ name, size = 19 }) {
         <path d="m8 12 3 3 5-6" />
       </>
     ),
+    spark: (
+      <>
+        <path d="m12 3 1.9 5.3L19 10l-5.1 1.7L12 17l-1.9-5.3L5 10l5.1-1.7Z" />
+        <path d="M19 16v4M17 18h4" />
+      </>
+    ),
   };
   return (
     <svg
