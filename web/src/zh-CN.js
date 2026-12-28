@@ -1003,4 +1003,12 @@ export default {
   "Register shared skill roots, non-Git doc folders, and project repositories.": "登记共享技能目录、非 Git 文档根目录或项目仓库。",
   "No knowledge targets registered yet.": "尚未登记知识目标。",
   "Digest only (no AI)": "仅摘要（不调用 AI）",
+  "{tool} · default model": "{tool} · 默认模型",
+  "Default ({model})": "默认（{model}）",
+  "Loading models…": "正在加载模型…",
+  "Use {tool} default": "使用 {tool} 默认模型",
+  "Distilled by {model}": "由 {model} 提炼",
+  "Distillation model": "提炼模型",
+  "Digest only records telemetry snapshots without invoking an AI model.": "“仅生成摘要”只记录确定性遥测快照，不会调用 AI 模型。",
+  "Configure distillation model": "配置提炼模型",
 };

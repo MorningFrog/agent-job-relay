@@ -574,6 +574,10 @@ pub struct InsightDigest {
     pub digest: Value,
     pub status: DigestStatus,
     pub distill_job_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub distill_tool: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub distill_model: Option<String>,
     pub staging_dir: Option<String>,
     pub error: Option<String>,
     pub created_at: i64,
@@ -590,6 +594,10 @@ pub struct EvidenceItem {
     pub item_ids: Vec<String>,
     pub excerpt: String,
     pub observed_at: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub distill_tool: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub distill_model: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -608,6 +616,10 @@ pub struct InsightProposal {
     pub proposed_change: String,
     pub reviewer_note: Option<String>,
     pub edited_by_user: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub distill_tool: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub distill_model: Option<String>,
     pub evidence: Vec<EvidenceItem>,
     pub evidence_count: u32,
     pub first_seen_at: i64,
@@ -1056,6 +1068,8 @@ pub fn parse_distillation_output(
                 item_ids,
                 excerpt,
                 observed_at,
+                distill_tool: None,
+                distill_model: None,
             },
         });
     }

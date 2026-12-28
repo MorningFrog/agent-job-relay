@@ -197,6 +197,14 @@ echo '{{"event":"result","result":{{"status":"SUCCESS","response":"applied","con
         "expected 2 distilled proposals, got overview: {overview}"
     );
     assert_eq!(overview["digests"][0]["status"], "distilled");
+    assert_eq!(overview["digests"][0]["distill_tool"], "agy");
+    assert_eq!(overview["digests"][0]["distill_model"], "tiny-low");
+    for p in proposals {
+        assert_eq!(p["distill_tool"], "agy");
+        assert_eq!(p["distill_model"], "tiny-low");
+        assert_eq!(p["evidence"][0]["distill_tool"], "agy");
+        assert_eq!(p["evidence"][0]["distill_model"], "tiny-low");
+    }
 
     // 5. Verify read-only MCP queries read the exact state without mutations.
     let ro = Store::readonly(r.config.clone());

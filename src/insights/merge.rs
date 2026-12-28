@@ -397,6 +397,8 @@ mod tests {
                             item_ids: vec![],
                             excerpt: "stage git".into(),
                             observed_at: t,
+                            distill_tool: None,
+                            distill_model: None,
                         },
                     };
                     let UpsertOutcome::Created(pid) = store::upsert_proposal(&tx, &cand)? else {

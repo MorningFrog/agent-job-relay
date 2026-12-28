@@ -443,6 +443,73 @@ pub fn upsert_watermark(tx: &Connection, wm: &InsightWatermark) -> Result<()> {
 
 // ---------- Digests ----------
 
+fn extract_job_ai_target(db: &Connection, job_id: &str) -> (Option<String>, Option<String>) {
+    let spec_raw: Option<String> = db
+        .query_row("SELECT spec FROM jobs WHERE id=?", [job_id], |r| r.get(0))
+        .optional()
+        .ok()
+        .flatten();
+    let Some(raw) = spec_raw else {
+        return (None, None);
+    };
+    let Ok(val) = serde_json::from_str::<Value>(&raw) else {
+        return (None, None);
+    };
+    let target = &val["command"]["task"]["target"];
+    let tool = target["tool"]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned);
+    let model = target["model"]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned);
+    (tool, model)
+}
+
+fn hydrate_digest_model(db: &Connection, d: &mut InsightDigest) {
+    if (d.distill_tool.is_none() || d.distill_model.is_none())
+        && let Some(jid) = d.distill_job_id.as_deref()
+    {
+        let (tool, model) = extract_job_ai_target(db, jid);
+        if d.distill_tool.is_none() {
+            d.distill_tool = tool;
+        }
+        if d.distill_model.is_none() {
+            d.distill_model = model;
+        }
+    }
+}
+
+fn hydrate_proposal_model(db: &Connection, p: &mut InsightProposal) {
+    if p.distill_tool.is_some() && p.distill_model.is_some() {
+        return;
+    }
+    for ev in p.evidence.iter().rev() {
+        let jid: Option<String> = db
+            .query_row(
+                "SELECT distill_job_id FROM insight_digests WHERE id=?",
+                [&ev.digest_id],
+                |r| r.get(0),
+            )
+            .optional()
+            .ok()
+            .flatten();
+        if let Some(job_id) = jid {
+            let (tool, model) = extract_job_ai_target(db, &job_id);
+            if p.distill_tool.is_none() {
+                p.distill_tool = tool;
+            }
+            if p.distill_model.is_none() {
+                p.distill_model = model;
+            }
+            if p.distill_tool.is_some() || p.distill_model.is_some() {
+                break;
+            }
+        }
+    }
+}
+
 fn row_to_digest(r: &Row<'_>) -> rusqlite::Result<InsightDigest> {
     let reasons_s: String = r.get(4)?;
     let metrics_s: String = r.get(5)?;
@@ -458,6 +525,8 @@ fn row_to_digest(r: &Row<'_>) -> rusqlite::Result<InsightDigest> {
         digest: serde_json::from_str(&digest_s).unwrap_or_else(|_| json!({})),
         status: DigestStatus::parse(&status_s).unwrap_or(DigestStatus::Created),
         distill_job_id: r.get(8)?,
+        distill_tool: None,
+        distill_model: None,
         staging_dir: r.get(9)?,
         error: r.get(10)?,
         created_at: r.get(11)?,
@@ -506,13 +575,17 @@ pub fn insert_digest(
 
 pub fn get_digest(db: &Connection, digest_id: &str) -> Result<Option<InsightDigest>> {
     validate_id(digest_id)?;
-    Ok(db
+    let mut row = db
         .query_row(
             "SELECT id,policy_id,thread_id,cwd,trigger_reasons_json,metrics_json,digest_json,status,distill_job_id,staging_dir,error,created_at,updated_at FROM insight_digests WHERE id=?",
             [digest_id],
             row_to_digest,
         )
-        .optional()?)
+        .optional()?;
+    if let Some(d) = row.as_mut() {
+        hydrate_digest_model(db, d);
+    }
+    Ok(row)
 }
 
 pub fn list_digests(
@@ -521,23 +594,23 @@ pub fn list_digests(
     limit: u32,
 ) -> Result<Vec<InsightDigest>> {
     let cap = i64::from(limit.clamp(1, 200));
-    if let Some(st) = status {
+    let mut rows = if let Some(st) = status {
         let mut stmt = db.prepare(
             "SELECT id,policy_id,thread_id,cwd,trigger_reasons_json,metrics_json,digest_json,status,distill_job_id,staging_dir,error,created_at,updated_at FROM insight_digests WHERE status=? ORDER BY created_at DESC LIMIT ?",
         )?;
-        let rows = stmt
-            .query_map(params![st.as_str(), cap], row_to_digest)?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
-        Ok(rows)
+        stmt.query_map(params![st.as_str(), cap], row_to_digest)?
+            .collect::<rusqlite::Result<Vec<_>>>()?
     } else {
         let mut stmt = db.prepare(
             "SELECT id,policy_id,thread_id,cwd,trigger_reasons_json,metrics_json,digest_json,status,distill_job_id,staging_dir,error,created_at,updated_at FROM insight_digests ORDER BY created_at DESC LIMIT ?",
         )?;
-        let rows = stmt
-            .query_map(params![cap], row_to_digest)?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
-        Ok(rows)
+        stmt.query_map(params![cap], row_to_digest)?
+            .collect::<rusqlite::Result<Vec<_>>>()?
+    };
+    for d in &mut rows {
+        hydrate_digest_model(db, d);
     }
+    Ok(rows)
 }
 
 pub fn mark_digest_distilling(
@@ -576,6 +649,15 @@ fn row_to_proposal(r: &Row<'_>) -> rusqlite::Result<InsightProposal> {
     let sev_s: String = r.get(8)?;
     let ev_s: String = r.get(14)?;
     let changed_s: String = r.get(23)?;
+    let evidence: Vec<EvidenceItem> = serde_json::from_str(&ev_s).unwrap_or_default();
+    let distill_tool = evidence
+        .iter()
+        .rev()
+        .find_map(|e| e.distill_tool.as_ref().filter(|s| !s.is_empty()).cloned());
+    let distill_model = evidence
+        .iter()
+        .rev()
+        .find_map(|e| e.distill_model.as_ref().filter(|s| !s.is_empty()).cloned());
     Ok(InsightProposal {
         id: r.get(0)?,
         dedupe_key: r.get(1)?,
@@ -591,7 +673,9 @@ fn row_to_proposal(r: &Row<'_>) -> rusqlite::Result<InsightProposal> {
         proposed_change: r.get(11)?,
         reviewer_note: r.get(12)?,
         edited_by_user: r.get::<_, i64>(13)? != 0,
-        evidence: serde_json::from_str(&ev_s).unwrap_or_default(),
+        distill_tool,
+        distill_model,
+        evidence,
         evidence_count: r.get::<_, i64>(15)? as u32,
         first_seen_at: r.get(16)?,
         last_seen_at: r.get(17)?,
@@ -752,21 +836,28 @@ pub fn list_proposals(db: &Connection, filter: &ProposalFilter) -> Result<Vec<In
         "SELECT {PROPOSAL_COLS} FROM insight_proposals{where_sql} ORDER BY updated_at DESC LIMIT ?"
     );
     let mut stmt = db.prepare(&sql)?;
-    let rows = stmt
+    let mut rows = stmt
         .query_map(rusqlite::params_from_iter(values), row_to_proposal)?
         .collect::<rusqlite::Result<Vec<_>>>()?;
+    for p in &mut rows {
+        hydrate_proposal_model(db, p);
+    }
     Ok(rows)
 }
 
 pub fn get_proposal(db: &Connection, proposal_id: &str) -> Result<Option<InsightProposal>> {
     validate_id(proposal_id)?;
-    Ok(db
+    let mut row = db
         .query_row(
             &format!("SELECT {PROPOSAL_COLS} FROM insight_proposals WHERE id=?"),
             [proposal_id],
             row_to_proposal,
         )
-        .optional()?)
+        .optional()?;
+    if let Some(p) = row.as_mut() {
+        hydrate_proposal_model(db, p);
+    }
+    Ok(row)
 }
 
 pub fn count_pending_proposals(db: &Connection) -> Result<u32> {
@@ -1110,6 +1201,8 @@ mod tests {
                 item_ids: vec!["i-1".into()],
                 excerpt: excerpt.into(),
                 observed_at: 100,
+                distill_tool: Some("agy".into()),
+                distill_model: Some("gemini-4-neon-high".into()),
             },
         };
 

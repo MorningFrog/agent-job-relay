@@ -546,12 +546,36 @@ pub async fn reconcile_distillations(store: &Store) -> Result<()> {
             let tr =
                 crate::ai::transcript(store, job_id.clone(), Some(job.run_id.clone()), false, None)
                     .await?;
+            let distill_tool = tr["target"]["binary"]["tool"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned)
+                .or_else(|| {
+                    tr["input"]["target"]["tool"]
+                        .as_str()
+                        .filter(|s| !s.is_empty())
+                        .map(str::to_owned)
+                });
+            let distill_model = tr["target"]["model"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned)
+                .or_else(|| {
+                    tr["input"]["target"]["model"]
+                        .as_str()
+                        .filter(|s| !s.is_empty())
+                        .map(str::to_owned)
+                });
             let raw = tr["response"]
                 .as_str()
                 .context("distillation job produced no response text")?;
             let allowed = store.read(|db| store::list_targets(db, true)).await?;
-            let candidates =
+            let mut candidates =
                 parse_distillation_output(raw, &allowed, &digest.id, &digest.thread_id, now())?;
+            for c in &mut candidates {
+                c.evidence.distill_tool = distill_tool.clone();
+                c.evidence.distill_model = distill_model.clone();
+            }
             let count = candidates.len();
             store
                 .call({

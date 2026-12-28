@@ -7,6 +7,7 @@ import {
   filterProposals,
   formatBytesCompact,
   formatDurationCompact,
+  formatModelLabel,
   groupProposalsByRoot,
   policyToForm,
   proposalCountLabel,
@@ -142,4 +143,15 @@ test("trigger and digest formatters render concise localized summaries", () => {
   assert.equal(pills.length, 5);
   assert.equal(pills[3].tone, "danger");
   assert.equal(pills[4].tone, "warn");
+
+  assert.equal(formatModelLabel("agy", "gemini-4-neon-high", null, en), "agy · gemini-4-neon-high");
+  assert.equal(formatModelLabel("agy", "", null, en), "agy · default model");
+  assert.equal(formatModelLabel("agy", "", null, zh), "agy · 默认模型");
+  assert.equal(
+    filterProposals(
+      [{ title: "T", summary: "S", target_root: "/r", target_paths: [], category: "guardrail", proposed_change: "C", distill_tool: "agy", distill_model: "gemini-4-neon-high" }],
+      { query: "gemini-4-neon" },
+    ).length,
+    1,
+  );
 });

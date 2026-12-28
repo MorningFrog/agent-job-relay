@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useLocale } from "../LocaleProvider.jsx";
 import { postJson } from "../transport.js";
 import { Icon } from "./Icons.jsx";
@@ -13,6 +13,7 @@ import {
   emptyPolicyForm,
   filterProposals,
   formatDurationCompact,
+  formatModelLabel,
   groupProposalsByRoot,
   parseLines,
   policyToForm,
@@ -52,6 +53,48 @@ export function useInsightsCount(token, page) {
     };
   }, [token, page]);
   return count;
+}
+
+function ModelSelect({
+  tool,
+  value,
+  onChange,
+  modelState,
+  ariaLabel,
+  disabled = false,
+  className = "",
+}) {
+  const { t } = useLocale();
+  const models = modelState?.models || [];
+  const defaultModel = modelState?.defaultModel || "";
+  const loading = modelState?.status === "loading";
+  const hasCustomValue = Boolean(value) && !models.some((m) => m.id === value);
+
+  return (
+    <select
+      aria-label={ariaLabel}
+      className={`insights-model-select${className ? ` ${className}` : ""}`}
+      value={value}
+      disabled={disabled}
+      onChange={(e) => onChange(e.target.value)}
+    >
+      <option value="">
+        {defaultModel
+          ? t("Default ({model})", { model: defaultModel })
+          : loading
+            ? t("Loading models…")
+            : tool
+              ? t("Use {tool} default", { tool })
+              : t("Optional model")}
+      </option>
+      {hasCustomValue && <option value={value}>{value}</option>}
+      {models.map((m) => (
+        <option key={m.id} value={m.id}>
+          {m.name && m.name !== m.id ? `${m.name} (${m.id})` : m.id}
+        </option>
+      ))}
+    </select>
+  );
 }
 
 function ProposalCard({
@@ -106,6 +149,12 @@ function ProposalCard({
 
   const canSelect = selectableForDispatch(proposal);
   const canReject = ["pending", "approved", "snoozed", "apply_failed"].includes(proposal.status);
+  const proposalModel = formatModelLabel(
+    proposal.distill_tool,
+    proposal.distill_model,
+    null,
+    t,
+  );
 
   return (
     <article className={`insights-card${selected ? " selected" : ""}`}>
@@ -141,6 +190,15 @@ function ProposalCard({
           {(proposal.target_paths || []).map((rel) => (
             <code key={rel}>{rel}</code>
           ))}
+          {proposalModel && (
+            <span
+              className="insights-chip tone-model"
+              title={t("Distilled by {model}", { model: proposalModel })}
+            >
+              <Icon name="spark" size={11} />
+              {proposalModel}
+            </span>
+          )}
         </div>
         <span>
           {t("Evidence {count}", { count: proposal.evidence_count || 1 })} ·{" "}
@@ -179,16 +237,25 @@ function ProposalCard({
             {t("Supporting evidence ({count})", { count: proposal.evidence.length })}
           </summary>
           <div className="insights-evidence">
-            {proposal.evidence.map((ev, i) => (
-              <div key={`${ev.digest_id}-${i}`} className="insights-evidence-item">
-                <div className="insights-evidence-meta">
-                  <code title={ev.thread_id}>{ev.thread_id}</code>
-                  {ev.turn_id && <code title={ev.turn_id}>{ev.turn_id}</code>}
-                  <span>{date(ev.observed_at)}</span>
+            {proposal.evidence.map((ev, i) => {
+              const evModel = formatModelLabel(ev.distill_tool, ev.distill_model, null, t);
+              return (
+                <div key={`${ev.digest_id}-${i}`} className="insights-evidence-item">
+                  <div className="insights-evidence-meta">
+                    <code title={ev.thread_id}>{ev.thread_id}</code>
+                    {ev.turn_id && <code title={ev.turn_id}>{ev.turn_id}</code>}
+                    {evModel && (
+                      <span className="insights-chip tone-model">
+                        <Icon name="spark" size={10} />
+                        {evModel}
+                      </span>
+                    )}
+                    <span>{date(ev.observed_at)}</span>
+                  </div>
+                  {ev.excerpt && <p className="insights-evidence-quote">{ev.excerpt}</p>}
                 </div>
-                {ev.excerpt && <p className="insights-evidence-quote">{ev.excerpt}</p>}
-              </div>
-            ))}
+              );
+            })}
           </div>
         </details>
       )}
@@ -420,6 +487,9 @@ export function InsightsPage({ token, openJob }) {
   const [tab, setTab] = useState("proposals");
   const [data, setData] = useState(null);
   const [tools, setTools] = useState([]);
+  const [modelsByTool, setModelsByTool] = useState({});
+  const fetchedToolsRef = useRef(new Set());
+  const policyFormRef = useRef(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -506,6 +576,100 @@ export function InsightsPage({ token, openJob }) {
   const toolOptions = availableTools.length
     ? availableTools
     : [{ tool: "agy" }, { tool: "codex" }];
+  const defaultToolName = toolOptions[0]?.tool || "agy";
+
+  const ensureModelsForTool = useCallback(
+    async (toolName) => {
+      if (!token || !toolName || fetchedToolsRef.current.has(toolName)) return;
+      const row = tools.find(
+        (item) => item.tool === toolName && item.status !== "not_installed",
+      );
+      if (!row?.instance) return;
+      fetchedToolsRef.current.add(toolName);
+      setModelsByTool((prev) => ({
+        ...prev,
+        [toolName]: {
+          status: "loading",
+          models: prev[toolName]?.models || [],
+          defaultModel: row.settings?.default_model || "",
+          preferences: row.settings?.preferences || {},
+        },
+      }));
+      try {
+        const res = await sendAi(token, {
+          op: "models",
+          tool: toolName,
+          instance: row.instance,
+          refresh: false,
+        });
+        const match =
+          res?.tools?.find((item) => item.instance === row.instance) ||
+          res?.tools?.find((item) => item.tool === toolName) ||
+          res?.tools?.[0];
+        setModelsByTool((prev) => ({
+          ...prev,
+          [toolName]: {
+            status: "loaded",
+            models: match?.models || [],
+            defaultModel:
+              match?.settings?.default_model || row.settings?.default_model || "",
+            preferences:
+              match?.settings?.preferences || row.settings?.preferences || {},
+          },
+        }));
+      } catch {
+        setModelsByTool((prev) => ({
+          ...prev,
+          [toolName]: {
+            status: "error",
+            models: prev[toolName]?.models || [],
+            defaultModel: row.settings?.default_model || "",
+            preferences: row.settings?.preferences || {},
+          },
+        }));
+      }
+    },
+    [token, tools],
+  );
+
+  useEffect(() => {
+    if (!tools.length) return;
+    if (dispatchOpen && dispatchForm.tool) {
+      ensureModelsForTool(dispatchForm.tool);
+    }
+  }, [dispatchOpen, dispatchForm.tool, tools, ensureModelsForTool]);
+
+  useEffect(() => {
+    if (!tools.length) return;
+    if (policyFormOpen && policyForm.action_mode === "auto_distill") {
+      ensureModelsForTool(policyForm.distill_tool || defaultToolName);
+    }
+  }, [
+    policyFormOpen,
+    policyForm.action_mode,
+    policyForm.distill_tool,
+    defaultToolName,
+    tools,
+    ensureModelsForTool,
+  ]);
+
+  useEffect(() => {
+    if (!tools.length) return;
+    if (tab === "targets") {
+      ensureModelsForTool(scanDistillTool || defaultToolName);
+    }
+  }, [tab, scanDistillTool, defaultToolName, tools, ensureModelsForTool]);
+
+  function openPolicyEditor(nextForm) {
+    setPolicyForm(nextForm);
+    setPolicyFormOpen(true);
+    setTimeout(() => {
+      policyFormRef.current?.scrollIntoView?.({
+        behavior: "smooth",
+        block: "nearest",
+      });
+    }, 0);
+  }
 
   const filtered = filterProposals(proposals, {
     status: statusFilter,
@@ -963,7 +1127,12 @@ export function InsightsPage({ token, openJob }) {
                   <select
                     value={dispatchForm.tool}
                     onChange={(e) =>
-                      setDispatchForm({ ...dispatchForm, tool: e.target.value })
+                      setDispatchForm({
+                        ...dispatchForm,
+                        tool: e.target.value,
+                        model: "",
+                        preference: "",
+                      })
                     }
                   >
                     {toolOptions.map((row) => (
@@ -975,12 +1144,14 @@ export function InsightsPage({ token, openJob }) {
                 </label>
                 <label>
                   {t("Model (blank = configured default)")}
-                  <input
+                  <ModelSelect
+                    tool={dispatchForm.tool}
                     value={dispatchForm.model}
-                    onChange={(e) =>
-                      setDispatchForm({ ...dispatchForm, model: e.target.value })
+                    onChange={(model) =>
+                      setDispatchForm({ ...dispatchForm, model, preference: model ? "" : dispatchForm.preference })
                     }
-                    placeholder="gemini-4-neon-high"
+                    modelState={modelsByTool[dispatchForm.tool]}
+                    ariaLabel={t("Model (blank = configured default)")}
                   />
                 </label>
                 <label>
@@ -988,7 +1159,11 @@ export function InsightsPage({ token, openJob }) {
                   <input
                     value={dispatchForm.preference}
                     onChange={(e) =>
-                      setDispatchForm({ ...dispatchForm, preference: e.target.value })
+                      setDispatchForm({
+                        ...dispatchForm,
+                        preference: e.target.value,
+                        model: e.target.value.trim() ? "" : dispatchForm.model,
+                      })
                     }
                   />
                 </label>
@@ -1191,10 +1366,7 @@ export function InsightsPage({ token, openJob }) {
             <button
               type="button"
               className="button primary"
-              onClick={() => {
-                setPolicyForm(emptyPolicyForm());
-                setPolicyFormOpen(true);
-              }}
+              onClick={() => openPolicyEditor(emptyPolicyForm())}
             >
               <Icon name="plus" size={14} />
               {t("New trigger policy")}
@@ -1231,6 +1403,7 @@ export function InsightsPage({ token, openJob }) {
 
           {policyFormOpen && (
             <form
+              ref={policyFormRef}
               className="insights-drawer"
               onSubmit={async (e) => {
                 e.preventDefault();
@@ -1298,6 +1471,108 @@ export function InsightsPage({ token, openJob }) {
                     </select>
                   </label>
                 </div>
+
+                {policyForm.action_mode === "auto_distill" ? (
+                  <div className="insights-distill-box">
+                    <div className="insights-form-grid cols-3">
+                      <label>
+                        {t("Read-only distiller tool")}
+                        <select
+                          value={policyForm.distill_tool || defaultToolName}
+                          onChange={(e) =>
+                            setPolicyForm({
+                              ...policyForm,
+                              distill_tool: e.target.value,
+                              distill_model: "",
+                              distill_preference: "",
+                            })
+                          }
+                          required
+                        >
+                          {toolOptions.map((row) => (
+                            <option key={row.instance || row.tool} value={row.tool}>
+                              {row.tool}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <label>
+                        {t("Distillation model")}
+                        <ModelSelect
+                          tool={policyForm.distill_tool || defaultToolName}
+                          value={policyForm.distill_model}
+                          onChange={(distill_model) =>
+                            setPolicyForm({
+                              ...policyForm,
+                              distill_model,
+                              distill_preference: distill_model
+                                ? ""
+                                : policyForm.distill_preference,
+                            })
+                          }
+                          modelState={
+                            modelsByTool[policyForm.distill_tool || defaultToolName]
+                          }
+                          ariaLabel={t("Distillation model")}
+                        />
+                      </label>
+                      <label>
+                        {t("Task preference (optional)")}
+                        <input
+                          value={policyForm.distill_preference}
+                          onChange={(e) =>
+                            setPolicyForm({
+                              ...policyForm,
+                              distill_preference: e.target.value,
+                              distill_model: e.target.value.trim()
+                                ? ""
+                                : policyForm.distill_model,
+                            })
+                          }
+                        />
+                      </label>
+                    </div>
+                    <label className="insights-check">
+                      <input
+                        type="checkbox"
+                        checked={policyForm.authorize_auto_distill}
+                        onChange={(e) =>
+                          setPolicyForm({
+                            ...policyForm,
+                            authorize_auto_distill: e.target.checked,
+                          })
+                        }
+                      />
+                      <span>
+                        {t(
+                          "Authorize automatic read-only distillation runs under this policy (capped at 1 background slot and quota floor)",
+                        )}
+                      </span>
+                    </label>
+                  </div>
+                ) : (
+                  <div className="insights-distill-hint">
+                    <span>
+                      {t(
+                        "Digest only records telemetry snapshots without invoking an AI model.",
+                      )}
+                    </span>
+                    <button
+                      type="button"
+                      className="button accent"
+                      onClick={() =>
+                        setPolicyForm({
+                          ...policyForm,
+                          action_mode: "auto_distill",
+                          distill_tool: policyForm.distill_tool || defaultToolName,
+                        })
+                      }
+                    >
+                      {t("Configure distillation model")}
+                    </button>
+                  </div>
+                )}
+
                 {policyForm.scope_mode !== "global" && (
                   <label>
                     {t("Workspace scope paths (absolute, one per line)")}
@@ -1471,61 +1746,6 @@ export function InsightsPage({ token, openJob }) {
                   </label>
                 </div>
 
-                {policyForm.action_mode === "auto_distill" && (
-                  <div className="insights-dispatch-group">
-                    <div className="insights-form-grid cols-3">
-                      <label>
-                        {t("Read-only distiller tool")}
-                        <input
-                          value={policyForm.distill_tool}
-                          onChange={(e) =>
-                            setPolicyForm({ ...policyForm, distill_tool: e.target.value })
-                          }
-                          required
-                        />
-                      </label>
-                      <label>
-                        {t("Model (blank = configured default)")}
-                        <input
-                          value={policyForm.distill_model}
-                          onChange={(e) =>
-                            setPolicyForm({ ...policyForm, distill_model: e.target.value })
-                          }
-                        />
-                      </label>
-                      <label>
-                        {t("Task preference (optional)")}
-                        <input
-                          value={policyForm.distill_preference}
-                          onChange={(e) =>
-                            setPolicyForm({
-                              ...policyForm,
-                              distill_preference: e.target.value,
-                            })
-                          }
-                        />
-                      </label>
-                    </div>
-                    <label className="insights-check">
-                      <input
-                        type="checkbox"
-                        checked={policyForm.authorize_auto_distill}
-                        onChange={(e) =>
-                          setPolicyForm({
-                            ...policyForm,
-                            authorize_auto_distill: e.target.checked,
-                          })
-                        }
-                      />
-                      <span>
-                        {t(
-                          "Authorize automatic read-only distillation runs under this policy (capped at 1 background slot and quota floor)",
-                        )}
-                      </span>
-                    </label>
-                  </div>
-                )}
-
                 <div className="insights-auth-box">
                   <label className="insights-check">
                     <input
@@ -1568,6 +1788,15 @@ export function InsightsPage({ token, openJob }) {
             ) : (
               policies.map((p) => {
                 const triggerItems = describePolicyTriggers(p.triggers, t);
+                const policyModel =
+                  p.action_mode === "auto_distill" && p.distill_target
+                    ? formatModelLabel(
+                        p.distill_target.target?.tool,
+                        p.distill_target.target?.model,
+                        p.distill_target.preference,
+                        t,
+                      )
+                    : "";
                 return (
                   <article key={p.id} className="insights-card">
                     <div className="insights-card-head">
@@ -1588,6 +1817,12 @@ export function InsightsPage({ token, openJob }) {
                             ? t("Auto read-only AI distillation")
                             : t("Digest only")}
                         </span>
+                        {policyModel && (
+                          <span className="insights-chip tone-model">
+                            <Icon name="spark" size={11} />
+                            {policyModel}
+                          </span>
+                        )}
                         <span className="insights-chip">
                           {t("Quota floor {pct}%", { pct: p.min_quota_pct })}
                         </span>
@@ -1646,10 +1881,7 @@ export function InsightsPage({ token, openJob }) {
                         <button
                           type="button"
                           className="button"
-                          onClick={() => {
-                            setPolicyForm(policyToForm(p));
-                            setPolicyFormOpen(true);
-                          }}
+                          onClick={() => openPolicyEditor(policyToForm(p))}
                         >
                           {t("Edit")}
                         </button>
@@ -1807,7 +2039,10 @@ export function InsightsPage({ token, openJob }) {
                 <select
                   aria-label={t("Optional distiller tool (e.g. agy)")}
                   value={scanDistillTool}
-                  onChange={(e) => setScanDistillTool(e.target.value)}
+                  onChange={(e) => {
+                    setScanDistillTool(e.target.value);
+                    setScanDistillModel("");
+                  }}
                 >
                   <option value="">{t("Digest only (no AI)")}</option>
                   {toolOptions.map((row) => (
@@ -1816,12 +2051,12 @@ export function InsightsPage({ token, openJob }) {
                     </option>
                   ))}
                 </select>
-                <input
-                  type="text"
-                  aria-label={t("Optional model")}
-                  placeholder={t("Optional model")}
+                <ModelSelect
+                  tool={scanDistillTool || defaultToolName}
                   value={scanDistillModel}
-                  onChange={(e) => setScanDistillModel(e.target.value)}
+                  onChange={setScanDistillModel}
+                  modelState={modelsByTool[scanDistillTool || defaultToolName]}
+                  ariaLabel={t("Distillation model")}
                 />
                 <button
                   type="button"
@@ -1863,6 +2098,12 @@ export function InsightsPage({ token, openJob }) {
               ) : (
                 digests.map((d) => {
                   const metricPills = summarizeDigestMetrics(d.metrics, t);
+                  const digestModel = formatModelLabel(
+                    d.distill_tool,
+                    d.distill_model,
+                    null,
+                    t,
+                  );
                   return (
                     <article key={d.id} className="insights-card">
                       <div className="insights-card-head">
@@ -1876,6 +2117,12 @@ export function InsightsPage({ token, openJob }) {
                             <i />
                             {digestStatusLabel(d.status, t)}
                           </span>
+                          {digestModel && (
+                            <span className="insights-chip tone-model">
+                              <Icon name="spark" size={11} />
+                              {digestModel}
+                            </span>
+                          )}
                           {(d.trigger_reasons || []).map((r) => (
                             <span key={r} className="insights-chip">
                               {r}
@@ -1920,7 +2167,7 @@ export function InsightsPage({ token, openJob }) {
                                     digest_id: d.id,
                                     distill_target: {
                                       target: {
-                                        tool: scanDistillTool.trim() || "agy",
+                                        tool: scanDistillTool.trim() || defaultToolName,
                                         instance: null,
                                         model: scanDistillModel.trim(),
                                         effort: null,

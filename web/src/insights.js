@@ -41,7 +41,10 @@ export function filterProposals(proposals, filters = {}) {
         ...(p.target_paths || []),
         p.category,
         p.proposed_change,
+        p.distill_tool,
+        p.distill_model,
       ]
+        .filter(Boolean)
         .join(" ")
         .toLowerCase();
       if (!hay.includes(q)) return false;
@@ -128,6 +131,17 @@ export function severityLabel(severity, t) {
     low: "Low",
   };
   return t(labels[severity] || severity);
+}
+
+export function formatModelLabel(tool, model, preference, t) {
+  const cleanTool = String(tool || "").trim();
+  const cleanModel = String(model || "").trim();
+  const cleanPref = String(preference || "").trim();
+  if (cleanTool && cleanModel) return `${cleanTool} · ${cleanModel}`;
+  if (cleanTool && cleanPref) return `${cleanTool} · ${cleanPref}`;
+  if (cleanTool) return t("{tool} · default model", { tool: cleanTool });
+  if (cleanModel) return cleanModel;
+  return "";
 }
 
 export function scopeModeLabel(mode, paths, t) {

@@ -398,6 +398,47 @@ button.insights-kpi-card:hover {
 .insights-chip.tone-accent { background: #f4f1fe; border-color: #d6cefa; color: #5d4ab8; }
 .insights-chip.tone-git { background: #eef4ff; border-color: #cdddfb; color: #2758a0; }
 .insights-chip.tone-nongit { background: #f7f4ec; border-color: #e4dac1; color: #745e29; }
+.insights-chip.tone-model {
+  background: #f5f3fe;
+  border-color: #d8d0fa;
+  color: #4f3ca8;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 10.5px;
+}
+
+.insights-distill-box {
+  padding: 13px 15px;
+  border-radius: 8px;
+  background: #fff;
+  border: 1px solid #d9d1fa;
+  display: grid;
+  gap: 11px;
+}
+
+.insights-distill-hint {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+  padding: 10px 13px;
+  border-radius: 8px;
+  background: #f5f6fb;
+  border: 1px dashed #d4d9e8;
+  font-size: 11.5px;
+  color: #56627a;
+}
+
+.insights-model-select {
+  max-width: 100%;
+  text-overflow: ellipsis;
+}
+
+.insights-field-hint {
+  font-size: 10.5px;
+  font-weight: 400;
+  color: #778196;
+}
 
 .insights-meta-row {
   display: flex;
@@ -944,6 +985,10 @@ button.insights-kpi-card:hover {
   border-radius: 6px;
   background: #fff;
   color: #253047;
+}
+
+.insights-scan-controls select.insights-model-select {
+  max-width: 240px;
 }
 
 .insights-scan-controls input {
