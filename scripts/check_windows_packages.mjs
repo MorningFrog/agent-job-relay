@@ -91,7 +91,7 @@ async function rpcChild(entry) {
   } };
 }
 try {
-  const [major, minor, patch] = meta.version.split(".").map(Number);
+  const [major, minor, patch] = meta.version.split("-", 1)[0].split(".").map(Number);
   const installed = join(root, "installed");
   await run([process.execPath, npm, "install", "--prefix", installed, "--ignore-scripts", "--no-audit", "--no-fund", "--registry=https://registry.npmjs.org", archive], "npm-install");
   runtimeCli = join(installed, "node_modules/agent-job-relay-runtime/cli.mjs");

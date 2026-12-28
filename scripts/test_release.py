@@ -180,8 +180,10 @@ class ReleaseTests(unittest.TestCase):
         self.directory = Path(self.temp.name) / "candidate"
         self.directory.mkdir()
         self.version = metadata.version(self.root)
+        self.prerelease = metadata.is_prerelease(self.version)
+        self.channel = "next" if self.prerelease else "latest"
         # Release fixtures finalize their own notes; development keeps Unreleased.
-        (self.root / "CHANGELOG.md").write_text(f"# Changelog\n\n## [Unreleased]\n\n## [{self.version}] - 2026-10-27\n\n### Fixed\n\n- Prepare an isolated release fixture.\n")
+        (self.root / "CHANGELOG.md").write_text(f"# Changelog\n\n## [Unreleased]\n\n## {self.version} (2026-10-27)\n\n### Fixed\n\n- Prepare an isolated release fixture.\n")
         self.meta = {"version": self.version, "platforms": ["linux-x64", "win32-x64"], "minimumGlibc": "2.35", "marketplace": f"agent-job-relay-marketplace-{self.version}.zip"}
         for key, name in metadata.PACKAGES.items():
             tarball = self.directory / f"{name}-{self.version}.tgz"
@@ -196,7 +198,7 @@ class ReleaseTests(unittest.TestCase):
         metadata.write_checksums(self.directory)
         self.revision = "a" * 40
         self.run = {"id": 123, "status": "completed", "conclusion": "success", "event": "workflow_dispatch", "path": ".github/workflows/release.yml", "head_branch": "main", "head_sha": self.revision, "repository": {"full_name": actions.REPOSITORY}, "head_repository": {"full_name": actions.REPOSITORY}}
-        self.candidate = metadata.seal_candidate(self.directory, "next", actions.REPOSITORY, self.revision, "123", self.root)
+        self.candidate = metadata.seal_candidate(self.directory, self.channel, actions.REPOSITORY, self.revision, "123", self.root)
         # Exercise real metadata validation against the finalized fixture only.
         self.enterContext(patch.object(actions, "source_metadata", side_effect=lambda: metadata.source_metadata(self.root)))
         self.enterContext(patch.object(actions, "check_candidate", side_effect=lambda directory: metadata.check_candidate(directory, self.root)))
@@ -210,8 +212,8 @@ class ReleaseTests(unittest.TestCase):
         return metadata.validate_promotion(self.directory, run or self.run, actions.REPOSITORY, self.revision, "123", self.root)
 
     def draft(self, release_id=1):
-        body = (self.directory / "release-notes.md").read_text() + f"\n<!-- AgentJobRelay candidate 123 {self.revision} next -->"
-        return {"body": body, "tag_name": "v" + self.version, "target_commitish": self.revision, "prerelease": True, "draft": True, "id": release_id}
+        body = (self.directory / "release-notes.md").read_text() + f"\n<!-- AgentJobRelay candidate 123 {self.revision} {self.channel} -->"
+        return {"body": body, "tag_name": "v" + self.version, "target_commitish": self.revision, "prerelease": self.prerelease, "draft": True, "id": release_id}
 
     def publish_receipt(self, key="runtime"):
         entry = self.meta[key]
@@ -261,13 +263,17 @@ class ReleaseTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "runtime pin mismatch"):
                     metadata.source_metadata(self.root)
             path.write_text(original)
-        for text in ["# Changes\n## [Unreleased]\n- Future\n", f"## [{self.version}]\n\n### Fixed\n", f"## [{self.version}]\n- One\n## [{self.version}]\n- Two\n"]:
+        for text in ["# Changes\n## [Unreleased]\n- Future\n", f"## {self.version} (2026-10-27)\n\n### Fixed\n", f"## {self.version} (2026-10-27)\n- One\n## {self.version} (2026-10-28)\n- Two\n"]:
             with self.assertRaises(ValueError):
                 metadata.changelog_notes(text, self.version)
-        text = f"## [Unreleased]\n- Future\n## [{self.version}] - 2026-10-27\n- Actual change\n## 0.0.1 — old\n- History\n"
+        text = f"## [Unreleased]\n- Future\n## {self.version} (2026-10-27)\n- Actual change\n## 0.0.1 (2026-01-01, unreleased)\n- History\n"
         with self.assertRaisesRegex(ValueError, "Finalize Unreleased"):
             metadata.changelog_notes(text, self.version)
         self.assertEqual(metadata.changelog_notes(text, self.version, allow_unreleased=True), "- Actual change\n")
+        # Distinct rc and stable sections never collide.
+        rc_text = "## [Unreleased]\n\n## 0.7.0 (2026-12-30)\n- Stable release\n\n## 0.7.0-rc1 (2026-12-29)\n- Release candidate\n"
+        self.assertEqual(metadata.changelog_notes(rc_text, "0.7.0"), "- Stable release\n")
+        self.assertEqual(metadata.changelog_notes(rc_text, "0.7.0-rc1"), "- Release candidate\n")
 
     def test_pending_changes_block_formal_preparation_and_sealed_candidate_reuse(self):
         path = self.root / "CHANGELOG.md"
@@ -276,13 +282,13 @@ class ReleaseTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Finalize Unreleased"):
             metadata.source_metadata(self.root)
         with self.assertRaisesRegex(ValueError, "Finalize Unreleased"):
-            metadata.seal_candidate(self.directory, "next", actions.REPOSITORY, self.revision, "123", self.root)
+            metadata.seal_candidate(self.directory, self.channel, actions.REPOSITORY, self.revision, "123", self.root)
         with self.assertRaisesRegex(ValueError, "Finalize Unreleased"):
             self.validate()
 
     def pending_notes(self):
         path = self.root / "CHANGELOG.md"
-        original = f"# Changelog\n\n## [Unreleased]\n\n### Added\n\n- Preserve UTF-8: 测试.\n\n## [0.0.1] - 2026-01-01\n\n- Original history.\n"
+        original = "# Changelog\n\n## [Unreleased]\n\n### Added\n\n- Preserve UTF-8: 测试.\n\n## 0.0.1 (2026-01-01)\n\n- Original history.\n"
         path.write_bytes(original.encode("utf-8"))
         return path, original
 
@@ -292,7 +298,7 @@ class ReleaseTests(unittest.TestCase):
             with self.subTest(newline=repr(newline)):
                 source = original.replace("\n", newline)
                 result = metadata.finalized_changelog(source, self.version, "2026-11-01")
-                expected = source.replace("## [Unreleased]", f"## [Unreleased]{newline}{newline}## [{self.version}] - 2026-11-01", 1)
+                expected = source.replace("## [Unreleased]", f"## [Unreleased]{newline}{newline}## {self.version} (2026-11-01)", 1)
                 self.assertEqual(result, expected)
                 self.assertEqual(metadata.finalized_changelog(result, self.version, "2026-11-02"), result)
                 self.assertEqual(metadata.changelog_notes(result, self.version).replace("\r\n", "\n"), "### Added\n\n- Preserve UTF-8: 测试.\n")
@@ -304,8 +310,8 @@ class ReleaseTests(unittest.TestCase):
             original.replace("## [Unreleased]", "## [Future]"),
             original.replace("- Preserve UTF-8: 测试.", ""),
             original.replace("- Preserve UTF-8: 测试.", "- TODO finish notes."),
-            original.replace("## [0.0.1]", f"## [{self.version}]"),
-            original.replace("# Changelog", "# Changelog\n\n## [0.0.2]\n- Earlier section."),
+            original.replace("## 0.0.1 (2026-01-01)", f"## {self.version} (2026-01-01)"),
+            original.replace("# Changelog", "# Changelog\n\n## 0.0.2 (2026-01-02)\n- Earlier section."),
         ]
         for text in cases:
             with self.subTest(text=text), self.assertRaises(ValueError):
@@ -424,7 +430,7 @@ class ReleaseTests(unittest.TestCase):
         with patch.object(finalizer, "check_available"), patch.object(finalizer, "source_snapshot", return_value=b"same"), patch.object(finalizer, "run_checks"), patch("builtins.print"):
             finalizer.finalize(self.root, "2026-11-02", selected)
         finalized = path.read_bytes()
-        self.assertIn(b"## [98.7.6] - 2026-11-02", finalized)
+        self.assertIn(b"## 98.7.6 (2026-11-02)", finalized)
         with patch.object(finalizer, "check_available"), patch.object(finalizer, "source_snapshot", return_value=b"same"), patch.object(finalizer, "run_checks"), patch.object(finalizer.os, "replace") as replace, patch("builtins.print"):
             finalizer.finalize(self.root, "2026-11-03", selected)
         replace.assert_not_called()
@@ -481,7 +487,7 @@ class ReleaseTests(unittest.TestCase):
                     finalizer.finalize(self.root, "2026-11-01")
                 if change == "version":
                     available.assert_not_called()
-            self.assertNotIn(f"## [{self.version}]", path.read_text())
+            self.assertNotIn(f"## {self.version} (", path.read_text())
 
     def test_finalize_gate_runner_stops_at_a_failure_after_frontend_build(self):
         calls = []
@@ -554,7 +560,7 @@ class ReleaseTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "exactly one section"):
             metadata.source_metadata(self.root)
         with self.assertRaisesRegex(ValueError, "exactly one section"):
-            metadata.seal_candidate(self.directory, "next", actions.REPOSITORY, self.revision, "123", self.root)
+            metadata.seal_candidate(self.directory, self.channel, actions.REPOSITORY, self.revision, "123", self.root)
         path.write_text(finalized)
         self.meta["development"] = True
         (self.directory / "release.json").write_text(json.dumps(self.meta))
@@ -567,7 +573,7 @@ class ReleaseTests(unittest.TestCase):
         publish.assert_not_called()
 
     def test_promotion_fences_run_identity_and_source(self):
-        self.assertEqual(self.validate()["channel"], "next")
+        self.assertEqual(self.validate()["channel"], self.channel)
         for field, value in [("head_sha", "b" * 40), ("event", "pull_request"), ("head_branch", "foreign"), ("conclusion", "failure"), ("path", ".github/workflows/ci.yml")]:
             run = {**self.run, field: value}
             with self.subTest(field=field), self.assertRaises(ValueError):
@@ -633,7 +639,7 @@ class ReleaseTests(unittest.TestCase):
         with patch.object(actions, "validate", return_value=self.candidate), patch.object(actions, "find_release", return_value=None), patch.object(actions, "public_package", return_value=None), patch.object(actions, "check_channel") as channel, patch.object(actions, "command") as command, patch.object(actions, "npm_environment") as credentials, patch.object(actions, "github") as github, patch.object(actions, "summary"):
             actions.preview(self.directory, "123")
         self.assertEqual([call.args for call in channel.call_args_list],
-                         [(name, "next", self.version) for name in metadata.PACKAGES.values()])
+                         [(name, self.channel, self.version) for name in metadata.PACKAGES.values()])
         command.assert_not_called()
         credentials.assert_not_called()
         github.assert_not_called()
@@ -683,7 +689,7 @@ class ReleaseTests(unittest.TestCase):
 
     def test_prepare_checks_source_without_publishing_credentials(self):
         with patch.object(actions, "actions_context", return_value=self.revision), patch.object(actions, "github", return_value={"full_name": actions.REPOSITORY}), patch.object(actions, "check_tag", return_value=False) as tag, patch.object(actions, "github_list", return_value=[]), patch.object(actions, "registry_version", return_value=None), patch.object(actions, "command") as npm, patch.object(actions, "request") as exchange, patch.object(actions, "output"), patch.object(actions, "summary"):
-            actions.prepare()
+            actions.prepare(pre_release=self.prerelease)
             tag.assert_called_once_with("v" + self.version, self.revision)
             npm.assert_not_called()
             exchange.assert_not_called()
@@ -773,7 +779,7 @@ class ReleaseTests(unittest.TestCase):
             self.assertEqual(api.call_args.args[0], f"https://api.github.com/repos/{actions.REPOSITORY}")
 
     def test_newer_npm_channel_stops_before_draft_or_upload(self):
-        with patch.object(actions, "validate", return_value=self.candidate), patch.object(actions, "check_candidate", return_value=self.meta), patch.object(actions, "public_package", return_value=None), patch.object(actions, "request", return_value={"next": "99.0.0-beta.1"}), patch.object(actions, "draft_release") as draft, patch.object(actions, "command") as mutation:
+        with patch.object(actions, "validate", return_value=self.candidate), patch.object(actions, "check_candidate", return_value=self.meta), patch.object(actions, "public_package", return_value=None), patch.object(actions, "request", return_value={self.channel: "99.0.0-beta.1"}), patch.object(actions, "draft_release") as draft, patch.object(actions, "command") as mutation:
             with self.assertRaisesRegex(ValueError, "backwards"):
                 actions.publish_npm(self.directory, "123")
             draft.assert_not_called()
@@ -841,16 +847,38 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(api.call_args.args[0], f"https://uploads.github.com/repos/{actions.REPOSITORY}/releases/17/assets?name=release.json")
         self.assertEqual(api.call_args.kwargs["payload"], path.read_bytes())
 
-    def test_recovery_requires_opt_in_before_accepting_an_older_source(self):
+    def test_recovery_is_always_enabled_for_an_older_source(self):
         newer = "b" * 40
         artifact = {"artifacts": [{"name": "release-candidate", "expired": False}]}
-        with patch.dict(os.environ, {"GITHUB_SHA": newer, "RECOVER_CANDIDATE": "false"}), patch.object(actions, "github", return_value=self.run), patch.object(actions, "check_recovery_source") as check:
-            with self.assertRaisesRegex(ValueError, "explicitly select recovery"):
-                actions.candidate_run("123")
-            check.assert_not_called()
-        with patch.dict(os.environ, {"GITHUB_SHA": newer, "RECOVER_CANDIDATE": "true"}), patch.object(actions, "github", side_effect=[self.run, artifact]), patch.object(actions, "check_recovery_source") as check:
+        with patch.dict(os.environ, {"GITHUB_SHA": newer}), patch.object(actions, "github", side_effect=[self.run, artifact]), patch.object(actions, "check_recovery_source") as check:
             self.assertEqual(actions.candidate_run("123")["head_sha"], self.revision)
             check.assert_called_once_with(self.revision, newer)
+        with patch.dict(os.environ, {"GITHUB_SHA": newer}), patch.object(actions, "github", return_value=self.run), patch.object(actions, "check_recovery_source", side_effect=ValueError("allowlisted")) as check:
+            with self.assertRaisesRegex(ValueError, "allowlisted"):
+                actions.candidate_run("123")
+            check.assert_called_once_with(self.revision, newer)
+
+    def test_candidate_run_accepts_release_all_run_id_and_resolves_prepare_child(self):
+        parent = {**self.run, "id": 999, "path": ".github/workflows/release-all.yml", "conclusion": "failure"}
+        child = {**self.run, "id": 123, "display_title": "Prepare Release [release-999-prepare]"}
+        artifact = {"name": "release-candidate-bundle", "id": 456, "expired": False}
+        with patch.dict(os.environ, {"GITHUB_SHA": self.revision}), patch.object(actions, "github", side_effect=[parent, {"workflow_runs": [child]}, {"artifacts": [artifact]}]):
+            resolved = actions.candidate_run("999")
+        self.assertEqual(resolved["id"], 123)
+        self.assertEqual(resolved["resolved_from_run_id"], "999")
+        self.assertEqual(resolved["candidate_artifact"], artifact)
+        # Release All runs that did not prepare a candidate or whose child failed are refused.
+        for children, pattern in [
+            ([], "did not prepare a candidate"),
+            ([child, {**child, "id": 124}], "Multiple Prepare Release runs"),
+            ([{**child, "conclusion": "failure"}], "successful manual"),
+        ]:
+            with self.subTest(pattern=pattern), patch.dict(os.environ, {"GITHUB_SHA": self.revision}), patch.object(actions, "github", side_effect=[parent, {"workflow_runs": children}]):
+                with self.assertRaisesRegex(ValueError, pattern):
+                    actions.candidate_run("999")
+        # validate() accepts the Release All ID and validates against the resolved Prepare Release ID.
+        with patch.object(actions, "actions_context", return_value=self.revision), patch.object(actions, "candidate_run", return_value={**child, "resolved_from_run_id": "999"}), patch.object(actions, "validate_promotion", side_effect=lambda *args: metadata.validate_promotion(*args, root=self.root)):
+            self.assertEqual(actions.validate(self.directory, "999")["run_id"], "123")
 
     def test_recovery_allows_only_unchanged_payloads_in_a_descendant_checkout(self):
         def git(*args):
@@ -945,9 +973,9 @@ class ReleaseTests(unittest.TestCase):
             commands.assert_not_called()
         with patch.object(actions, "validate", return_value=self.candidate), patch.object(actions, "wait_for_public_versions"), patch.object(actions, "verify_public_bytes") as verify, patch.object(actions, "draft_release", return_value={"id": 1, "draft": True}), patch.object(actions, "check_tag", return_value=True), patch.object(actions, "github") as mutation, patch.object(actions, "command") as commands, patch.object(actions, "summary"):
             actions.finalize(self.directory, "123")
-        verify.assert_called_once_with(self.directory, self.meta, channel="next")
+        verify.assert_called_once_with(self.directory, self.meta, channel=self.channel)
         commands.assert_not_called()
-        mutation.assert_called_once_with("releases/1", method="PATCH", payload={"draft": False, "make_latest": "false"})
+        mutation.assert_called_once_with("releases/1", method="PATCH", payload={"draft": False, "make_latest": "false" if self.prerelease else "true"})
 
     def test_authenticated_redirect_cannot_forward_a_token(self):
         with self.assertRaisesRegex(RuntimeError, "redirects"):
@@ -963,10 +991,10 @@ class ReleaseTests(unittest.TestCase):
             return {"dist": {"integrity": entry["integrity"]}}
 
         release = {**self.draft(), "draft": False, "_assets": [{"name": p.name} for p in self.directory.iterdir()]}
-        with self.registry_clock() as sleep, patch.object(actions, "validate", return_value=self.candidate), patch.object(actions, "check_candidate", return_value=self.meta), patch.object(actions, "public_package", side_effect=lookup), patch.object(actions, "check_channel", return_value={"next": self.version}), patch.object(actions, "verify_public") as install, patch.object(actions, "find_release", return_value=release), patch.object(actions, "check_tag", return_value=True), patch.object(actions, "github") as mutation, patch.object(actions, "command") as command, patch.object(actions, "summary") as summary:
+        with self.registry_clock() as sleep, patch.object(actions, "validate", return_value=self.candidate), patch.object(actions, "check_candidate", return_value=self.meta), patch.object(actions, "public_package", side_effect=lookup), patch.object(actions, "check_channel", return_value={self.channel: self.version}), patch.object(actions, "verify_public") as install, patch.object(actions, "find_release", return_value=release), patch.object(actions, "check_tag", return_value=True), patch.object(actions, "github") as mutation, patch.object(actions, "command") as command, patch.object(actions, "summary") as summary:
             actions.check_publication(self.directory, "123")
         self.assertEqual(sleep.call_count, 2)
-        install.assert_called_once_with(self.directory, channel="next")
+        install.assert_called_once_with(self.directory, channel=self.channel)
         mutation.assert_not_called()
         command.assert_not_called()
         self.assertIn("Public verification passed", summary.call_args.args[0])
@@ -1090,10 +1118,10 @@ class ReleaseTests(unittest.TestCase):
 
         def channel(*_args):
             self.assertEqual(attempts[delayed], 2)
-            return {"next": self.version}
+            return {self.channel: self.version}
 
         with self.registry_clock() as sleep, patch.object(actions, "request", side_effect=download), patch.object(actions, "check_channel", side_effect=channel) as tags, patch.object(actions, "summary"):
-            actions.verify_public_bytes(self.directory, self.meta, channel="next")
+            actions.verify_public_bytes(self.directory, self.meta, channel=self.channel)
         sleep.assert_called_once_with(5)
         self.assertEqual(tags.call_count, 1)
 
@@ -1122,7 +1150,8 @@ class ReleaseTests(unittest.TestCase):
         data = json.dumps(receipt).encode()
         with patch.object(actions, "command", return_value=data), patch.object(actions, "github", return_value=run):
             self.assertEqual(actions.verify_release_assets(self.directory, [asset(data)], self.candidate), {"runtime"})
-        for field, value in [("candidate_run_id", "999"), ("tarball_sha256", "0" * 64), ("channel", "latest"), ("package_name", "foreign")]:
+        other_channel = "latest" if self.channel == "next" else "next"
+        for field, value in [("candidate_run_id", "999"), ("tarball_sha256", "0" * 64), ("channel", other_channel), ("package_name", "foreign")]:
             foreign = json.dumps({**receipt, field: value}).encode()
             with self.subTest(field=field), patch.object(actions, "command", return_value=foreign), patch.object(actions, "github") as github:
                 with self.assertRaisesRegex(ValueError, "sealed candidate"):
@@ -1256,10 +1285,16 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(posts, ["actions/runs/456/rerun-failed-jobs"])
 
     def test_pipeline_reuses_selected_candidate_without_preparing_again(self):
-        with patch.dict(os.environ, {"GITHUB_WORKFLOW_REF": f"{actions.REPOSITORY}/.github/workflows/release-all.yml@refs/heads/main"}), patch.object(pipeline, "actions_context", return_value=self.revision), patch.object(pipeline, "candidate_run") as candidate, patch.object(pipeline, "dispatch_and_wait") as dispatch, patch.object(pipeline, "output") as output, patch.object(pipeline, "summary"):
-            self.assertEqual(pipeline.run_step("prepare", "123", "latest", True), "123")
-        candidate.assert_called_once_with("123")
+        with patch.dict(os.environ, {"GITHUB_WORKFLOW_REF": f"{actions.REPOSITORY}/.github/workflows/release-all.yml@refs/heads/main"}), patch.object(pipeline, "actions_context", return_value=self.revision), patch.object(pipeline, "candidate_run", return_value={"id": 123}) as candidate, patch.object(pipeline, "dispatch_and_wait") as dispatch, patch.object(pipeline, "output") as output, patch.object(pipeline, "summary"):
+            self.assertEqual(pipeline.run_step("prepare", "999", False), "123")
+        candidate.assert_called_once_with("999")
         dispatch.assert_not_called()
+        output.assert_called_once_with("candidate_run_id", "123")
+
+    def test_pipeline_prepare_forwards_pre_release_flag(self):
+        with patch.dict(os.environ, {"GITHUB_WORKFLOW_REF": actions.RELEASE_ALL_REF}), patch.object(pipeline, "actions_context", return_value=self.revision), patch.object(pipeline, "dispatch_and_wait", return_value="123") as dispatch, patch.object(pipeline, "output") as output:
+            self.assertEqual(pipeline.run_step("prepare", "", True), "123")
+        dispatch.assert_called_once_with("prepare", {"pre_release": "true"}, self.revision)
         output.assert_called_once_with("candidate_run_id", "123")
 
     def test_pipeline_source_change_and_ambiguous_children_stop_without_dispatch(self):
@@ -1287,10 +1322,10 @@ class ReleaseTests(unittest.TestCase):
 
     def test_pipeline_preview_dispatches_only_the_read_only_operation(self):
         env = {"GITHUB_WORKFLOW_REF": f"{actions.REPOSITORY}/.github/workflows/release-all.yml@refs/heads/main"}
-        with patch.dict(os.environ, env), patch.object(pipeline, "actions_context", return_value=self.revision), patch.object(pipeline, "candidate_run") as candidate, patch.object(pipeline, "dispatch_and_wait", return_value="456") as dispatch:
-            self.assertEqual(pipeline.run_step("preview", "123", "next", True), "456")
+        with patch.dict(os.environ, env), patch.object(pipeline, "actions_context", return_value=self.revision), patch.object(pipeline, "candidate_run", return_value={"id": 123}) as candidate, patch.object(pipeline, "dispatch_and_wait", return_value="456") as dispatch:
+            self.assertEqual(pipeline.run_step("preview", "123", True), "456")
         candidate.assert_called_once_with("123")
-        dispatch.assert_called_once_with("preview", {"candidate_run_id": "123", "recover_candidate": "true", "operation": "preview"}, self.revision)
+        dispatch.assert_called_once_with("preview", {"candidate_run_id": "123", "operation": "preview"}, self.revision)
 
     def test_pipeline_requires_explicit_publish_mode_before_dispatching_formal_steps(self):
         event = self.root / "event.json"
@@ -1300,13 +1335,13 @@ class ReleaseTests(unittest.TestCase):
             for step in ("publish", "finalize", "check"):
                 with self.subTest(inputs=inputs, step=step), patch.dict(os.environ, env), patch.object(pipeline, "actions_context", return_value=self.revision), patch.object(pipeline, "candidate_run") as candidate, patch.object(pipeline, "dispatch_and_wait") as dispatch:
                     with self.assertRaisesRegex(ValueError, "explicitly unchecking"):
-                        pipeline.run_step(step, "123", "latest", False)
+                        pipeline.run_step(step, "123", False)
                     candidate.assert_not_called()
                     dispatch.assert_not_called()
 
     def test_pipeline_passes_the_same_original_candidate_to_each_formal_child(self):
         event = self.root / "event.json"
-        event.write_text(json.dumps({"inputs": {"dry_run": "false", "candidate_run_id": "123"}}))
+        event.write_text(json.dumps({"inputs": {"dry_run": "false", "candidate_run_id": "999"}}))
         env = {"GITHUB_WORKFLOW_REF": actions.RELEASE_ALL_REF, "GITHUB_EVENT_PATH": str(event), "GITHUB_RUN_ID": "789"}
         posts = []
         children = {}
@@ -1324,13 +1359,17 @@ class ReleaseTests(unittest.TestCase):
                 return {"workflow_run_id": run_id}
             return children[path]
 
-        with patch.dict(os.environ, env), patch.object(pipeline, "actions_context", return_value=self.revision), patch.object(pipeline, "candidate_run") as candidate, patch.object(pipeline, "github", side_effect=api), patch.object(pipeline, "summary"):
+        def resolve(run_id):
+            if str(run_id) in ("123", "999"):
+                return {"id": 123}
+            return {"id": int(run_id)}
+
+        with patch.dict(os.environ, env), patch.object(pipeline, "actions_context", return_value=self.revision), patch.object(pipeline, "candidate_run", side_effect=resolve), patch.object(pipeline, "github", side_effect=api), patch.object(pipeline, "summary"):
             for index, step in enumerate(("preview", "publish", "finalize", "check"), start=457):
-                self.assertEqual(pipeline.run_step(step, "123", "latest", True), str(index))
+                self.assertEqual(pipeline.run_step(step, "123", False), str(index))
             with self.assertRaisesRegex(ValueError, "candidate differs"):
-                pipeline.run_step("finalize", "999", "latest", True)
-        self.assertEqual([call.args for call in candidate.call_args_list], [("123",)] * 4)
-        expected = {"candidate_run_id": "123", "recover_candidate": "true", "expected_revision": self.revision}
+                pipeline.run_step("finalize", "888", False)
+        expected = {"candidate_run_id": "123", "expected_revision": self.revision}
         self.assertEqual(posts, [
             ("actions/workflows/release-publish.yml/dispatches", {"ref": "main", "inputs": {**expected, "pipeline_key": f"release-789-{step}", "operation": step}})
             for step in ("preview", "publish", "finalize")
@@ -1349,16 +1388,16 @@ class ReleaseTests(unittest.TestCase):
         def channel(name, *_args):
             if name == self.meta["runtime"]["name"] and actions.time.monotonic() < 305:
                 return {}
-            return {"next": self.version}
+            return {self.channel: self.version}
 
         with self.registry_clock() as sleep, patch.object(actions, "validate", return_value=self.candidate), patch.object(actions, "public_package", side_effect=package), patch.object(actions, "check_channel", side_effect=channel), patch.object(actions, "verify_public_bytes") as verify, patch.object(actions, "draft_release", return_value=draft), patch.object(actions, "check_tag", return_value=True), patch.object(actions, "summary"):
             actions.finalize(self.directory, "123")
         self.assertEqual(sum(call.args[0] for call in sleep.call_args_list), 305)
-        verify.assert_called_once_with(self.directory, self.meta, channel="next")
+        verify.assert_called_once_with(self.directory, self.meta, channel=self.channel)
 
     def test_finalization_times_out_without_publishing_github(self):
         runtime = self.meta["runtime"]["name"]
-        with self.registry_clock() as sleep, patch.object(actions, "validate", return_value=self.candidate), patch.object(actions, "public_package", side_effect=lambda entry: None if entry["name"] == runtime else True), patch.object(actions, "check_channel", side_effect=lambda name, *_: {"next": self.version} if name == runtime else {}), patch.object(actions, "draft_release") as draft, patch.object(actions, "summary"):
+        with self.registry_clock() as sleep, patch.object(actions, "validate", return_value=self.candidate), patch.object(actions, "public_package", side_effect=lambda entry: None if entry["name"] == runtime else True), patch.object(actions, "check_channel", side_effect=lambda name, *_: {self.channel: self.version} if name == runtime else {}), patch.object(actions, "draft_release") as draft, patch.object(actions, "summary"):
             with self.assertRaisesRegex(ValueError, r"agent-job-relay-runtime@.*metadata unavailable"):
                 actions.finalize(self.directory, "123")
         self.assertEqual(sum(call.args[0] for call in sleep.call_args_list), actions.REGISTRY_METADATA_TIMEOUT)
@@ -1372,8 +1411,70 @@ class ReleaseTests(unittest.TestCase):
     def test_prepare_refuses_a_partially_published_version_before_any_build(self):
         with patch.object(actions, "actions_context", return_value=self.revision), patch.object(actions, "github", return_value={"full_name": actions.REPOSITORY}), patch.object(actions, "check_tag", return_value=False), patch.object(actions, "github_list", return_value=[]), patch.object(actions, "registry_version", return_value={}), patch.object(actions, "command") as command:
             with self.assertRaisesRegex(ValueError, "original candidate_run_id"):
-                actions.prepare()
+                actions.prepare(pre_release=self.prerelease)
         command.assert_not_called()
+
+    def test_prerelease_auto_increment_and_finalizer_workflow(self):
+        repo = {"full_name": actions.REPOSITORY, "permissions": {"push": True}}
+        # 1. No existing RC -> 0.7.0-rc1.
+        with patch.object(finalizer, "capture", side_effect=[b"", b""]), patch.object(finalizer, "github", side_effect=[repo, [], []]), patch.object(finalizer, "registry_versions", return_value={"0.6.0"}):
+            self.assertEqual(finalizer.next_prerelease_version("0.7.0", self.root), "0.7.0-rc1")
+        # 2. Existing rc1..rc10 across local/remote/releases/npm -> numeric increment to rc11.
+        with patch.object(finalizer, "capture", side_effect=[b"", b"v0.7.0-rc2\n"]), patch.object(finalizer, "github", side_effect=[repo, [{"ref": "refs/tags/v0.7.0-rc9"}], [{"tag_name": "v0.7.0-rc10"}]]), patch.object(finalizer, "registry_versions", return_value={"0.7.0-rc3"}):
+            self.assertEqual(finalizer.next_prerelease_version("0.7.0", self.root), "0.7.0-rc11")
+        # 3. Existing stable base version in any inventory refuses pre-release.
+        for source in ("local", "remote", "release", "npm"):
+            with self.subTest(source=source):
+                local = [b"v0.7.0\n"] if source == "local" else [b"", b""]
+                gh = [repo, [{"ref": "refs/tags/v0.7.0"}] if source == "remote" else [], [{"tag_name": "v0.7.0"}] if source == "release" else []]
+                npm = {"0.7.0"} if source == "npm" else set()
+                with patch.object(finalizer, "capture", side_effect=local), patch.object(finalizer, "github", side_effect=gh), patch.object(finalizer, "registry_versions", return_value=npm):
+                    with self.assertRaisesRegex(ValueError, "already"):
+                        finalizer.next_prerelease_version("0.7.0", self.root)
+        # 4. Passing -rcN together with --pre-release is refused.
+        with self.assertRaisesRegex(ValueError, "base x.y.z"):
+            finalizer.next_prerelease_version("0.7.0-rc1", self.root)
+        # 5. End-to-end finalize(--version 98.7.6, pre_release=True) writes 98.7.6-rc1 and ## 98.7.6-rc1 (date),
+        #    then rerunning finalize(pre_release=True) without --version after rc1 is published advances to 98.7.6-rc2.
+        path, _ = self.pending_notes()
+        with patch.object(finalizer, "next_prerelease_version", return_value="98.7.6-rc1"), patch.object(finalizer, "check_available"), patch.object(finalizer, "source_snapshot", return_value=b"same"), patch.object(finalizer, "run_checks"), patch("builtins.print"):
+            finalizer.finalize(self.root, "2026-12-29", "98.7.6", pre_release=True)
+        self.assertEqual(metadata.source_metadata(self.root)["version"], "98.7.6-rc1")
+        self.assertIn("## 98.7.6-rc1 (2026-12-29)", path.read_text())
+        path.write_text(path.read_text().replace("## [Unreleased]\n", "## [Unreleased]\n\n### Fixed\n\n- Second RC fix.\n", 1))
+        with patch.object(finalizer, "next_prerelease_version", return_value="98.7.6-rc2") as next_rc, patch.object(finalizer, "check_available"), patch.object(finalizer, "source_snapshot", return_value=b"same"), patch.object(finalizer, "run_checks"), patch("builtins.print"):
+            finalizer.finalize(self.root, "2026-12-29", None, pre_release=True)
+        next_rc.assert_called_with("98.7.6", self.root)
+        self.assertEqual(metadata.source_metadata(self.root)["version"], "98.7.6-rc2")
+        self.assertIn("## 98.7.6-rc2 (2026-12-29)", path.read_text())
+        self.assertIn("## 98.7.6-rc1 (2026-12-29)", path.read_text())
+
+    def test_prerelease_channel_alignment_and_semver_ordering(self):
+        # Channel progression allows rc1 -> rc2 -> rc10 -> stable and refuses backwards moves.
+        for current, selected, allowed in [
+            ("0.7.0-rc1", "0.7.0-rc2", True),
+            ("0.7.0-rc2", "0.7.0-rc10", True),
+            ("0.7.0-rc10", "0.7.0", True),
+            ("0.7.0-rc2", "0.7.0-rc1", False),
+            ("0.7.0-rc10", "0.7.0-rc2", False),
+            ("0.7.0", "0.7.0-rc1", False),
+            ("99.0.0-beta.1", "0.7.0-rc1", False),
+        ]:
+            with self.subTest(current=current, selected=selected), patch.object(actions, "request", return_value={"next": current}):
+                if allowed:
+                    actions.check_channel("agent-job-relay-runtime", "next", selected)
+                else:
+                    with self.assertRaisesRegex(ValueError, "backwards"):
+                        actions.check_channel("agent-job-relay-runtime", "next", selected)
+        # Mismatched pre_release flag vs version is refused before any API/build work.
+        with patch.object(actions, "actions_context", return_value=self.revision), patch.object(actions, "github") as gh:
+            with self.assertRaisesRegex(ValueError, "pre_release"):
+                actions.prepare(pre_release=not self.prerelease)
+            gh.assert_not_called()
+        # Preparing an RC is also refused when its stable base version is already published.
+        with patch.object(actions, "actions_context", return_value=self.revision), patch.object(actions, "source_metadata", return_value={"version": "0.7.0-rc1", "tag": "v0.7.0-rc1", "notes": "- rc\n"}), patch.object(actions, "github", side_effect=[{"full_name": actions.REPOSITORY}, {"object": {"type": "commit", "sha": self.revision}}]), patch.object(actions, "check_tag", return_value=False), patch.object(actions, "github_list", return_value=[]), patch.object(actions, "registry_version", return_value=None):
+            with self.assertRaisesRegex(ValueError, "Stable version 0.7.0"):
+                actions.prepare(pre_release=True)
 
 
 @unittest.skipUnless(sys.platform == "linux", "Linux executable mapping fixture")

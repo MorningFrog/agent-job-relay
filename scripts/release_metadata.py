@@ -21,19 +21,71 @@ def require(condition, message):
         raise ValueError(message)
 
 
+VERSION_RE = re.compile(r"^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-rc([1-9][0-9]*))?$")
+STABLE_VERSION_RE = re.compile(r"^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$")
+SEMVER_RE = re.compile(r"^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$")
+
+
 def version(root=REPO):
     value = tomllib.loads((root / "Cargo.toml").read_text())["package"]["version"]
     return validate_version(value)
 
 
 def validate_version(value):
-    require(isinstance(value, str) and re.fullmatch(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)", value), "Release version must be numeric x.y.z")
+    require(isinstance(value, str) and VERSION_RE.fullmatch(value) is not None, "Release version must be numeric x.y.z or pre-release x.y.z-rcN")
     return value
 
 
+def parse_version(value):
+    validate_version(value)
+    major, minor, patch, rc = VERSION_RE.fullmatch(value).groups()
+    return int(major), int(minor), int(patch), int(rc) if rc is not None else None
+
+
+def core_version(value):
+    major, minor, patch, _ = parse_version(value)
+    return major, minor, patch
+
+
+def base_version(value):
+    major, minor, patch, _ = parse_version(value)
+    return f"{major}.{minor}.{patch}"
+
+
+def is_prerelease(value):
+    return parse_version(value)[3] is not None
+
+
+def semver_sort_key(value):
+    if not isinstance(value, str):
+        return None
+    match = SEMVER_RE.fullmatch(value)
+    if match is None:
+        return None
+    core = (int(match[1]), int(match[2]), int(match[3]))
+    prerelease = match[4]
+    if prerelease is None:
+        return (core, 1, ())
+    parts = []
+    for identifier in prerelease.split("."):
+        if not identifier:
+            return None
+        if identifier.isdigit():
+            if len(identifier) > 1 and identifier.startswith("0"):
+                return None
+            parts.append((0, int(identifier), "", 0))
+        else:
+            alpha_num = re.fullmatch(r"([A-Za-z-]+)([1-9][0-9]*)", identifier)
+            if alpha_num is not None:
+                parts.append((1, 0, alpha_num[1], int(alpha_num[2])))
+            else:
+                parts.append((1, 0, identifier, -1))
+    return (core, 0, tuple(parts))
+
+
 def changelog_notes(text, selected, *, allow_unreleased=False):
-    # Keep historical headings readable; new entries use Keep a Changelog syntax.
-    headers = list(re.finditer(r"^## (?:\[)?(\d+\.\d+\.\d+)(?:\])?(?=\s|$)[^\n]*$", text, re.M))
+    # Support current `## x.y.z (YYYY-MM-DD)` / `## x.y.z-rcN (YYYY-MM-DD)` and legacy bracketed headings.
+    headers = list(re.finditer(r"^## (?:\[)?(\d+\.\d+\.\d+(?:-rc[1-9]\d*)?)(?:\])?(?=\s|$)[^\n]*$", text, re.M))
     matches = [h for h in headers if h[1] == selected]
     if not matches and allow_unreleased:
         matches = list(re.finditer(r"^## \[Unreleased\][ \t]*$", text, re.M))
@@ -53,6 +105,7 @@ def changelog_notes(text, selected, *, allow_unreleased=False):
 
 
 def finalized_changelog(text, selected, release_date):
+    validate_version(selected)
     require(re.fullmatch(r"\d{4}-\d{2}-\d{2}", release_date) and date.fromisoformat(release_date).isoformat() == release_date, "Release date must be YYYY-MM-DD")
     headings = list(re.finditer(r"^## [^\r\n]*", text, re.M))
     pending = [h for h in headings if h[0].strip() == "## [Unreleased]"]
@@ -62,13 +115,13 @@ def finalized_changelog(text, selected, release_date):
     existing = [h for h in headings if re.match(rf"^## \[?{re.escape(selected)}\]?(?=\s|$)", h[0])]
     if existing:
         require(len(existing) == 1 and not text[heading.end():end].strip(), "Refusing to merge Unreleased changes into an existing version")
-        match = re.fullmatch(rf"## \[{re.escape(selected)}\] - (\d{{4}}-\d{{2}}-\d{{2}})", existing[0][0])
-        require(match is not None, "Existing release heading must have a finalized date")
+        match = re.fullmatch(rf"## {re.escape(selected)} \((\d{{4}}-\d{{2}}-\d{{2}})\)", existing[0][0])
+        require(match is not None, "Existing release heading must use `## <version> (YYYY-MM-DD)` format")
         date.fromisoformat(match[1])
         changelog_notes(text, selected)
         return text
     newline = "\r\n" if text[heading.end():].startswith("\r\n") else "\n"
-    result = text[:heading.end()] + newline * 2 + f"## [{selected}] - {release_date}" + text[heading.end():]
+    result = text[:heading.end()] + newline * 2 + f"## {selected} ({release_date})" + text[heading.end():]
     changelog_notes(result, selected)
     return result
 
@@ -216,6 +269,10 @@ def seal_candidate(directory, channel, repository, revision, run_id, root=REPO):
     meta = check_candidate(directory, root)
     require(meta["platforms"] == ["linux-x64", "win32-x64"], "Actions releases require both tested native platforms")
     require(channel in ("next", "latest") and re.fullmatch(r"[0-9a-f]{40}", revision) and str(run_id).isdigit(), "Invalid candidate identity")
+    if is_prerelease(meta["version"]):
+        require(channel == "next", "Pre-release versions must use the pre-release (next) channel, never latest")
+    else:
+        require(channel == "latest", "Pre-release (next) channel requires a x.y.z-rcN version")
     require(not (directory / "candidate.json").exists(), "Candidate is already sealed")
     notes = release_notes(meta, root)
     (directory / "release-notes.md").write_text(notes)
@@ -234,6 +291,7 @@ def validate_promotion(directory, run, repository, revision, run_id, root=REPO):
     require(run["head_sha"] == revision and str(run["id"]) == str(run_id), "Candidate run/source commit mismatch; run a fresh dry-run after source changes")
     require(candidate.get("format") == 1 and candidate["workflow"] == run["path"] and candidate["repository"] == repository and candidate["revision"] == revision and candidate["run_id"] == str(run_id), "Candidate manifest/run mismatch")
     require(candidate["version"] == meta["version"] and candidate["channel"] in ("next", "latest"), "Candidate version/channel mismatch")
+    require(not is_prerelease(candidate["version"]) or candidate["channel"] == "next", "Pre-release candidate cannot target the latest channel")
     require(meta["platforms"] == ["linux-x64", "win32-x64"], "Candidate lacks a tested native platform")
     require(candidate["assets"] == {p.name: sha256(p) for p in directory.iterdir() if p.name not in ("SHA256SUMS", "candidate.json")}, "Sealed candidate asset inventory mismatch")
     return candidate

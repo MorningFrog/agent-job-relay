@@ -51,9 +51,12 @@ pub(super) enum Commands {
         /// Update only the global CLI, without changing host plugins
         #[arg(long)]
         cli_only: bool,
-        /// Select an exact published version instead of latest (no downgrades)
-        #[arg(long)]
+        /// Select an exact published version (x.y.z or x.y.z-rcN) instead of latest (no downgrades)
+        #[arg(long, conflicts_with = "pre_release")]
         to: Option<String>,
+        /// Include pre-release candidates (x.y.z-rcN from the npm next channel)
+        #[arg(long)]
+        pre_release: bool,
     },
     #[command(hide = true)]
     UpdateGuard {

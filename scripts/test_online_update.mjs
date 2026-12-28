@@ -5,7 +5,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { inspectMarketplace, run, updateMarketplace } from "../packages/runtime/update.mjs";
+import { compareVersions, inspectMarketplace, resolveTargetVersion, run, updateMarketplace } from "../packages/runtime/update.mjs";
 
 test("maintenance commands distinguish timeout, output limit and nonzero exit", async () => {
   await assert.rejects(run(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { timeoutMs: 100 }), /timed out after 0\.1 seconds/);
@@ -212,4 +212,41 @@ test("an installation-record symlink cannot authorize marketplace replacement", 
   symlinkSync(target, f.recordPath);
   await assert.rejects(f.inspect(), /installation record.*symbolic links are not accepted/);
   assert.deepEqual(JSON.parse(readFileSync(target, "utf8")), f.record);
+});
+
+test("version comparison and pre-release target resolution order rcN numerically before stable", async () => {
+  const ordered = ["0.6.0", "0.7.0-rc1", "0.7.0-rc2", "0.7.0-rc10", "0.7.0", "0.7.1-rc1"];
+  for (let i = 0; i < ordered.length; i++) {
+    assert.equal(compareVersions(ordered[i], ordered[i]), 0);
+    for (let j = i + 1; j < ordered.length; j++) {
+      assert.equal(compareVersions(ordered[i], ordered[j]), -1);
+      assert.equal(compareVersions(ordered[j], ordered[i]), 1);
+    }
+  }
+  for (const invalid of ["0.7.0-rc0", "0.7.0-rc01", "0.7.0-alpha.1", "v0.7.0", "01.0.0"]) {
+    assert.throws(() => compareVersions(invalid, "0.7.0"), /x\.y\.z-rcN/);
+  }
+  const npm = tags => async args => {
+    if (args[2] === "dist-tags") return JSON.stringify(tags);
+    if (args[1].endsWith("@latest")) return JSON.stringify(tags.latest);
+    throw new Error("unexpected npm lookup");
+  };
+  assert.equal(await resolveTargetVersion({ pre_release: false }, npm({ latest: "0.6.0", next: "0.7.0-rc2" })), "0.6.0");
+  assert.equal(await resolveTargetVersion({ pre_release: true }, npm({ latest: "0.6.0", next: "0.7.0-rc2" })), "0.7.0-rc2");
+  assert.equal(await resolveTargetVersion({ pre_release: true }, npm({ latest: "0.7.0", next: "0.7.0-rc2" })), "0.7.0");
+  assert.equal(await resolveTargetVersion({ pre_release: true }, npm({ latest: "0.6.0" })), "0.6.0");
+  assert.equal(await resolveTargetVersion({ pre_release: true }, npm({ next: "0.7.0-rc10" })), "0.7.0-rc10");
+  assert.equal(await resolveTargetVersion({ to: "0.7.0-rc1" }, npm({})), "0.7.0-rc1");
+  await assert.rejects(resolveTargetVersion({ pre_release: true }, async () => ""), /empty response/);
+  await assert.rejects(resolveTargetVersion({ pre_release: true }, npm({ latest: "0.6.0", next: "0.7.0-beta.1" })), /Unsupported npm next/);
+});
+
+test("marketplace inspection and installation accept canonical -rcN pre-release tags", async t => {
+  const f = marketplaceFixture(t);
+  writeFileSync(f.descriptor, JSON.stringify({ version: "0.7.0-rc1" }));
+  f.git("add", "plugins/chatgpt/.codex-plugin/plugin.json");
+  f.git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false", "commit", "--quiet", "-m", "test: rc1");
+  f.git("-c", "tag.gpgsign=false", "tag", "v0.7.0-rc1");
+  writeFileSync(f.recordPath, JSON.stringify({ ...f.record, ref_name: "v0.7.0-rc1", revision: f.git("rev-parse", "HEAD") }));
+  assert.deepEqual(await f.inspect(), { version: "0.7.0-rc1", root: f.root });
 });

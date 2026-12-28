@@ -25,7 +25,11 @@ impl Rig {
         // Exercise two real native processes with the same schema/IPC behavior.
         // Only the older fixture's fixed-width package version is changed.
         let current = env!("CARGO_PKG_VERSION").as_bytes();
-        let older = format!("0.0.{}", "0".repeat(current.len() - 4));
+        let older = if current.len() == 5 {
+            "0.0.0".to_string()
+        } else {
+            format!("0.0.1{}", "0".repeat(current.len() - 5))
+        };
         let mut bytes = std::fs::read(env!("CARGO_BIN_EXE_agent-job-relay")).unwrap();
         let mut replaced = 0;
         let mut offset = 0;

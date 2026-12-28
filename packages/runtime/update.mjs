@@ -15,15 +15,57 @@ const repository = "https://github.com/MorningFrog/agent-job-relay.git";
 const marketplaceRecord = ".codex-marketplace-install.json";
 const selector = "agent-job-relay@agent-job-relay";
 const packageName = "agent-job-relay-runtime";
-const versionPattern = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
+const versionPattern = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-rc([1-9]\d*))?$/;
 const running = new Set();
 let interrupted = false;
 
+function parseVersion(value) {
+  if (typeof value !== "string") return null;
+  const match = versionPattern.exec(value);
+  if (!match) return null;
+  return {
+    core: [BigInt(match[1]), BigInt(match[2]), BigInt(match[3])],
+    stable: match[4] === undefined,
+    rc: match[4] === undefined ? 0n : BigInt(match[4]),
+  };
+}
+
 export function compareVersions(a, b) {
-  if (![a, b].every(v => typeof v === "string" && versionPattern.test(v))) throw new Error("Expected a published numeric x.y.z version");
-  const x = a.split(".").map(BigInt), y = b.split(".").map(BigInt);
-  for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] > y[i] ? 1 : -1;
+  const x = parseVersion(a), y = parseVersion(b);
+  if (!x || !y) throw new Error("Expected a published x.y.z or x.y.z-rcN version");
+  for (let i = 0; i < 3; i++) if (x.core[i] !== y.core[i]) return x.core[i] > y.core[i] ? 1 : -1;
+  if (x.stable !== y.stable) return x.stable ? 1 : -1;
+  if (x.rc !== y.rc) return x.rc > y.rc ? 1 : -1;
   return 0;
+}
+
+function parseJson(raw, context) {
+  if (!raw) throw new Error(`${context} returned an empty response`);
+  try { return JSON.parse(raw); }
+  catch { throw new Error(`${context} returned invalid JSON`); }
+}
+
+export async function resolveTargetVersion(request, npmRun) {
+  if (request.to) {
+    if (!parseVersion(request.to)) throw new Error("Expected a published x.y.z or x.y.z-rcN version");
+    return request.to;
+  }
+  if (request.pre_release) {
+    const tags = parseJson(await npmRun(["view", packageName, "dist-tags", "--json", `--registry=${registry}`]), "npm dist-tags lookup");
+    if (!tags || typeof tags !== "object" || Array.isArray(tags)) throw new Error("npm returned an unsupported dist-tags response");
+    const candidates = [];
+    for (const channel of ["latest", "next"]) {
+      const value = tags[channel];
+      if (value === undefined || value === null) continue;
+      if (!parseVersion(value)) throw new Error(`Unsupported npm ${channel} dist-tag version: ${JSON.stringify(value)}`);
+      candidates.push(value);
+    }
+    if (!candidates.length) throw new Error("No published release or pre-release version found on npm");
+    return candidates.reduce((best, current) => compareVersions(current, best) > 0 ? current : best);
+  }
+  const latest = parseJson(await npmRun(["view", `${packageName}@latest`, "version", "--json", `--registry=${registry}`]), "npm latest version lookup");
+  if (!parseVersion(latest)) throw new Error(`Unsupported npm latest version: ${JSON.stringify(latest)}`);
+  return latest;
 }
 
 function executable(name) {
@@ -330,12 +372,19 @@ async function updateInner(request) {
     if (!["runtime_pending", "runtime_verified", "removing_marketplace", "marketplace_removed", "adding_marketplace", "marketplace_added", "installing_plugin", "plugin_verified", "complete"].includes(previous.stage)) throw new Error("Unknown update journal stage; inspect it before retrying");
   }
   const pending = previous && previous.stage !== "complete";
+  const requestedPreRelease = Boolean(request.pre_release);
   if (pending && JSON.stringify(previous.hostTarget) !== JSON.stringify(hostTarget)) throw new Error("The unfinished update belongs to a different Codex executable or CODEX_HOME; restore the original host selection before retrying");
-  if (pending && (previous.cliOnly !== request.cli_only || request.to && request.to !== previous.target)) throw new Error("An unfinished update exists. Repeat the original options to finish forward");
-  const target = pending ? previous.target : request.to ?? JSON.parse(await npmRun(["view", `${packageName}@latest`, "version", "--json", `--registry=${registry}`]));
-  if (compareVersions(target, originalVersion) < 0) throw new Error("The selected version is older than this CLI; downgrade refused. Use --to <newer-published-version> when testing a development build");
+  if (pending && (previous.cliOnly !== request.cli_only || Boolean(previous.preRelease) !== requestedPreRelease || request.to && request.to !== previous.target)) throw new Error("An unfinished update exists. Repeat the original options to finish forward");
+  const target = pending ? previous.target : await resolveTargetVersion(request, npmRun);
+  if (compareVersions(target, originalVersion) < 0) {
+    const installed = parseVersion(originalVersion);
+    if (!requestedPreRelease && !request.to && installed && !installed.stable) {
+      throw new Error(`Installed CLI (${originalVersion}) is a pre-release ahead of latest (${target}); downgrade refused. Use --pre-release to check pre-releases or wait for the stable release`);
+    }
+    throw new Error(`The selected version (${target}) is older than this CLI (${originalVersion}); downgrade refused. Use --to <newer-published-version> when testing a development build`);
+  }
   // Resolve an explicit version too, before any host/runtime mutation.
-  if (JSON.parse(await npmRun(["view", `${packageName}@${target}`, "version", "--json", `--registry=${registry}`])) !== target) throw new Error("Requested npm version could not be resolved exactly");
+  if (parseJson(await npmRun(["view", `${packageName}@${target}`, "version", "--json", `--registry=${registry}`]), `npm version lookup for ${packageName}@${target}`) !== target) throw new Error("Requested npm version could not be resolved exactly");
   const before = codex ? await inspectMarketplace(codex) : null;
   if (before && compareVersions(target, before.version) < 0) throw new Error("Marketplace is newer than the selected runtime; downgrade refused");
   const plugin = codex ? await installedPlugin(codex) : null;
@@ -354,7 +403,7 @@ async function updateInner(request) {
       daemonUpgrade ||= health.version !== target;
     }
   }
-  const plan = { version: target, cli: target !== originalVersion ? "update" : "current", plugin: codex ? "install/refresh matching ChatGPT Desktop/Codex plugin" : "unchanged", profiles, data: "preserved", daemon: daemonUpgrade ? "upgrade older online daemon" : "restart online daemon when applying changes", resumed_update: Boolean(pending), changed: !unchanged || daemonUpgrade };
+  const plan = { version: target, pre_release: !parseVersion(target).stable, cli: target !== originalVersion ? "update" : "current", plugin: codex ? "install/refresh matching ChatGPT Desktop/Codex plugin" : "unchanged", profiles, data: "preserved", daemon: daemonUpgrade ? "upgrade older online daemon" : "restart online daemon when applying changes", resumed_update: Boolean(pending), changed: !unchanged || daemonUpgrade };
   if (unchanged && !daemonUpgrade) { console.log(JSON.stringify({ mode: request.dry_run ? "dry_run" : "applied", ...plan }, null, 2)); return; }
   const temp = mkdtempSync(join(tmpdir(), "ajr-update-"));
   const helper = join(temp, process.platform === "win32" ? "agent-job-relay.exe" : "agent-job-relay");
@@ -363,7 +412,7 @@ async function updateInner(request) {
   let fencing, installedImage = originalImage, installedVersion = originalVersion;
   let recorded = Boolean(pending);
   const record = stage => {
-    const data = { format: 1, packageRoot, prefix, hostTarget, target, cliOnly: request.cli_only, enabled, beforeMarketplace: pending ? previous.beforeMarketplace : before, stage };
+    const data = { format: 1, packageRoot, prefix, hostTarget, target, cliOnly: request.cli_only, preRelease: requestedPreRelease, enabled, beforeMarketplace: pending ? previous.beforeMarketplace : before, stage };
     writeJournal(journal, data);
     recorded = true;
   };

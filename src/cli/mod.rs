@@ -86,6 +86,7 @@ pub(super) async fn run() -> Result<()> {
             dry_run,
             cli_only,
             to,
+            pre_release,
         } => {
             anyhow::ensure!(
                 std::env::var_os("AJR_NPM_LAUNCHER").is_some(),
@@ -99,7 +100,7 @@ pub(super) async fn run() -> Result<()> {
                 .await?;
             println!(
                 "{}",
-                serde_json::json!({"operation":"online_update","dry_run":dry_run,"cli_only":cli_only,"to":to,"state_dir":config.root})
+                serde_json::json!({"operation":"online_update","dry_run":dry_run,"cli_only":cli_only,"to":to,"pre_release":pre_release,"state_dir":config.root})
             );
             return Ok(());
         }

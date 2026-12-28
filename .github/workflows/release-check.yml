@@ -4,13 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       candidate_run_id:
-        description: Original successful Prepare Release Run ID
+        description: Original Release All or Prepare Release Run ID
         required: true
         type: string
-      recover_candidate:
-        description: Allow only release-tooling or documentation repairs since preparation
-        type: boolean
-        default: false
       pipeline_key:
         description: Internal Release All correlation key
         type: string
@@ -25,7 +21,6 @@ permissions:
 env:
   PYTHONDONTWRITEBYTECODE: '1'
   CANDIDATE_RUN_ID: ${{ inputs.candidate_run_id }}
-  RECOVER_CANDIDATE: ${{ inputs.recover_candidate }}
   EXPECTED_RELEASE_REVISION: ${{ inputs.expected_revision }}
 concurrency:
   group: agent-job-relay-check-${{ inputs.candidate_run_id }}

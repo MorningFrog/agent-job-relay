@@ -65,7 +65,7 @@ async def run(binary, codex, marketplace=None, registry=None):
         prefix = root / "global"
         env["npm_config_prefix"] = str(prefix)
         selected = json.loads((plugin / ".codex-plugin/plugin.json").read_text())["version"]
-        if tuple(map(int, selected.split("."))) >= (0, 1, 14):
+        if tuple(map(int, selected.split("-", 1)[0].split("."))) >= (0, 1, 14):
             missing_env = {**env, "PATH": ""}
             missing = subprocess.run(["/bin/sh", plugin / "relay", "--version"], env=missing_env, capture_output=True, text=True, timeout=5)
             if missing.returncode != 1 or "Install the CLI first" not in missing.stderr or state.exists():

@@ -20,6 +20,7 @@ from urllib.request import Request, urlopen
 sys.dont_write_bytecode = True
 from check_codex_plugin import run as check_codex
 from check_online_update import check_online_update
+from release_metadata import core_version, is_prerelease
 
 REPO = Path(__file__).resolve().parents[1]
 
@@ -88,7 +89,8 @@ def main():
             path = unquote(self.path.split("?", 1)[0]).strip("/")
             if path == entry["name"]:
                 data = {**package, "dist": {"tarball": f"http://127.0.0.1:{self.server.server_port}/{entry['tarball']}", "integrity": entry["integrity"]}}
-                content = json.dumps({"name": entry["name"], "dist-tags": {"latest": entry["version"]}, "versions": {entry["version"]: data}}).encode()
+                dist_tags = {"next": entry["version"]} if is_prerelease(entry["version"]) else {"latest": entry["version"]}
+                content = json.dumps({"name": entry["name"], "dist-tags": dist_tags, "versions": {entry["version"]: data}}).encode()
                 mime = "application/json"
             elif path == tarball.name:
                 content, mime = tarball.read_bytes(), "application/octet-stream"
@@ -135,7 +137,7 @@ def main():
         command(["npm", "install", "--prefix", installed, "--ignore-scripts", "--no-audit", "--no-fund", "--registry=https://registry.npmjs.org", tarball], "npm-install")
         if command(["node", cli, "--version"], "version").strip() != f"agent-job-relay {meta['version']}":
             raise RuntimeError("installed native version mismatch")
-        short_cli = tuple(map(int, meta["version"].split("."))) >= (0, 1, 11)
+        short_cli = core_version(meta["version"]) >= (0, 1, 11)
         if short_cli:
             prefix = root / "global"
             command(["npm", "install", "--global", "--prefix", prefix, "--ignore-scripts", "--no-audit", "--no-fund", tarball], "npm-global-install")
@@ -164,7 +166,7 @@ def main():
             if shared["job_id"] != short_job_id or shared["status"] != "completed" or shared["exit_code"] != 0:
                 raise RuntimeError("short command did not share the plugin profile")
             check_ui(["ajr"], short_job_id, "short-ui")
-            if tuple(map(int, meta["version"].split("."))) >= (0, 1, 14):
+            if core_version(meta["version"]) >= (0, 1, 14):
                 online_update = check_online_update(root, prefix, env, meta, url, command, short_job_id)
         # Exercise profile persistence after moving the installed npm payload.
         job_id = json.loads(command(["node", cli, "start", "--cwd", home, "--", "/usr/bin/printf", "packaged-runtime"], "start"))["job"]["job_id"]
@@ -175,7 +177,7 @@ def main():
         if status["status"] != "completed" or status["exit_code"] != 0:
             raise RuntimeError("relocation did not retain original job history")
         bundled_ui = False
-        if tuple(map(int, meta["version"].split("."))) >= (0, 1, 10):
+        if core_version(meta["version"]) >= (0, 1, 10):
             check_ui(["node", moved / "cli.mjs"], job_id, "relocated-ui")
             bundled_ui = True
         command(["node", moved / "cli.mjs", "daemon", "stop"], "stop")

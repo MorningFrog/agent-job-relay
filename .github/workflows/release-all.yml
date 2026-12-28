@@ -1,5 +1,5 @@
 name: Release All
-run-name: Release All (${{ github.event.inputs.dry_run == 'false' && 'publish' || 'dry-run' }})
+run-name: Release All (${{ github.event.inputs.dry_run == 'false' && 'publish' || 'dry-run' }}${{ github.event.inputs.pre_release == 'true' && ', pre-release' || '' }})
 on:
   workflow_dispatch:
     inputs:
@@ -8,16 +8,11 @@ on:
         type: boolean
         default: true
       candidate_run_id:
-        description: Reuse an original candidate; leave empty only for a new unused version
+        description: Reuse an original Release All or Prepare Release Run ID; leave empty only for a new unused version
         type: string
         default: ''
-      channel:
-        description: Used only when preparing a new candidate
-        type: choice
-        default: latest
-        options: [latest, next]
-      recover_candidate:
-        description: Allow release-tooling/documentation repairs for the reused candidate
+      pre_release:
+        description: Prepare a pre-release candidate (x.y.z-rcN) for npm next and GitHub pre-release (used only when preparing a new candidate)
         type: boolean
         default: false
 permissions:
@@ -25,8 +20,7 @@ permissions:
   actions: write
 env:
   PYTHONDONTWRITEBYTECODE: '1'
-  RELEASE_CHANNEL: ${{ inputs.channel }}
-  RECOVER_CANDIDATE: ${{ inputs.recover_candidate }}
+  PRE_RELEASE: ${{ inputs.pre_release }}
 concurrency:
   # Different from child workflows: holding their lock here would deadlock them.
   group: agent-job-relay-pipeline

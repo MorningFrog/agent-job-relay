@@ -39,14 +39,56 @@ struct Bundle {
     files: BTreeMap<String, String>,
 }
 
-pub(crate) fn version(value: &str) -> Result<[u64; 3]> {
-    let parts: Vec<_> = value
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct Version {
+    major: u64,
+    minor: u64,
+    patch: u64,
+    // Pre-release candidates (stable=false) sort before their matching stable release (stable=true).
+    stable: bool,
+    rc: u64,
+}
+
+pub(crate) fn version(value: &str) -> Result<Version> {
+    let (core, rc) = match value.split_once('-') {
+        Some((core, suffix)) => {
+            let digits = suffix
+                .strip_prefix("rc")
+                .filter(|part| {
+                    !part.is_empty()
+                        && !part.starts_with('0')
+                        && part.bytes().all(|byte| byte.is_ascii_digit())
+                })
+                .ok_or_else(|| {
+                    anyhow::anyhow!("version pre-release suffix must be -rcN (N >= 1)")
+                })?;
+            let number = digits
+                .parse::<u64>()
+                .map_err(|_| anyhow::anyhow!("version pre-release number is out of range"))?;
+            (core, Some(number))
+        }
+        None => (value, None),
+    };
+    let parts: Vec<_> = core
         .split('.')
-        .map(str::parse::<u64>)
-        .collect::<std::result::Result<_, _>>()?;
-    parts
+        .map(|part| {
+            ensure!(
+                !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit()),
+                "bundle version must have three numeric components"
+            );
+            part.parse::<u64>().map_err(Into::into)
+        })
+        .collect::<Result<_>>()?;
+    let [major, minor, patch]: [u64; 3] = parts
         .try_into()
-        .map_err(|_| anyhow::anyhow!("bundle version must have three numeric components"))
+        .map_err(|_| anyhow::anyhow!("bundle version must have three numeric components"))?;
+    Ok(Version {
+        major,
+        minor,
+        patch,
+        stable: rc.is_none(),
+        rc: rc.unwrap_or(0),
+    })
 }
 fn payload_version(files: &BTreeMap<String, Artifact>) -> Result<String> {
     let manifest: Value = serde_json::from_slice(&files[".codex-plugin/plugin.json"].bytes)?;

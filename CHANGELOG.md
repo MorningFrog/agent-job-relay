@@ -4,7 +4,17 @@ All notable changes to AgentJobRelay are documented in this file. The format fol
 
 ## [Unreleased]
 
-## [0.6.0] - 2026-12-28
+### Added
+
+- Pre-release update support (`ajr update --pre-release` and `--to <x.y.z-rcN>`): install release candidates from npm's `next` channel (always preferring a newer stable release over an older RC), with `-rcN` semver support across CLI updates, daemon handover, and Codex marketplace installation.
+- Pre-release preparation and publishing (`scripts/finalize_release.py --pre-release` and the **Release All** / **Prepare Release** `pre_release` option): automatically increment `rc` numbers (`x.y.z-rc1`, `x.y.z-rc2`, ...) from existing tags, GitHub releases, and npm versions, and publish to npm `next` and GitHub Pre-releases using `CHANGELOG.md` notes.
+
+### Changed
+
+- **Release All** and standalone release workflows now enable allowlisted release-tooling/documentation candidate recovery automatically (removing the `recover_candidate` toggle) and accept either a **Release All** or **Prepare Release** Run ID in `candidate_run_id`.
+- Standardized `CHANGELOG.md` section headings to `## <version> (<YYYY-MM-DD>)`.
+
+## 0.6.0 (2026-12-28)
 
 ### Added
 
@@ -14,7 +24,7 @@ All notable changes to AgentJobRelay are documented in this file. The format fol
 
 - Task databases upgrade to SQLite schema v19. Finish older runs before upgrading. Earlier runtimes cannot reopen the upgraded database.
 
-## [0.5.0] - 2026-12-26
+## 0.5.0 (2026-12-26)
 
 ### Added
 
@@ -26,7 +36,7 @@ All notable changes to AgentJobRelay are documented in this file. The format fol
 - GitHub observers share a request limit per profile and host, with priority for workflow status over step details.
 - Task databases upgrade to SQLite schema v18. Finish older runs before upgrading. Earlier runtimes cannot reopen the upgraded database.
 
-## [0.4.1] - 2026-12-26
+## 0.4.1 (2026-12-26)
 
 ### Changed
 
@@ -34,7 +44,7 @@ All notable changes to AgentJobRelay are documented in this file. The format fol
 - Grouping by chat now collapses inactive jobs by default. Expand a chat to review its history, or filter by outcome to show matching jobs.
 - Historical Woodpecker observations now appear under **Other (deprecated)** in the Web UI.
 
-## [0.4.0] - 2026-12-26
+## 0.4.0 (2026-12-26)
 
 ### Added
 
@@ -50,19 +60,19 @@ All notable changes to AgentJobRelay are documented in this file. The format fol
 
 - MCP schemas now distinguish caller and remote launch inputs, shared-host AI bindings and pinned AI follow-ups.
 
-## [0.3.2] - 2026-12-26
+## 0.3.2 (2026-12-26)
 
 ### Fixed
 
 - Codex Persistent mode can wait for background results in the open turn without a Goal pause. After a lost acknowledgement, Relay checks the original chat for an existing notification before retrying on supported Desktop hosts.
 
-## [0.3.1] - 2026-12-25
+## 0.3.1 (2026-12-25)
 
 ### Changed
 
 - The Web UI shows task runtimes and time since the last output in compact units such as `44 m 38 s`.
 
-## [0.3.0] - 2026-12-24
+## 0.3.0 (2026-12-24)
 
 ### Added
 
@@ -73,7 +83,7 @@ All notable changes to AgentJobRelay are documented in this file. The format fol
 - Delegated Codex runs use native reasoning effort and explicit sandbox approval settings. Relay distinguishes commentary, warnings and final answers across multiple turns.
 - Codex users need CLI 0.180.0 or later. Relay checks the installed version before updating and explains how to upgrade Codex first.
 
-## [0.2.0] - 2026-12-22
+## 0.2.0 (2026-12-22)
 
 ### Removed
 
@@ -91,7 +101,7 @@ All notable changes to AgentJobRelay are documented in this file. The format fol
 
 - Opted-in Desktop sessions and Goal waits can continue after Desktop and Codex updates or restarts. Relay verifies the original user and thread and preserves pause consent for the same request and unchanged Goal.
 
-## [0.1.35] - 2026-12-16
+## 0.1.35 (2026-12-16)
 
 ### Added
 
@@ -104,7 +114,7 @@ All notable changes to AgentJobRelay are documented in this file. The format fol
 
 - Antigravity tool denials now surface even when the CLI reports success. Read-only tasks allow Antigravity to activate plan mode. Shared read-only checks describe detected changes without assigning them to the model, and oversized handoffs report their limits.
 
-## [0.1.34] - 2026-12-16
+## 0.1.34 (2026-12-16)
 
 ### Added
 
@@ -116,13 +126,13 @@ All notable changes to AgentJobRelay are documented in this file. The format fol
 - Task and session lists show match counts, offer a single reset action and restore keyboard focus when closing details. Session columns adapt to the space beside the details panel.
 - SQLite storage moves to schema 17. Let active jobs finish before upgrading. Older versions cannot reopen a migrated database.
 
-## [0.1.33] - 2026-12-15
+## 0.1.33 (2026-12-15)
 
 ### Fixed
 
 - `ajr update` and `ajr uninstall` now query installed Codex plugins only in the AgentJobRelay marketplace so an unrelated marketplace cannot stall that check.
 
-## [0.1.32] - 2026-12-15
+## 0.1.32 (2026-12-15)
 
 ### Added
 
@@ -138,7 +148,7 @@ All notable changes to AgentJobRelay are documented in this file. The format fol
 
 - **Goal waits across in-place Codex updates:** Desktop Goal waits now continue using the updated Codex executable at the same canonical path, retrying brief gaps before restoration while preserving the original request and pause approval.
 
-## [0.1.31] - 2026-12-03
+## 0.1.31 (2026-12-03)
 
 ### Changed
 
@@ -149,7 +159,7 @@ All notable changes to AgentJobRelay are documented in this file. The format fol
 - **Online maintenance diagnostics:** Report command timeouts, signals, and excessive output clearly; interrupted marketplace downloads now print the exact release-tag command to finish a slow fetch before resuming `ajr update`.
 - **Release tarball retries:** Release finalization and verification retry tarball downloads while npm propagates newly published packages, still requiring an exact digest match.
 
-## [0.1.30] - 2026-12-02
+## 0.1.30 (2026-12-02)
 
 ### Added
 
@@ -166,13 +176,13 @@ All notable changes to AgentJobRelay are documented in this file. The format fol
 
 - Recorded user verification of task continuation on macOS ARM64 with AgentJobRelay 0.1.28.
 
-## [0.1.29] - 2026-12-01
+## 0.1.29 (2026-12-01)
 
 ### Added
 
 - **Codex session manager (experimental):** Event-driven discovery of user Codex sessions (11 states), shared account rate-limit monitoring, opt-in per-session auto-resume policies (default off), a **Codex sessions** Web UI page, eight `codex_*` MCP tools, and SQLite schema v15. Real quota-triggered resume and Desktop owner IPC remain unverified live.
 
-## [0.1.28] - 2026-11-24
+## 0.1.28 (2026-11-24)
 
 ### Changed
 
@@ -183,13 +193,13 @@ All notable changes to AgentJobRelay are documented in this file. The format fol
 
 - **Goal-lifetime pause consent:** Reuse a single default pause approval across the original request and Goal without a cumulative job limit or expiration, while preserving explicitly bounded approvals.
 
-## [0.1.27] - 2026-11-12
+## 0.1.27 (2026-11-12)
 
 ### Fixed
 
 - **Desktop activity envelope compatibility:** Accept both native Desktop `inputText` and normalized `text` activity envelopes so Goal feedback and completion restore reliably once the owning turn finishes.
 
-## [0.1.26] - 2026-11-11
+## 0.1.26 (2026-11-11)
 
 ### Changed
 
@@ -200,7 +210,7 @@ All notable changes to AgentJobRelay are documented in this file. The format fol
 - **Owning-turn idle guard for Goal restoration:** Wait until the originating Desktop host reports that the paused submitting/reporting turn has ended before restoring a Goal for feedback or completion.
 - **OpenCode test readiness:** Wait for isolated OpenCode project bootstrap before package checks create sessions.
 
-## [0.1.25] - 2026-11-11
+## 0.1.25 (2026-11-11)
 
 ### Added
 
@@ -211,7 +221,7 @@ All notable changes to AgentJobRelay are documented in this file. The format fol
 
 - **Unified manual release workflow:** Consolidated manual release operations into one **Release All** workflow with safe dry-run defaults, candidate reuse, and read-only previews.
 
-## [0.1.24] - 2026-11-09
+## 0.1.24 (2026-11-09)
 
 ### Changed
 
@@ -222,7 +232,7 @@ All notable changes to AgentJobRelay are documented in this file. The format fol
 - **Unix maintenance lock release:** Explicitly release completed maintenance locks so inherited child file descriptors cannot briefly block the next maintenance or backup pass.
 - **Windows PATH lookup:** Ignore directories when resolving maintenance executables on `PATH` so a folder named `git` cannot shadow the real Git executable.
 
-## [0.1.23] - 2026-11-06
+## 0.1.23 (2026-11-06)
 
 ### Added
 
@@ -232,13 +242,13 @@ All notable changes to AgentJobRelay are documented in this file. The format fol
 
 - **Cooldown stage retention:** Retain the latest matching stage alert and remote subscription candidate during cooldown or rate limiting, releasing it on later ticks without requiring new output.
 
-## [0.1.22] - 2026-11-03
+## 0.1.22 (2026-11-03)
 
 ### Changed
 
 - **Cleaner Web UI headers:** Replaced cumulative historical reminder cards in task and alert headers with live running and queued counts beside the title plus explicit connection-loss status.
 
-## [0.1.21] - 2026-11-02
+## 0.1.21 (2026-11-02)
 
 ### Added
 
@@ -248,7 +258,7 @@ All notable changes to AgentJobRelay are documented in this file. The format fol
 
 - **Remote launch command visibility:** Display submitted remote launch commands in task details, list previews, and history search, clearly distinguishing local observer and remote execution directories and labeling attach runs that lack command metadata.
 
-## [0.1.20] - 2026-11-02
+## 0.1.20 (2026-11-02)
 
 ### Added
 
@@ -266,7 +276,7 @@ All notable changes to AgentJobRelay are documented in this file. The format fol
 
 - **Post-close Goal rule cleanup:** Allow disabling or removing existing notifying rules after a Goal wait closes while still refusing new or re-enabled notifications.
 
-## [0.1.19] - 2026-11-01
+## 0.1.19 (2026-11-01)
 
 ### Added
 
@@ -278,7 +288,7 @@ All notable changes to AgentJobRelay are documented in this file. The format fol
 
 - **Long-task feedback planning:** Guided Agents to keep useful output captured and plan a few bounded milestone or elapsed-time reports for long jobs, respecting explicit completion-only preferences.
 
-## [0.1.18] - 2026-10-31
+## 0.1.18 (2026-10-31)
 
 ### Added
 
@@ -291,7 +301,7 @@ All notable changes to AgentJobRelay are documented in this file. The format fol
 - **Windows backup locking:** Limited backup file locks to mutable recent-log rings so append-only workload logs stay writable during Windows backups.
 - **Clearer update & schema errors:** Report exact profile and schema versions when active older jobs block migration, and avoid recording incomplete update state when preflight refuses early.
 
-## [0.1.17] - 2026-10-30
+## 0.1.17 (2026-10-30)
 
 ### Added
 
@@ -299,7 +309,7 @@ All notable changes to AgentJobRelay are documented in this file. The format fol
 - **Goal intermediate feedback:** Supported requested mid-run feedback during Goal waits via temporary Goal restoration, bounded alert delivery, and originating native re-pause confirmation (SQLite schema v12, up to 32 cycles per group).
 - **Feedback receipts:** Included read-only rule, source, and target diagnostics in single/batch admission and inspection.
 
-## [0.1.16] - 2026-10-30
+## 0.1.16 (2026-10-30)
 
 ### Added
 
@@ -309,13 +319,13 @@ All notable changes to AgentJobRelay are documented in this file. The format fol
 
 - **Mid-run feedback workflow:** Guided Agents to configure requested stage/exception rules before submission and yield again after reporting a still-running job.
 
-## [0.1.15] - 2026-10-30
+## 0.1.15 (2026-10-30)
 
 ### Fixed
 
 - **Codex marketplace install record:** Recognized Codex's untracked `.codex-marketplace-install.json` after validating its official source, tag, and commit provenance, and improved refusal diagnostics for modified checkouts.
 
-## [0.1.14] - 2026-10-30
+## 0.1.14 (2026-10-30)
 
 ### Added
 
@@ -331,7 +341,7 @@ All notable changes to AgentJobRelay are documented in this file. The format fol
 - **Single panel reuse:** Reused the originating chat's existing task-manager tab instead of opening duplicate browser tabs, updating task/credential fragments in place.
 - **Output durability & Linux descendant cleanup:** Flushed buffered log writes before `fsync`, cleaned up adopted session-escaped Linux child processes via parent-verified pidfds, and improved Web sidebar and rule-conflict handling.
 
-## [0.1.13] - 2026-10-30
+## 0.1.13 (2026-10-30)
 
 ### Changed
 
@@ -342,7 +352,7 @@ All notable changes to AgentJobRelay are documented in this file. The format fol
 
 - **Minimum Rust CI check:** Verified the declared Rust 1.89 minimum alongside all-target compilation checks, and refreshed runtime guidance for the 0.1.12 baseline.
 
-## [0.1.12] - 2026-10-29
+## 0.1.12 (2026-10-29)
 
 ### Added
 
@@ -359,7 +369,7 @@ All notable changes to AgentJobRelay are documented in this file. The format fol
 
 - **Native pause confirmation & controller checks:** Rehashed recently modified controller executables and required native host pause confirmation before entering `waiting`.
 
-## [0.1.11] - 2026-10-28
+## 0.1.11 (2026-10-28)
 
 ### Added
 
@@ -369,7 +379,7 @@ All notable changes to AgentJobRelay are documented in this file. The format fol
 
 - **Profile priority & daemon version check:** Preserved `--state-dir` precedence for host selectors and reported clear upgrade guidance when `ui` encounters an older daemon.
 
-## [0.1.10] - 2026-10-28
+## 0.1.10 (2026-10-28)
 
 ### Added
 
@@ -384,7 +394,7 @@ All notable changes to AgentJobRelay are documented in this file. The format fol
 
 - **Windows CLI stack & backup stability:** Reserved an 8-MiB Windows main stack, bounded Claude scaffold MCP catalog reads, and checkpointed WAL pages before update-preservation checks.
 
-## [0.1.9] - 2026-10-28
+## 0.1.9 (2026-10-28)
 
 ### Changed
 
@@ -394,7 +404,7 @@ All notable changes to AgentJobRelay are documented in this file. The format fol
 
 - **npm channel visibility check:** Confirmed npm dist-tag visibility before finalizing GitHub Releases and requested full MCP records in the Claude scaffold check.
 
-## [0.1.8] - 2026-10-27
+## 0.1.8 (2026-10-27)
 
 First public npm and GitHub Release for Linux x86_64 and Windows x86_64.
 
@@ -407,34 +417,34 @@ First public npm and GitHub Release for Linux x86_64 and Windows x86_64.
 
 - **Windows Job Object & pipe handling:** Validated full Job Object detachment before resuming new daemon/runner processes and waited asynchronously on busy Windows host pipes.
 
-## 0.1.7 — 2026-10-27 (unreleased)
+## 0.1.7 (2026-10-27, unreleased)
 
 - Added Windows x86_64 native runtime (private SID/DACL named pipes, Job Object containment, `.cmd` wrappers, static MSVC CRT) and dual-platform npm packaging.
 
-## 0.1.6 — 2026-10-26 (unreleased)
+## 0.1.6 (2026-10-26, unreleased)
 
 - Added the public plugin bridge, experimental OpenCode V1 plugin, inbox-only Claude Code scaffold, npm/marketplace candidate packaging, and a Linux daemon `SIGINT` retention fix.
 
-## 0.1.5 — 2026-10-26 (unreleased)
+## 0.1.5 (2026-10-26, unreleased)
 
 - Added journaled directory replacement and `plugin repair --path` for forward recovery of interrupted native installations or cache refreshes.
 
-## 0.1.4 — 2026-10-26 (unreleased)
+## 0.1.4 (2026-10-26, unreleased)
 
 - Added relocatable offline native plugin bundles, profile-preserving updates, managed cache refresh, and verified installed Codex MCP submission/continuation.
 
-## 0.1.3 — 2026-10-26 (unreleased)
+## 0.1.3 (2026-10-26, unreleased)
 
 - Added same-chat notification recovery (`connect --recover`), exponential retry backoff until TTL, and opted-in delivery-time session lease renewal.
 
-## 0.1.2 — 2026-10-26 (unreleased)
+## 0.1.2 (2026-10-26, unreleased)
 
 - Added `daemon stop --install-root` and pidfd-verified graceful shutdown for legacy 0.1.0 daemons without IPC shutdown.
 
-## 0.1.1 — 2026-10-26 (unreleased)
+## 0.1.1 (2026-10-26, unreleased)
 
 - Fixed Linux runner/daemon spawning after binary replacement via procfs self-executable links, added Codex manifest/MCP layout checks, and pivoted distribution to host plugins around one Rust/MCP core.
 
-## 0.1.0 — 2026-10-26 (unreleased)
+## 0.1.0 (2026-10-26, unreleased)
 
 - Initial development milestone: detached Linux runner, SQLite jobs/events/outbox, rmcp stdio MCP server, experimental ChatGPT Desktop Unix socket transport, `start --wake`, and local native plugin install/uninstall.

@@ -38,7 +38,8 @@ Requires a global CLI >= 0.1.14, Node.js 20+/npm, Codex CLI 0.180.0+, and Git on
 
 | Option | Effect |
 |---|---|
-| `--to <x.y.z>` | Pin a specific published version (downgrades are refused) |
+| `--pre-release` | Include pre-release candidates (`x.y.z-rcN` on npm `next`, preferring a newer stable `latest` release when ahead) |
+| `--to <version>` | Pin a specific published version (`x.y.z` or `x.y.z-rcN`; downgrades are refused; conflicts with `--pre-release`) |
 | `--cli-only` | Update only the global CLI without touching host registrations (works without Codex or Git, checks Codex when present) |
 | `--state-dir <abs-profile>` | Include a custom profile alongside the default Codex profile |
 

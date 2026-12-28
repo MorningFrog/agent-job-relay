@@ -461,3 +461,93 @@ async fn staged_update_rejects_old_codex_before_shutdown_but_allows_removal() {
         .unwrap();
     assert!(absent.status.success());
 }
+
+#[tokio::test]
+async fn online_update_supports_prerelease_flag_and_rc_version_ordering() {
+    let r = Rig::new();
+    let pre = r
+        .command()
+        .env("PATH", r.dir.path())
+        .env("AJR_NPM_LAUNCHER", "1")
+        .args(["update", "--cli-only", "--pre-release", "--dry-run"])
+        .output()
+        .await
+        .unwrap();
+    assert!(
+        pre.status.success(),
+        "{}",
+        String::from_utf8_lossy(&pre.stderr)
+    );
+    let payload: Value = serde_json::from_slice(&pre.stdout).unwrap();
+    assert_eq!(payload["operation"], "online_update");
+    assert_eq!(payload["pre_release"], true);
+    assert_eq!(payload["dry_run"], true);
+
+    let pinned = r
+        .command()
+        .env("PATH", r.dir.path())
+        .env("AJR_NPM_LAUNCHER", "1")
+        .args(["update", "--cli-only", "--to", "99.0.0-rc10"])
+        .output()
+        .await
+        .unwrap();
+    assert!(
+        pinned.status.success(),
+        "{}",
+        String::from_utf8_lossy(&pinned.stderr)
+    );
+    let pinned_payload: Value = serde_json::from_slice(&pinned.stdout).unwrap();
+    assert_eq!(pinned_payload["to"], "99.0.0-rc10");
+    assert_eq!(pinned_payload["pre_release"], false);
+
+    // --pre-release conflicts with --to, and invalid pre-release suffixes are refused.
+    for args in [
+        vec![
+            "update",
+            "--cli-only",
+            "--pre-release",
+            "--to",
+            "99.0.0-rc1",
+        ],
+        vec!["update", "--cli-only", "--to", "99.0.0-rc0"],
+        vec!["update", "--cli-only", "--to", "99.0.0-rc01"],
+        vec!["update", "--cli-only", "--to", "99.0.0-beta.1"],
+    ] {
+        let rejected = r
+            .command()
+            .env("PATH", r.dir.path())
+            .env("AJR_NPM_LAUNCHER", "1")
+            .args(&args)
+            .output()
+            .await
+            .unwrap();
+        assert!(!rejected.status.success(), "expected failure for {args:?}");
+    }
+
+    // Verify numeric rc ordering and pre-release < stable in update-guard.
+    for (original, target, allowed) in [
+        ("99.0.0-rc1", "99.0.0-rc2", true),
+        ("99.0.0-rc2", "99.0.0-rc10", true),
+        ("99.0.0-rc10", "99.0.0", true),
+        ("99.0.0-rc10", "99.0.0-rc2", false),
+        ("99.0.0", "99.0.0-rc10", false),
+    ] {
+        let output = r
+            .command()
+            .env("PATH", r.dir.path())
+            .args(["update-guard", "--installation"])
+            .arg(&r.installation)
+            .arg("--profile")
+            .arg(&r.state)
+            .args(["--original-version", original, "--target-version", target])
+            .output()
+            .await
+            .unwrap();
+        assert_eq!(
+            output.status.success(),
+            allowed,
+            "original={original} target={target}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+}

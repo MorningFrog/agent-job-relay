@@ -88,7 +88,7 @@ ajr stop <job-id>                              # 优雅停止任务或本地服�
 
 | 操作 | 预览 | 执行 |
 |---|---|---|
-| 更新 CLI 与插件 | `ajr update --dry-run` | `ajr update` |
+| 更新 CLI 与插件 | `ajr update --dry-run` | `ajr update`（加 `--pre-release` 可更新至 `rc` 预发布版） |
 | 卸载 CLI 与插件 | `ajr uninstall --dry-run` | `ajr uninstall` |
 
 操作完成后请重启或重连宿主。`ajr uninstall` 始终保留任务历史、日志与备份；有活动任务时会拒绝卸载，除非显式传入 `--force` 先停止任务。离线包及旧版 CLI（< 0.1.14）请见[更新指南](docs/updating.md)与[卸载指南](docs/uninstalling.md)。

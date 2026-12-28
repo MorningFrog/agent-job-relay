@@ -96,7 +96,7 @@ Check `codex --version` before upgrading. Below 0.180.0, run `codex update` firs
 
 | Command | Purpose |
 |---|---|
-| `update [--dry-run] [--to <x.y.z>] [--cli-only]` | Install or update the global npm CLI and matching online ChatGPT/Codex plugin |
+| `update [--dry-run] [--pre-release\|--to <ver>] [--cli-only]` | Install or update the global npm CLI and matching online ChatGPT/Codex plugin (`--pre-release` includes `x.y.z-rcN`) |
 | `uninstall [--dry-run] [--force] [--cli-only]` | Remove online plugin, unshared marketplace, and global CLI (retains all data) |
 | `plugin install [--root <root>] [--from <bundle>]` | Install or update a native offline bundle and register its local marketplace |
 | `plugin pack --output <new-dir>` | Export a relocatable native offline bundle |

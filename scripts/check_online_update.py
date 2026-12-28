@@ -7,6 +7,7 @@ import stat
 import tempfile
 import time
 from pathlib import Path
+from release_metadata import core_version, is_prerelease
 
 
 def replace_fixture_image(image, data):
@@ -108,10 +109,11 @@ else process.exit(2);
     running = json.loads(command(["ajr", "start", "--cwd", work, "--shell", "echo once >> launches; echo ready; while [ ! -f finish ]; do sleep 0.05; done"], "update-running-job"))["job"]
     state = root / "agent-job-relay/codex"
     journal = state / "online-update.json"
-    if tuple(map(int, original.split("."))) >= (0, 3, 0):
+    update_flags = ["--pre-release"] if is_prerelease(original) else []
+    if core_version(original) >= (0, 3, 0):
         host = json.loads(fixture.read_text())
         fixture.write_text(json.dumps(dict(host, codexVersion="0.179.0")))
-        for action, flags in (("preview", ["--dry-run"]), ("apply", []), ("cli-only", ["--cli-only"])):
+        for action, flags in (("preview", ["--dry-run", *update_flags]), ("apply", [*update_flags]), ("cli-only", ["--cli-only", *update_flags])):
             name = "update-old-codex-" + action
             command(["ajr", "update", *flags], name, expected=1)
             error = (root / (name + ".stderr")).read_text()
@@ -127,7 +129,7 @@ else process.exit(2);
         calls_before = json.loads(fixture.read_text())["calls"]
         try:
             database.execute("PRAGMA user_version=11")
-            command(["ajr", "update"], "update-schema-refused", expected=1)
+            command(["ajr", "update", *update_flags], "update-schema-refused", expected=1)
             error = (root / "update-schema-refused.stderr").read_text()
             if not all(text in error for text in ("database schema 11", f"requires schema {schema}", "let tasks finish", "retry ajr update", "No runtime package or host-plugin changes were applied")):
                 raise RuntimeError("schema refusal did not explain active-task recovery")
@@ -146,7 +148,7 @@ else process.exit(2);
                 raise RuntimeError("schema refusal changed the original running attempt")
         finally:
             database.execute(f"PRAGMA user_version={schema}")
-    preview = json.loads(command(["ajr", "update", "--dry-run"], "update-preview"))
+    preview = json.loads(command(["ajr", "update", "--dry-run", *update_flags], "update-preview"))
     if preview["version"] != original or not preview["changed"]:
         raise RuntimeError("unified update preview did not pin the candidate")
     if json.loads(fixture.read_text())["market"] != "0.0.1":
@@ -158,11 +160,11 @@ else process.exit(2);
     original_path = env["PATH"]
     env["PATH"] = str(other_bin) + os.pathsep + original_path
     calls_before = json.loads(fixture.read_text())["calls"]
-    command([prefix / "bin/ajr", "update"], "update-other-path-refused", expected=1)
+    command([prefix / "bin/ajr", "update", *update_flags], "update-other-path-refused", expected=1)
     if json.loads(fixture.read_text())["calls"] != calls_before:
         raise RuntimeError("a different PATH installation was allowed to mutate the host")
     env["PATH"] = original_path
-    command(["ajr", "update"], "update-partial", expected=1)
+    command(["ajr", "update", *update_flags], "update-partial", expected=1)
     if json.loads(journal.read_text())["stage"] != "adding_marketplace":
         raise RuntimeError("partial update stage was not retained")
     if command(["ajr", "--version"], "update-runtime-version").strip() != f"agent-job-relay {original}":
@@ -176,17 +178,17 @@ else process.exit(2);
     updater.write_text(updater.read_text().replace("https://registry.npmjs.org", registry))
     env["CODEX_HOME"] = str(root / "different-codex")
     calls_before = json.loads(fixture.read_text())["calls"]
-    command(["ajr", "update"], "update-host-selection-refused", expected=1)
+    command(["ajr", "update", *update_flags], "update-host-selection-refused", expected=1)
     if json.loads(fixture.read_text())["calls"] != calls_before:
         raise RuntimeError("retry changed a different host selection")
     del env["CODEX_HOME"]
-    result = json.loads(command(["ajr", "update"], "update-resume"))
+    result = json.loads(command(["ajr", "update", *update_flags], "update-resume"))
     if not result["resumed_update"] or json.loads(journal.read_text())["stage"] != "complete":
         raise RuntimeError("partial update did not finish forward")
     calls = json.loads(fixture.read_text())["calls"]
     if sum(a[:3] == ["plugin", "marketplace", "remove"] for a in calls) != 1:
         raise RuntimeError("retry replayed marketplace removal")
-    if json.loads(command(["ajr", "update"], "update-unchanged"))["changed"]:
+    if json.loads(command(["ajr", "update", *update_flags], "update-unchanged"))["changed"]:
         raise RuntimeError("unchanged update was not a no-op")
     if json.loads(command(["ajr", "status", job_id], "update-history"))["status"] != "completed":
         raise RuntimeError("npm replacement changed the original history/profile")
@@ -195,7 +197,7 @@ else process.exit(2);
     command(["ajr", "daemon", "stop"], "update-daemon-only-stop")
     state = root / "agent-job-relay/codex"
     command([old_image, "--state-dir", state, "daemon", "start"], "update-daemon-only-older")
-    if not json.loads(command(["ajr", "update"], "update-daemon-only"))["changed"] or json.loads(command(["ajr", "doctor"], "update-daemon-only-health"))["version"] != original:
+    if not json.loads(command(["ajr", "update", *update_flags], "update-daemon-only"))["changed"] or json.loads(command(["ajr", "doctor"], "update-daemon-only-health"))["version"] != original:
         raise RuntimeError("current package did not automatically upgrade the older daemon")
     (work / "finish").write_text("")
     deadline = time.monotonic() + 5

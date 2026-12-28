@@ -88,7 +88,7 @@ Before updating Relay, check `codex --version`. If it is below **0.180.0**, run 
 
 | Action | Preview | Apply |
 |---|---|---|
-| Update CLI & plugin | `ajr update --dry-run` | `ajr update` |
+| Update CLI & plugin | `ajr update --dry-run` | `ajr update` (add `--pre-release` for `rc` builds) |
 | Remove CLI & plugin | `ajr uninstall --dry-run` | `ajr uninstall` |
 
 Restart or reconnect your host afterward. `ajr uninstall` always retains task history, logs, and backups, and refuses to remove the runtime while jobs are active unless you pass `--force` to stop them first. See [updating](docs/updating.md) (including offline bundles and CLI versions older than 0.1.14) and [uninstalling](docs/uninstalling.md).

@@ -110,24 +110,29 @@ def dispatch_and_wait(step, inputs, revision):
     raise ValueError(f"Waiting for {name} exceeded 90 minutes; child run {run_id} was not cancelled or dispatched again")
 
 
-def run_step(step, selected, channel, recovery):
+def run_step(step, selected, pre_release=False):
     revision = actions_context()
     require(os.environ.get("GITHUB_WORKFLOW_REF") == RELEASE_ALL_REF, "Pipeline coordination requires the manual Release All workflow")
-    if step in ("publish", "finalize", "check"):
-        original = require_formal_dispatch().get("candidate_run_id")
-        require(not original or original == selected, "The candidate differs from the manual dispatch selection")
+    selected = str(selected).strip()
     if step == "prepare" and selected:
-        candidate_run(selected)
-        output("candidate_run_id", selected)
-        summary(f"Reusing original candidate **{selected}**; no preparation or rebuild was dispatched.")
-        return selected
+        resolved = candidate_run(selected)
+        resolved_id = str(resolved["id"])
+        output("candidate_run_id", resolved_id)
+        origin = f" (resolved from Release All **{selected}**)" if resolved_id != selected else ""
+        summary(f"Reusing original candidate **{resolved_id}**{origin}; no preparation or rebuild was dispatched.")
+        return resolved_id
     if step == "prepare":
-        selected = dispatch_and_wait(step, {"channel": channel}, revision)
+        selected = dispatch_and_wait(step, {"pre_release": str(pre_release).lower()}, revision)
         output("candidate_run_id", selected)
         return selected
-    require(selected.isdigit(), "Select an original successful candidate Run ID")
-    candidate_run(selected)
-    inputs = {"candidate_run_id": selected, "recover_candidate": str(recovery).lower()}
+    if step in ("publish", "finalize", "check"):
+        original = str(require_formal_dispatch().get("candidate_run_id") or "").strip()
+        if original:
+            expected_id = original if original == selected else str(candidate_run(original)["id"])
+            require(expected_id == selected, "The candidate differs from the manual dispatch selection")
+    require(selected.isdigit(), "Select an original successful Release All or Prepare Release Run ID")
+    resolved_id = str(candidate_run(selected)["id"])
+    inputs = {"candidate_run_id": resolved_id}
     if step != "check":
         inputs["operation"] = step
     return dispatch_and_wait(step, inputs, revision)
@@ -138,7 +143,7 @@ def main():
     parser.add_argument("step", choices=WORKFLOWS)
     args = parser.parse_args()
     try:
-        run_step(args.step, os.environ.get("CANDIDATE_RUN_ID", ""), os.environ.get("RELEASE_CHANNEL", "latest"), os.environ.get("RECOVER_CANDIDATE") == "true")
+        run_step(args.step, os.environ.get("CANDIDATE_RUN_ID", ""), os.environ.get("PRE_RELEASE") == "true")
     except (ValueError, RuntimeError, KeyError, OSError) as error:
         parser.exit(1, f"Release pipeline stopped: {error}\n")
 

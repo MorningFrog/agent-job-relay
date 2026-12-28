@@ -10,7 +10,7 @@ runs:
       with:
         node-version: '24.21.0'
         package-manager-cache: false
-    - name: Verify original Prepare Release identity and resolve the exact artifact
+    - name: Verify original candidate identity and resolve the exact artifact
       id: origin
       shell: bash
       env:
@@ -19,12 +19,13 @@ runs:
     - uses: actions/download-artifact@v8.0.2
       with:
         artifact-ids: ${{ steps.origin.outputs.artifact_id }}
-        run-id: ${{ env.CANDIDATE_RUN_ID }}
+        run-id: ${{ steps.origin.outputs.run_id }}
         github-token: ${{ github.token }}
         path: ${{ steps.origin.outputs.bundle == 'true' && '.tmp' || '.tmp/release-candidate' }}
     - name: Verify the full sealed bundle before extracting
       if: steps.origin.outputs.bundle == 'true'
       shell: bash
       env:
+        CANDIDATE_RUN_ID: ${{ steps.origin.outputs.run_id }}
         SEALED_REVISION: ${{ steps.origin.outputs.revision }}
       run: node scripts/ci_artifacts.mjs extract release-candidate

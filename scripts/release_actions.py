@@ -12,12 +12,12 @@ import sys
 import tempfile
 import time
 from urllib.error import HTTPError, URLError
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 from urllib.request import HTTPRedirectHandler, Request, build_opener, urlopen
 
 sys.dont_write_bytecode = True
-from release_metadata import (REPO, PACKAGES, check_candidate, require, seal_candidate,
-                              sha256, source_metadata, validate_promotion)
+from release_metadata import (REPO, PACKAGES, base_version, check_candidate, is_prerelease, require,
+                              seal_candidate, semver_sort_key, sha256, source_metadata, validate_promotion)
 
 REGISTRY = "https://registry.npmjs.org"
 # Public npm version metadata can be cached for five minutes. Allow another
@@ -27,13 +27,15 @@ REPOSITORY = "MorningFrog/agent-job-relay"
 RELEASE_ALL_REF = f"{REPOSITORY}/.github/workflows/release-all.yml@refs/heads/main"
 OIDC_REQUEST_ENV = ("ACTIONS_ID_TOKEN_REQUEST_TOKEN", "ACTIONS_ID_TOKEN_REQUEST_URL")
 # These files do not contribute bytes to the runtime, npm packages or marketplace.
-# Recovery is opt-in and still verifies the original candidate and every asset.
+# Candidate recovery is always enabled for descendant commits within this allowlist
+# and still verifies the original candidate and every asset.
 RECOVERY_PATHS = frozenset({
     ".github/workflows/release.yml", ".github/workflows/release-publish.yml",
     ".github/workflows/release-check.yml", ".github/workflows/release-all.yml",
     ".github/actions/release-candidate/action.yml", "scripts/release_pipeline.py",
     "tests/integration.rs",  # Fixture isolation only; not embedded in payloads.
-    "scripts/release_actions.py", "scripts/test_release.py", "scripts/README.md",
+    "scripts/release_actions.py", "scripts/release_metadata.py", "scripts/finalize_release.py",
+    "scripts/test_release.py", "scripts/README.md",
     "AGENTS.md", "PROJECT_SPEC.md", "CONTRIBUTING.md",
     "README.md", "README.zh-CN.md", "docs/release.md", "docs/testing.md",
     "docs/architecture.md", "docs/ci.md", "docs/IMPLEMENTATION_STATUS.md", "docs/TODO.md", "docs/security.md",
@@ -163,6 +165,16 @@ def registry_version(entry):
                    context=f"npm version lookup for {entry['name']}@{entry['version']}")
 
 
+def registry_versions(name):
+    doc = request(f"{REGISTRY}/{quote(name, safe='')}", missing=True,
+                  context=f"npm version inventory for {name}")
+    if doc is None:
+        return set()
+    versions = doc.get("versions")
+    require(isinstance(versions, dict), f"Unexpected npm version inventory for {name}")
+    return set(versions.keys())
+
+
 def public_package(entry):
     published = registry_version(entry)
     if published is not None:
@@ -192,21 +204,36 @@ def check_channel(name, channel, selected):
                    context=f"npm channel lookup for {name}") or {}
     current = tags.get(channel)
     if current:
-        match = re.fullmatch(r"(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?", current)
-        require(match and tuple(map(int, match.groups())) <= tuple(map(int, selected.split("."))), "Refusing to move a newer/unknown npm channel backwards")
+        current_key = semver_sort_key(current)
+        selected_key = semver_sort_key(selected)
+        require(current_key is not None and selected_key is not None and current_key <= selected_key,
+                "Refusing to move a newer/unknown npm channel backwards")
     return tags
 
 
-def prepare():
+def prepare(pre_release=False):
     revision = actions_context()
     source = source_metadata()
+    version_is_pre = is_prerelease(source["version"])
+    if pre_release:
+        require(version_is_pre, f"Pre-release requires a x.y.z-rcN version in Cargo.toml, found {source['version']}; run scripts/finalize_release.py --pre-release or uncheck pre_release")
+    else:
+        require(not version_is_pre, f"Version {source['version']} is a pre-release candidate; check pre_release to publish to npm next and GitHub pre-release")
     repo = github("")
     require(repo["full_name"] == REPOSITORY, "Unexpected GitHub repository")
     require(not check_tag(source["tag"], revision), "This version already has a Git tag; reuse its original candidate")
-    require(not any(release["tag_name"] == source["tag"] for release in github_list("releases")), "This version already has a GitHub release/draft; reuse its original candidate_run_id instead of rebuilding")
+    releases = github_list("releases")
+    require(not any(release["tag_name"] == source["tag"] for release in releases), "This version already has a GitHub release/draft; reuse its original candidate_run_id instead of rebuilding")
     require(all(registry_version({"name": name, "version": source["version"]}) is None for name in PACKAGES.values()), "This version is already partially/publicly published; reuse the original candidate_run_id instead of rebuilding")
+    if pre_release:
+        base = base_version(source["version"])
+        base_tag = f"v{base}"
+        require(github(f"git/ref/tags/{quote(base_tag, safe='')}", missing=True) is None, f"Stable version {base} already has a Git tag; choose a new unused base version")
+        require(not any(release["tag_name"] == base_tag for release in releases), f"Stable version {base} already has a GitHub release/draft; choose a new unused base version")
+        require(all(registry_version({"name": name, "version": base}) is None for name in PACKAGES.values()), f"Stable version {base} is already published on npm; choose a new unused base version")
     output("version", source["version"])
-    summary(f"Preparing **{source['version']}** from Cargo.toml with matching pins and CHANGELOG. Build jobs receive no publishing credentials. Review the sealed candidate before selecting any publication operation.")
+    kind = "pre-release candidate (npm `next`, GitHub pre-release)" if pre_release else "stable release (npm `latest`)"
+    summary(f"Preparing **{source['version']}** as a {kind} from Cargo.toml with matching pins and CHANGELOG. Build jobs receive no publishing credentials. Review the sealed candidate before selecting any publication operation.")
 
 
 def preview(directory, run_id):
@@ -215,7 +242,7 @@ def preview(directory, run_id):
     find_release(directory, candidate)
     existing = check_registry_selection(meta, candidate["channel"])
     selected = ", ".join(meta[key]["name"] for key, public in existing.items() if public is not None) or "none"
-    summary(f"**Preview verified:** version `{meta['version']}`, sealed channel `{candidate['channel']}`, candidate run `{run_id}`. Matching public npm versions: {selected}.")
+    summary(f"**Preview verified:** version `{meta['version']}`, sealed channel `{candidate['channel']}`, candidate run `{candidate['run_id']}`. Matching public npm versions: {selected}.")
 
 
 def check_registry_selection(meta, channel):
@@ -247,30 +274,62 @@ def check_recovery_source(original, current):
     summary(f"**Candidate recovery:** original source `{original}`, workflow tools `{current}`. Only allowlisted release-tooling/documentation files changed; the original candidate bytes and source identity are retained.")
 
 
+def find_prepare_child(parent_run):
+    parent_id = parent_run["id"]
+    revision = parent_run["head_sha"]
+    title = f"Prepare Release [release-{parent_id}-prepare]"
+    matches = []
+    for page in range(1, 21):
+        query = urlencode({"event": "workflow_dispatch", "branch": "main", "head_sha": revision, "per_page": 100, "page": page})
+        runs = github(f"actions/workflows/release.yml/runs?{query}")["workflow_runs"]
+        matches.extend(child for child in runs if child.get("display_title") == title)
+        require(len(matches) <= 1, f"Multiple Prepare Release runs claim Release All {parent_id}; inspect before reusing")
+        if len(runs) < 100:
+            break
+    else:
+        raise ValueError("Candidate lookup exceeded its bound; provide the original Prepare Release Run ID")
+    require(len(matches) == 1, f"Release All run {parent_id} did not prepare a candidate; provide the original Prepare Release Run ID or the Release All Run ID that prepared it")
+    return matches[0]
+
+
 def candidate_run(run_id):
-    require(re.fullmatch(r"[1-9][0-9]{0,19}", str(run_id)), "candidate_run_id must be the original numeric Prepare Release Run ID")
-    run = github(f"actions/runs/{run_id}")
+    raw_id = str(run_id).strip()
+    require(re.fullmatch(r"[1-9][0-9]{0,19}", raw_id), "candidate_run_id must be a numeric Release All or Prepare Release Run ID")
+    run = github(f"actions/runs/{raw_id}")
     # Validate before asking download-artifact to read any files.
-    require(str(run.get("id")) == str(run_id), "Candidate API returned a different run")
-    require(run["status"] == "completed" and run["conclusion"] == "success" and run["event"] == "workflow_dispatch" and run["path"] == ".github/workflows/release.yml", "Candidate must be a successful manual Release workflow run")
+    require(str(run.get("id")) == raw_id, "Candidate API returned a different run")
+    require(run["event"] == "workflow_dispatch", "Candidate must be a successful manual Prepare Release or Release All workflow run")
     require(run["head_branch"] == "main" and run["repository"]["full_name"] == REPOSITORY and run["head_repository"]["full_name"] == REPOSITORY, "Candidate must belong to this repository's main branch")
     require(re.fullmatch(r"[0-9a-f]{40}", run["head_sha"]), "Candidate has an invalid commit")
+    resolved_from = None
+    if run["path"] == ".github/workflows/release-all.yml":
+        resolved_from = raw_id
+        child = find_prepare_child(run)
+        require(re.fullmatch(r"[1-9][0-9]{0,19}", str(child.get("id")))
+                and child.get("head_sha") == run["head_sha"] and child.get("head_branch") == "main"
+                and (child.get("repository") or {}).get("full_name") == REPOSITORY
+                and (child.get("head_repository") or {}).get("full_name") == REPOSITORY,
+                "Resolved Prepare Release child identity/source differs from its Release All run")
+        run = child
+    require(run["status"] == "completed" and run["conclusion"] == "success" and run["event"] == "workflow_dispatch" and run["path"] == ".github/workflows/release.yml", "Candidate must be a successful manual Prepare Release or Release All workflow run")
+    require(re.fullmatch(r"[0-9a-f]{40}", run["head_sha"]), "Candidate has an invalid commit")
     if run["head_sha"] != os.environ["GITHUB_SHA"]:
-        require(os.environ.get("RECOVER_CANDIDATE") == "true", "Candidate source differs; generate a fresh dry-run or explicitly select recovery after release-tooling-only fixes")
         check_recovery_source(run["head_sha"], os.environ["GITHUB_SHA"])
-    inventory = github(f"actions/runs/{run_id}/artifacts?per_page=100")
+    resolved_id = str(run["id"])
+    inventory = github(f"actions/runs/{resolved_id}/artifacts?per_page=100")
     artifacts = inventory["artifacts"]
     require(len(artifacts) < 100 and inventory.get("total_count", len(artifacts)) == len(artifacts),
             "Candidate artifact inventory exceeds the complete listing")
     matches = [a for a in artifacts if a["name"] in ("release-candidate-bundle", "release-candidate") and not a["expired"]]
     require(len(matches) == 1, "Missing/expired verified release-candidate artifact; never rebuild during promotion")
-    return {**run, "candidate_artifact": matches[0]}
+    extra = {"resolved_from_run_id": resolved_from} if resolved_from else {}
+    return {**run, "candidate_artifact": matches[0], **extra}
 
 
 def validate(directory, run_id):
     actions_context()
     run = candidate_run(run_id)
-    return validate_promotion(directory, run, REPOSITORY, run["head_sha"], run_id)
+    return validate_promotion(directory, run, REPOSITORY, run["head_sha"], str(run["id"]))
 
 
 def github_list(path):
@@ -472,7 +531,7 @@ def finalize(directory, run_id):
     if release["draft"]:
         github(f"releases/{release['id']}", method="PATCH", payload={"draft": False, "make_latest": "true" if candidate["channel"] == "latest" else "false"})
     require(check_tag("v" + candidate["version"], candidate["revision"]), "Finalized Release tag is missing")
-    summary(f"**Release complete:** https://github.com/{REPOSITORY}/releases/tag/v{candidate['version']} — npm channel `{candidate['channel']}`, candidate run `{run_id}`. Existing matching uploads were retained.")
+    summary(f"**Release complete:** https://github.com/{REPOSITORY}/releases/tag/v{candidate['version']} — npm channel `{candidate['channel']}`, candidate run `{candidate['run_id']}`. Existing matching uploads were retained.")
 
 
 def wait_for_public_versions(meta, channel, *, guidance=""):
@@ -502,7 +561,7 @@ def check_publication(directory, run_id):
     require(release is not None and not release["draft"], "GitHub Release is not public; select Finalize in Publish Release with the same candidate")
     require({p.name for p in directory.iterdir()} <= {a["name"] for a in release["_assets"]}, "Public GitHub Release lacks candidate assets; preserve it and inspect")
     require(check_tag("v" + candidate["version"], candidate["revision"]), "Public GitHub Release tag is missing")
-    summary(f"**Public verification passed:** npm bytes, channel, clean installation and GitHub Release match candidate `{run_id}`. This read-only check changed no package, tag, receipt or Release.")
+    summary(f"**Public verification passed:** npm bytes, channel, clean installation and GitHub Release match candidate `{candidate['run_id']}`. This read-only check changed no package, tag, receipt or Release.")
 
 
 def verify_workflow(operation, run_id):
@@ -531,7 +590,7 @@ def main():
     parser.add_argument("operation", choices=["source", "prepare", "run", "seal", "preview", "publish", "finalize", "check"])
     parser.add_argument("--release", type=Path, default=REPO / ".tmp/release-candidate")
     parser.add_argument("--candidate-run-id", default="")
-    parser.add_argument("--channel", choices=["latest", "next"], default="latest")
+    parser.add_argument("--pre-release", action="store_true", help="Prepare/seal a pre-release candidate (npm next channel and GitHub pre-release)")
     parser.add_argument("--allow-unreleased", action="store_true", help="Allow development notes for source validation only")
     args = parser.parse_args()
     try:
@@ -541,17 +600,22 @@ def main():
             print(json.dumps(meta))
             return
         revision = verify_workflow(args.operation, args.candidate_run_id)
+        pre_release = args.pre_release or os.environ.get("PRE_RELEASE") == "true"
         if args.operation == "prepare":
-            prepare()
+            prepare(pre_release=pre_release)
         elif args.operation == "seal":
-            prepare()  # Recheck unused-version evidence after the builds and installed-package checks.
-            candidate = seal_candidate(args.release, args.channel, REPOSITORY, revision, os.environ["GITHUB_RUN_ID"])
+            prepare(pre_release=pre_release)  # Recheck unused-version evidence after the builds and installed-package checks.
+            channel = "next" if pre_release else "latest"
+            candidate = seal_candidate(args.release, channel, REPOSITORY, revision, os.environ["GITHUB_RUN_ID"])
             summary(f"**Verified candidate:** version `{candidate['version']}`, channel `{candidate['channel']}`, original Run ID **{candidate['run_id']}**. Review the notes and select Preview in Publish Release.")
             summary((args.release / "release-notes.md").read_text())
         elif args.operation == "run":
             run = candidate_run(args.candidate_run_id)
             artifact = run["candidate_artifact"]
             require(type(artifact.get("id")) is int and artifact["id"] > 0, "Invalid candidate artifact ID")
+            if run.get("resolved_from_run_id"):
+                summary(f"Resolved Release All run **{run['resolved_from_run_id']}** to original Prepare Release candidate **{run['id']}**.")
+            output("run_id", run["id"])
             output("artifact_id", artifact["id"])
             output("bundle", str(artifact["name"] == "release-candidate-bundle").lower())
             output("revision", run["head_sha"])

@@ -9,12 +9,12 @@ use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
 
 pub fn validate_version(value: &str) -> Result<()> {
     crate::plugin::version(value)?;
+    let core = value.split_once('-').map_or(value, |(core, _)| core);
     ensure!(
-        value
-            .split('.')
+        core.split('.')
             .all(|part| part.bytes().all(|byte| byte.is_ascii_digit())
                 && (part == "0" || !part.starts_with('0'))),
-        "version must use canonical x.y.z notation"
+        "version must use canonical x.y.z or x.y.z-rcN notation"
     );
     Ok(())
 }
