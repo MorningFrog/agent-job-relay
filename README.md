@@ -23,6 +23,7 @@ AgentJobRelay runs long-running commands and persistent background services inde
 - **[Quota reminders](docs/usage.md#weekly-quota-reminders) (requires 0.2.0 or later):** Compare Codex and Antigravity quota windows and set multiple reminders by time to weekly reset and remaining percentage.
 - **Codex session recovery (experimental):** Automatically continue opted-in chats after account quota resets, or queue prompts and images for new ordinary or Goal chats while quota is exhausted. See [Codex sessions](docs/codex-sessions.md).
 - **[Local AI delegation](docs/ai-delegation.md) (requires 0.1.34 or later):** Discover models in Codex, Antigravity and Claude Code. With user authorization, hand off work to an independent CLI session and inspect the result. Claude discovery requires the optional Agent SDK. Git checks run after execution.
+- **[Workflow insights & proposal ledger](docs/insights.md):** Monitor local Codex workflows with configurable trigger policies, distill documentation and skill proposals via read-only AI delegation, approve and dispatch unified grouped updates (isolated Git worktrees or SHA-256 snapshot verification for non-Git doc roots), and merge worktree edits cleanly when idle.
 - **Automatic data maintenance:** Archives completed history, rotates verified local backups, and guards against low disk space while preserving history and active work. See [data maintenance](docs/data-maintenance.md).
 
 ## Quick start
@@ -113,7 +114,7 @@ Browse the full **[Documentation Index / 文档导航](docs/README.md)**, or jum
 |---|---|
 | Install, configure Windows, or build from source | [Installation](docs/installation.md), [Windows](docs/windows.md), [Source install](docs/source-install.md) ([简体中文](docs/source-install.zh-CN.md)) |
 | Run jobs, batch work, remote tasks, or Goal waits | [Usage](docs/usage.md), [Commands](docs/commands.md), [Goal waiting](docs/goal-waiting.md), [Remote tasks](docs/remote-execution.md) |
-| Monitor output, set rules, or manage Codex sessions | [Monitoring & Web UI](docs/runtime-monitoring.md), [Mid-run feedback](docs/progress.md), [Codex sessions](docs/codex-sessions.md) |
+| Monitor output, set rules, or manage Codex sessions | [Monitoring & Web UI](docs/runtime-monitoring.md), [Mid-run feedback](docs/progress.md), [Codex sessions](docs/codex-sessions.md), [Workflow insights](docs/insights.md) |
 | Try ready-to-copy prompts | [English prompts](docs/test-prompts.md) · [简体中文提示词](docs/test-prompts.zh-CN.md) |
 | Update, uninstall, back up, or troubleshoot | [Updating](docs/updating.md), [Uninstalling](docs/uninstalling.md), [Data maintenance](docs/data-maintenance.md), [Troubleshooting](docs/troubleshooting.md) |
 | Check support boundaries, status, or history | [Features](docs/features.md), [Limitations](docs/limitations.md), [Status](docs/IMPLEMENTATION_STATUS.md), [Live evidence](docs/live-e2e.md), [Roadmap](docs/TODO.md), [Changelog](CHANGELOG.md) |

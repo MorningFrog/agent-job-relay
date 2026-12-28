@@ -17,6 +17,7 @@ This is the sole project backlog. Current functionality, completed acceptance an
 [Task guide](ai-delegation.md) · Keep actual host and account evidence separate from simulated tests.
 
 - [ ] **Further qualification** — verify skill selection, Goal pause and same-chat continuation in the installed Desktop app, Claude Code with a real provider account, and Windows/macOS AI delegation.
+- [ ] **Workflow insights live qualification** — verify live Codex Desktop extraction, policy-triggered read-only Gemini (`agy`) distillation, unified worktree apply/merge, and browser interaction on real multi-project workspaces; evaluate optional opt-in Codex session workflow-steering dispatch (`dispatch_kind = codex_session_message`) separately.
 
 ## CI/CD
 
