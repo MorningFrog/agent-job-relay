@@ -227,6 +227,15 @@ pub enum PolicyScopeMode {
 }
 
 impl PolicyScopeMode {
+    fn matches_folder(self, roots: &[String], cwd: &str) -> bool {
+        let under_root = || roots.iter().any(|root| Path::new(cwd).starts_with(root));
+        match self {
+            Self::Global => true,
+            Self::Allowlist => under_root(),
+            Self::Denylist => !under_root(),
+        }
+    }
+
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Global => "global",
@@ -735,6 +744,17 @@ fn default_min_quota_pct() -> u32 {
     20
 }
 
+fn validate_scope_paths(paths: &[String]) -> Result<()> {
+    ensure!(paths.len() <= 64, "at most 64 scope paths allowed");
+    for path in paths {
+        ensure!(
+            Path::new(path).is_absolute() && !path.contains('\0'),
+            "scope_paths must contain absolute paths"
+        );
+    }
+    Ok(())
+}
+
 impl PolicyInput {
     pub fn validate(&self) -> Result<()> {
         let name = self.name.trim();
@@ -752,17 +772,7 @@ impl PolicyInput {
             "max_runs_per_day must be 1..=100"
         );
         ensure!(self.min_quota_pct <= 95, "min_quota_pct must be 0..=95");
-        ensure!(
-            self.scope_paths.len() <= 64,
-            "at most 64 scope paths allowed"
-        );
-        for path in &self.scope_paths {
-            let p = Path::new(path);
-            ensure!(
-                p.is_absolute() && !path.contains('\0'),
-                "scope_paths must contain absolute paths"
-            );
-        }
+        validate_scope_paths(&self.scope_paths)?;
         ensure!(self.target_ids.len() <= 64, "at most 64 target IDs allowed");
         for tid in &self.target_ids {
             crate::core::validate_id(tid)?;
@@ -978,16 +988,7 @@ pub fn compute_dedupe_key(target_root: &str, target_paths: &[String], topic_slug
 }
 
 pub fn matches_policy_scope(policy: &InsightPolicy, cwd: &str) -> bool {
-    let cwd_path = Path::new(cwd);
-    let matches_any = policy.scope_paths.iter().any(|p| {
-        let root = Path::new(p);
-        cwd_path == root || cwd_path.starts_with(root)
-    });
-    match policy.scope_mode {
-        PolicyScopeMode::Global => true,
-        PolicyScopeMode::Allowlist => matches_any,
-        PolicyScopeMode::Denylist => !matches_any,
-    }
+    policy.scope_mode.matches_folder(&policy.scope_paths, cwd)
 }
 
 /// Raw structured proposal candidate returned by a Stage-2 AI distillation job.

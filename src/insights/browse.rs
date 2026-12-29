@@ -48,6 +48,22 @@ const CHANGES: &str = "
         END AS state
     FROM insight_dispatches d JOIN json_each(d.group_jobs_json) g";
 
+/// Show which recent sessions are in scope, without reading their messages or
+/// advancing a rule. Apply the worker's window before the folder filter.
+pub(super) fn rule_scope(
+    db: &Connection,
+    mode: PolicyScopeMode,
+    paths: &[String],
+) -> Result<Value> {
+    let mut sessions = Vec::new();
+    for (id, cwd) in worker::recent_sessions(db)? {
+        if mode.matches_folder(paths, &cwd) {
+            sessions.push(json!({ "name": name(db, &id)?, "cwd": cwd }));
+        }
+    }
+    Ok(json!({ "sessions": sessions }))
+}
+
 pub fn workspace(db: &Connection, connected: bool) -> Result<Value> {
     let counts = db.query_row(&format!("SELECT COUNT(*) FILTER (WHERE state='ready'),
         COUNT(*) FILTER (WHERE state='failed'), COUNT(*) FILTER (WHERE state='running') FROM ({CHANGES})"),

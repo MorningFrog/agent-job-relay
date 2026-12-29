@@ -726,6 +726,92 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn draft_rule_uses_worker_scope_and_recent_window_without_scanning() {
+        let (dir, store, client, server, _) = fixture().await;
+        let project = dir.path().join("app");
+        const ADD: &str =
+            "INSERT INTO codex_sessions(thread_id,name,cwd,mode,state,discovered_at,updated_at)
+             VALUES(?,?,?,'normal','idle',1,?)";
+        let preview = |mode: &str| {
+            let op = serde_json::from_value::<api::Operation>(json!({
+                "op":"preview_rule_scope", "scope_mode":mode, "scope_paths":[project]
+            }))
+            .unwrap();
+            api::handle(&store, op)
+        };
+        store
+            .call({
+                let base = dir.path().to_owned();
+                move |db| {
+                    let t = now();
+                    let add = |id: &str, folder: &str, at: i64| -> anyhow::Result<()> {
+                        let path = if folder.is_empty() {
+                            String::new()
+                        } else {
+                            base.join(folder).to_string_lossy().into_owned()
+                        };
+                        db.execute(
+                            ADD,
+                            rusqlite::params![format!("private-{id}"), id, path, at],
+                        )?;
+                        Ok(())
+                    };
+                    add("child", "app/modules", t + 1)?;
+                    add("sibling", "app-old", t)?;
+                    add("missing", "", t)?;
+                    add("old", "app", t - 8 * 86_400_000)?;
+                    Ok(())
+                }
+            })
+            .await
+            .unwrap();
+        let allowed = preview("allowlist").await.unwrap();
+        assert_eq!(
+            allowed["sessions"],
+            json!([
+                {"name":"child", "cwd": project.join("modules")},
+                {"name":"Tests", "cwd":project}
+            ])
+        );
+        let denied = preview("denylist").await.unwrap();
+        assert_eq!(denied["sessions"].as_array().unwrap().len(), 1);
+        assert_eq!(denied["sessions"][0]["name"], "sibling");
+
+        // The worker considers the newest 25 first and filters those by scope.
+        store
+            .call({
+                let other = dir.path().join("other");
+                move |db| {
+                    for i in 0..25 {
+                        let values = rusqlite::params![
+                            format!("other-{i}"),
+                            "Other",
+                            other.to_string_lossy(),
+                            now() + 100
+                        ];
+                        db.execute(ADD, values)?;
+                    }
+                    Ok(())
+                }
+            })
+            .await
+            .unwrap();
+        assert_eq!(preview("allowlist").await.unwrap()["sessions"], json!([]));
+        assert_eq!(
+            preview("global").await.unwrap()["sessions"]
+                .as_array()
+                .unwrap()
+                .len(),
+            25
+        );
+        let data = api::handle(&store, api::Operation::Overview).await.unwrap();
+        assert_eq!(data["digests"], json!([]));
+        assert_eq!(data["policies"], json!([]));
+        client.close().await;
+        server.abort();
+    }
+
+    #[tokio::test]
     async fn rules_consume_only_their_own_activity_and_never_replace_manual_progress() {
         let (dir, store, client, server, count) = fixture().await;
         let project = dir.path().join("app");

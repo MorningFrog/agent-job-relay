@@ -98,6 +98,10 @@ pub enum Operation {
         enabled_only: bool,
     },
     Presets,
+    PreviewRuleScope {
+        scope_mode: PolicyScopeMode,
+        scope_paths: Vec<String>,
+    },
     SaveRule {
         policy: PolicyInput,
         include_project: bool,
@@ -187,6 +191,15 @@ pub async fn handle(store: &Store, op: Operation) -> Result<Value> {
             let connected = store.codex_rpc.lock().ok().is_some_and(|g| g.is_some());
             store
                 .read(move |db| browse::workspace(&*db.transaction()?, connected))
+                .await
+        }
+        Operation::PreviewRuleScope {
+            scope_mode,
+            scope_paths,
+        } => {
+            validate_scope_paths(&scope_paths)?;
+            store
+                .read(move |db| browse::rule_scope(&*db.transaction()?, scope_mode, &scope_paths))
                 .await
         }
         Operation::Browse {
