@@ -386,6 +386,9 @@ pub struct TriggerConfig {
     /// Case-insensitive steering phrases/keywords in user messages (max 16).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub steering_patterns: Vec<String>,
+    /// Number of different user messages containing any of the phrases.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_steering_matches: Option<u32>,
     /// Fire when repeated non-zero command failures with the same prefix reach this count.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub repeated_failure_threshold: Option<u32>,
@@ -437,6 +440,12 @@ impl TriggerConfig {
             self.steering_patterns.len() <= MAX_STEERING_PATTERNS,
             "at most {MAX_STEERING_PATTERNS} steering patterns allowed"
         );
+        if let Some(n) = self.min_steering_matches {
+            ensure!(
+                (1..=12).contains(&n) && !self.steering_patterns.is_empty(),
+                "choose keywords and a match count from 1 to 12"
+            );
+        }
         for pat in &self.steering_patterns {
             let trimmed = pat.trim();
             ensure!(

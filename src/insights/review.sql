@@ -22,7 +22,7 @@ CREATE TABLE IF NOT EXISTS insight_rule_progress (
 );
 CREATE TABLE IF NOT EXISTS insight_rule_settings (
     policy_id TEXT PRIMARY KEY REFERENCES insight_policies(id) ON DELETE CASCADE,
-    include_project INTEGER NOT NULL,
+    include_project INTEGER,
     eligible_from INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS insight_dispatches_status ON insight_dispatches(status,created_at);

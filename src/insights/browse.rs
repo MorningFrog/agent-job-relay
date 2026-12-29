@@ -59,7 +59,7 @@ pub fn workspace(db: &Connection, connected: bool) -> Result<Value> {
             .query_row(
                 "SELECT include_project,eligible_from FROM insight_rule_settings WHERE policy_id=?",
                 [&rule.id],
-                |r| Ok((r.get::<_, bool>(0)?, r.get::<_, i64>(1)?)),
+                |r| Ok((r.get::<_, Option<bool>>(0)?, r.get::<_, i64>(1)?)),
             )
             .optional()?;
         if let Some((project, since)) = settings {

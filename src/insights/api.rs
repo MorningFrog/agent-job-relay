@@ -94,6 +94,16 @@ pub enum Operation {
         enabled_only: bool,
     },
     Presets,
+    SaveRule {
+        policy: PolicyInput,
+        include_project: bool,
+        updated_at: Option<i64>,
+    },
+    SetRuleEnabled {
+        id: String,
+        updated_at: i64,
+        enabled: bool,
+    },
     SavePolicy {
         policy: PolicyInput,
     },
@@ -113,6 +123,10 @@ pub enum Operation {
     },
     RemoveTarget {
         id: String,
+    },
+    SetTargetEnabled {
+        id: String,
+        enabled: bool,
     },
     ListDigests {
         #[serde(default)]
@@ -310,6 +324,50 @@ pub async fn handle(store: &Store, op: Operation) -> Result<Value> {
             Ok(json!({"policies": rows}))
         }
         Operation::Presets => Ok(json!({"presets": starter_presets()})),
+        Operation::SaveRule {
+            policy,
+            include_project,
+            updated_at,
+        } => {
+            let saved = store
+                .call(move |db| {
+                    let tx =
+                        db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+                    if let Some(id) = &policy.id {
+                        anyhow::ensure!(
+                            store::get_policy(&tx, id)?
+                                .is_some_and(|rule| Some(rule.updated_at) == updated_at),
+                            "rule changed; refresh before saving"
+                        );
+                    }
+                    let rule = store::save_rule(&tx, &policy, include_project)?;
+                    tx.commit()?;
+                    Ok(rule)
+                })
+                .await?;
+            store.insights_wake.notify_one();
+            Ok(json!({"policy":saved}))
+        }
+        Operation::SetRuleEnabled {
+            id,
+            enabled,
+            updated_at,
+        } => {
+            let saved = store.call(move |db| {
+                let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+                anyhow::ensure!(store::get_policy(&tx,&id)?.is_some_and(|rule| rule.updated_at==updated_at),
+                    "rule changed; refresh before enabling");
+                // Start with new activity even for a legacy rule. NULL keeps
+                // its configured directory selection intact.
+                tx.execute("INSERT OR IGNORE INTO insight_rule_settings(policy_id,eligible_from) VALUES(?,?)",
+                    rusqlite::params![id,crate::core::now()])?;
+                let rule = store::set_policy_enabled(&tx,&id,enabled)?;
+                tx.commit()?;
+                Ok(rule)
+            }).await?;
+            store.insights_wake.notify_one();
+            Ok(json!({"policy":saved}))
+        }
         Operation::SavePolicy { policy } => {
             let saved = store
                 .call(move |db| {
@@ -365,6 +423,22 @@ pub async fn handle(store: &Store, op: Operation) -> Result<Value> {
                 })
                 .await?;
             Ok(json!({"target": saved}))
+        }
+        Operation::SetTargetEnabled { id, enabled } => {
+            let saved = store
+                .call(move |db| {
+                    let tx =
+                        db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+                    tx.execute(
+                        "UPDATE insight_targets SET enabled=?, updated_at=? WHERE id=?",
+                        rusqlite::params![enabled, crate::core::now(), id],
+                    )?;
+                    let target = store::get_target(&tx, &id)?.context("directory not found")?;
+                    tx.commit()?;
+                    Ok(target)
+                })
+                .await?;
+            Ok(json!({"target":saved}))
         }
         Operation::RemoveTarget { id } => {
             let deleted = store

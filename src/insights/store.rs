@@ -15,7 +15,27 @@ pub fn migrate(db: &mut Connection) -> Result<()> {
 pub fn restore_fence(tx: &Connection) -> Result<()> {
     let t = now();
     tx.execute(
-        "UPDATE insight_digests SET status='distill_failed', error='backup restored; distillation job was not replayed', updated_at=? WHERE status='distilling'",
+        "UPDATE insight_analyses SET error='backup restored; analysis was not replayed'
+            WHERE outcome_json IS NULL AND error IS NULL",
+        [],
+    )?;
+    tx.execute(
+        "UPDATE insight_digests SET status='distill_failed', error='backup restored; analysis was not replayed', updated_at=?
+            WHERE status='distilling' OR (status='created' AND policy_id IN
+            (SELECT id FROM insight_policies WHERE action_mode='auto_distill'))",
+        [t],
+    )?;
+    // Do not reconstruct queued work from the saved activity counters either.
+    // A NULL directory flag retains legacy scope while setting a new cutoff.
+    tx.execute(
+        "DELETE FROM insight_rule_progress WHERE policy_id IN
+        (SELECT id FROM insight_policies WHERE action_mode='auto_distill')",
+        [],
+    )?;
+    tx.execute(
+        "INSERT INTO insight_rule_settings(policy_id,eligible_from)
+        SELECT id,? FROM insight_policies WHERE action_mode='auto_distill'
+        ON CONFLICT(policy_id) DO UPDATE SET eligible_from=excluded.eligible_from",
         [t],
     )?;
     tx.execute(
@@ -262,6 +282,7 @@ pub fn upsert_policy(tx: &Connection, input: &PolicyInput) -> Result<InsightPoli
 
     if let Some(pid) = &input.id {
         let existing = get_policy(tx, pid)?.context("policy not found")?;
+        let t = t.max(existing.updated_at.saturating_add(1));
         let auth_at = match input.action_mode {
             PolicyActionMode::DigestOnly => None,
             PolicyActionMode::AutoDistill => {
@@ -269,6 +290,13 @@ pub fn upsert_policy(tx: &Connection, input: &PolicyInput) -> Result<InsightPoli
                     Some(t)
                 } else if existing.action_mode == PolicyActionMode::AutoDistill
                     && existing.distill_target == input.distill_target
+                    && existing.scope_mode == input.scope_mode
+                    && existing.scope_paths == input.scope_paths
+                    && existing.target_ids == input.target_ids
+                    && existing.triggers == input.triggers
+                    && existing.cooldown_sec == input.cooldown_sec
+                    && existing.max_runs_per_day == input.max_runs_per_day
+                    && existing.min_quota_pct == input.min_quota_pct
                     && existing.policy_authorized_at.is_some()
                 {
                     existing.policy_authorized_at
@@ -335,6 +363,49 @@ pub fn upsert_policy(tx: &Connection, input: &PolicyInput) -> Result<InsightPoli
     }
 }
 
+/// Web rules start at activation and exclude queued material from older
+/// configurations. Existing CLI policies retain their saved directory scope.
+pub fn save_rule(
+    tx: &Connection,
+    input: &PolicyInput,
+    include_project: bool,
+) -> Result<InsightPolicy> {
+    ensure!(!input.enabled, "save a disabled rule before enabling it");
+    ensure!(
+        input.scope_mode == PolicyScopeMode::Global || !input.scope_paths.is_empty(),
+        "choose a project for this rule"
+    );
+    if input.action_mode == PolicyActionMode::AutoDistill {
+        ensure!(
+            input.authorize_auto_distill
+                && input
+                    .distill_target
+                    .as_ref()
+                    .is_some_and(|t| !t.target.model.is_empty() || t.preference.is_some()),
+            "select a model and authorize automatic AI use"
+        );
+        ensure!(
+            include_project || !input.target_ids.is_empty(),
+            "choose a directory for analysis"
+        );
+        for id in &input.target_ids {
+            ensure!(
+                get_target(tx, id)?.is_some_and(|t| t.enabled),
+                "selected directory unavailable; review directories"
+            );
+        }
+    }
+    let saved = upsert_policy(tx, input)?;
+    tx.execute("INSERT INTO insight_rule_settings(policy_id,include_project,eligible_from) VALUES(?,?,?)
+        ON CONFLICT(policy_id) DO UPDATE SET include_project=excluded.include_project,eligible_from=excluded.eligible_from",
+        params![saved.id,include_project,now()])?;
+    tx.execute(
+        "DELETE FROM insight_rule_progress WHERE policy_id=?",
+        [&saved.id],
+    )?;
+    Ok(saved)
+}
+
 pub fn set_policy_enabled(
     tx: &Connection,
     policy_id: &str,
@@ -347,9 +418,34 @@ pub fn set_policy_enabled(
             "auto_distill policy must be explicitly authorized with a pinned target before enabling"
         );
     }
+    if existing.enabled == enabled {
+        return Ok(existing);
+    }
+    let newest = tx.query_row(
+        "SELECT max(created_at) FROM insight_digests WHERE policy_id=?",
+        [policy_id],
+        |r| r.get::<_, Option<i64>>(0),
+    )?;
+    let at = now().max(
+        existing
+            .updated_at
+            .max(newest.unwrap_or_default())
+            .saturating_add(1),
+    );
+    if enabled
+        && tx.execute(
+            "UPDATE insight_rule_settings SET eligible_from=? WHERE policy_id=?",
+            params![at, policy_id],
+        )? > 0
+    {
+        tx.execute(
+            "DELETE FROM insight_rule_progress WHERE policy_id=?",
+            [policy_id],
+        )?;
+    }
     tx.execute(
         "UPDATE insight_policies SET enabled=?, updated_at=? WHERE id=?",
-        params![i64::from(enabled), now(), policy_id],
+        params![i64::from(enabled), at, policy_id],
     )?;
     get_policy(tx, policy_id)?.context("policy missing")
 }
@@ -362,7 +458,11 @@ pub fn delete_policy(tx: &Connection, policy_id: &str) -> Result<bool> {
 pub fn count_policy_runs_last_24h(db: &Connection, policy_id: &str, at: i64) -> Result<u32> {
     let since = at.saturating_sub(86_400_000);
     let count: i64 = db.query_row(
-        "SELECT COUNT(*) FROM insight_digests WHERE policy_id=? AND created_at>=? AND status IN ('distilling','distilled','distill_failed')",
+        "SELECT (SELECT COUNT(*) FROM insight_analyses a JOIN insight_digests d ON d.id=a.digest_id
+                   WHERE d.policy_id=?1 AND a.created_at>=?2)
+              + (SELECT COUNT(*) FROM insight_digests d WHERE policy_id=?1 AND created_at>=?2
+                   AND distill_job_id IS NOT NULL AND NOT EXISTS
+                       (SELECT 1 FROM insight_analyses a WHERE a.job_id=d.distill_job_id))",
         params![policy_id, since],
         |r| r.get(0),
     )?;
@@ -573,8 +673,8 @@ pub fn insert_digest(
     )?;
     if let Some(pid) = policy_id {
         tx.execute(
-            "UPDATE insight_policies SET last_triggered_at=?, updated_at=? WHERE id=?",
-            params![t, t, pid],
+            "UPDATE insight_policies SET last_triggered_at=? WHERE id=?",
+            params![t, pid],
         )?;
     }
     get_digest(tx, &did)?.context("inserted digest missing")
@@ -1299,5 +1399,81 @@ mod tests {
             .await
             .unwrap();
         assert!(saved.policy_authorized_at.is_some());
+    }
+
+    #[tokio::test]
+    async fn restored_or_older_rule_summaries_do_not_request_ai() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::new(Config::new(Some(dir.path().to_path_buf())).unwrap());
+        store.init().await.unwrap();
+        let policy: PolicyInput = serde_json::from_value(json!({
+            "name":"Review tests", "triggers":{"min_new_turns":1},
+            "action_mode":"auto_distill", "authorize_auto_distill":true,
+            "distill_target":{"target":{"tool":"agy","model":"example"}}
+        }))
+        .unwrap();
+        let (rule, prior) = store
+            .call(move |db| {
+                let rule = save_rule(db, &policy, true)?;
+                let prior = insert_digest(
+                    db,
+                    Some(&rule.id),
+                    "old",
+                    "",
+                    &[],
+                    &json!({}),
+                    &json!({}),
+                    DigestStatus::Created,
+                    None,
+                )?;
+                let enabled = set_policy_enabled(db, &rule.id, true)?;
+                assert!(enabled.updated_at > rule.updated_at);
+                Ok((rule, prior))
+            })
+            .await
+            .unwrap();
+        worker::tick(&store).await.unwrap();
+        store
+            .call(move |db| {
+                assert_eq!(
+                    get_digest(db, &prior.id)?.unwrap().status,
+                    DigestStatus::Created
+                );
+                let queued = insert_digest(
+                    db,
+                    Some(&rule.id),
+                    "next",
+                    "",
+                    &[],
+                    &json!({}),
+                    &json!({}),
+                    DigestStatus::Created,
+                    None,
+                )?;
+                let local = insert_digest(
+                    db,
+                    None,
+                    "local",
+                    "",
+                    &[],
+                    &json!({}),
+                    &json!({}),
+                    DigestStatus::Created,
+                    None,
+                )?;
+                restore_fence(db)?;
+                assert_eq!(
+                    get_digest(db, &queued.id)?.unwrap().status,
+                    DigestStatus::DistillFailed
+                );
+                assert_eq!(
+                    get_digest(db, &local.id)?.unwrap().status,
+                    DigestStatus::Created
+                );
+                Ok(())
+            })
+            .await
+            .unwrap();
+        assert!(store.list(0, 10).await.unwrap().is_empty());
     }
 }

@@ -470,6 +470,7 @@ pub(super) async fn run(config: &Config, command: Action) -> Result<()> {
                         min_idle_sec: args.min_idle_sec,
                         compaction_threshold: args.compaction_threshold,
                         steering_patterns: args.steering_patterns,
+                        min_steering_matches: None,
                         repeated_failure_threshold: args.repeated_failure_threshold,
                         sleep_poll_threshold: args.sleep_poll_threshold,
                         todo_max_bytes: args.todo_max_bytes,

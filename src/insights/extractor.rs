@@ -20,7 +20,7 @@ pub struct FailureCluster {
     pub sample_item_id: Option<String>,
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct ExtractionDelta {
     pub watermark: InsightWatermark,
     pub new_turns: u32,
@@ -383,6 +383,10 @@ pub async fn scan_thread(
                     .or_else(|| entry["startedAtMs"].as_i64())
                     .or_else(|| entry["createdAtMs"].as_i64())
                     .unwrap_or(0);
+                if prior_item_at > 0 && prior_item_id.is_none() && at == 0 {
+                    // Do not send undated history across an opt-in boundary.
+                    continue;
+                }
                 if (!item_id.is_empty() && prior_item_id == Some(item_id))
                     || (prior_item_at > 0 && at > 0 && at < prior_item_at)
                 {
@@ -595,7 +599,7 @@ pub fn evaluate_policy(policy: &InsightPolicy, delta: &ExtractionDelta, at_ms: i
             .last_triggered_at
             .map_or(i64::MAX, |last| at_ms.saturating_sub(last));
         let min_turns = tr.min_new_turns.unwrap_or(1);
-        if elapsed >= interval_ms && (wm.turns_since_digest >= min_turns || has_activity) {
+        if elapsed >= interval_ms && wm.turns_since_digest >= min_turns {
             reasons.push(format!("schedule_interval_min>={interval_min}"));
         }
     }
@@ -620,7 +624,9 @@ pub fn evaluate_policy(policy: &InsightPolicy, delta: &ExtractionDelta, at_ms: i
     {
         reasons.push(format!("compactions>={comp}"));
     }
-    if !tr.steering_patterns.is_empty() && wm.steering_matches_since_digest > 0 {
+    if !tr.steering_patterns.is_empty()
+        && wm.steering_matches_since_digest >= tr.min_steering_matches.unwrap_or(1)
+    {
         reasons.push(format!(
             "steering_matches={}",
             wm.steering_matches_since_digest
