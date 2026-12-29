@@ -104,7 +104,7 @@ python3 scripts/check_codex_plugin.py
 
 This exports and relocates an offline bundle, bootstraps in disposable repository-local HOME/CODEX_HOME, removes the delivery artifact, installs through the actual loader, checks its returned cache path/profile and no-op refresh, and requires MCP discovery including job_recover_session, job_start_batch, job_goal_consent and job_goal_wait. It asserts that no daemon/workload state was created. Reports/logs remain in the printed ignored `.tmp/loader-...` directory. Python is a developer-check dependency only.
 
-Codex CLI 0.180.0 discovered 41 tools in the Linux development build. See [group review checks](manual-testing.md#review-a-group-of-tasks). For the earlier portable root and PLUGIN_ROOT limitations, see [ADR 0004](adr/0004-loaded-image-and-codex-loader.md) and [ADR 0007](adr/0007-offline-plugin-runtime.md). The loader check starts no model turn and establishes neither ChatGPT Desktop browser discovery nor real MCP task/wake behavior.
+See [current discovery results](IMPLEMENTATION_STATUS.md) and [group review checks](manual-testing.md#review-a-group-of-tasks). For the earlier portable root and PLUGIN_ROOT limitations, see [ADR 0004](adr/0004-loaded-image-and-codex-loader.md) and [ADR 0007](adr/0007-offline-plugin-runtime.md). The loader check starts no model turn and establishes neither ChatGPT Desktop browser discovery nor real MCP task/wake behavior.
 
 ## Evidence boundaries and live acceptance
 
@@ -159,12 +159,15 @@ Use only an isolated profile under .tmp/, run ui --no-open, then open its return
 
 ## Doc and skill improvements
 
-Run `cargo test --lib insights::`, `cargo test --test insights`, `cargo test --test monitor improvements_web`, `cargo test --test mcp_tasks doc_and_skill` and `npm test --prefix web`. Expect one selected session, independent rule activity, migration and restore without replay, three read-only MCP tools that reject mutations, rejected stale decisions, scoped analysis, per-directory admission and a rechecked merge. The native integration suite uses simulated AI tools and real temporary Git and ordinary folders on Linux.
+Run `cargo test --lib insights::`, `cargo test --lib ai::execution::tests`, `cargo test --test insights`, `cargo test --test monitor improvements_web`, `cargo test --test mcp_tasks doc_and_skill` and `npm test --prefix web`. Expect one selected session, independent rule activity, migration and restore without replay, three read-only MCP tools that reject mutations, rejected stale decisions, scoped analysis, per-directory admission and a rechecked merge. The native integration suite uses simulated AI tools and real temporary Git and ordinary folders on Linux.
 
 Use the [browser scenarios](insights-redesign.md#验收场景) with a separate Relay profile, isolated Codex home and disposable projects.
 
 - Try both languages with the keyboard at desktop and narrow widths. A long session title should expand on request and leave both actions reachable. Check recovery after a disconnected request and an unavailable model.
+- Tab to the edit review button as soon as the suggestions open, including under slow rendering. Focus should stay on the button until you move it. Use Enter to open the review and Escape to return to the same button without an edit.
 - Compare the material preview with the tool's input. Count quota-sensitive requests, inspect original files after each decision and compare the patch with the merged result.
+- With a local simulated provider, hide the parent checkout from the isolated Codex analysis. Expect a read-only result without saving project trust. Verify original-file edits separately in a disposable folder without its own Git repository. A sandbox that cannot start must never trigger a more permissive retry.
+- Stop a running analysis, then return from the task viewer. Expect a saved summary and a neutral cancellation message. Reopening the review must not submit a new task.
 - Change a draft rule’s scope. The preview should list only matching recent sessions without reading messages. Change the same rule or folder in a second window and verify the first window cannot delete the newer version.
 
 Keep simulated provider, real CLI, hosted inference and first-time user evidence separate in [live verification](live-e2e.md#doc-and-skill-improvements).

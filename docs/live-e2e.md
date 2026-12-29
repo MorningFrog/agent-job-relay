@@ -6,13 +6,20 @@ Keep only current applicable acceptance and its limits here. Raw reports/private
 
 ## Doc and skill improvements
 
-Linux Chromium exercised the embedded UI through both the native release build and an isolated npm installation of the development package. The installed Codex CLI 0.180.0 and its app-server discovered a new session and applied a change to `AGENTS.md` in a real temporary Git worktree. A local simulated Responses provider supplied model replies and the edit instruction. File checks confirmed that the original stayed unchanged until a separate, reviewed merge.
+Linux checks used disposable projects, isolated state and no hosted inference.
 
-Upgrading an isolated 0.7.0 profile from SQLite v19 to v20 preserved its rules, folders, summaries, suggestions and edit records. The browser opened the earlier records, created a manual summary independently of a prior rule and merged a previously created worktree after review. Database integrity and foreign-key checks passed.
+| Setup | Observations |
+|---|---|
+| Codex CLI 0.180.0 and app-server, simulated local Responses provider | Chromium selected a new session in the embedded release build and the locally installed npm development package. Local summary did not call the provider. Codex edited a real Git worktree, and only a separately reviewed merge changed the original. |
+| File scope | Both builds ran read-only analysis with the checkout hidden. All 24 staged document copies matched the preview byte for byte, including five excerpts. The preview flagged omissions. A separate authorized edit changed an ordinary folder directly. No project trust was saved. |
+| Simulated sessions and AI tools, actual Relay, SQLite and Git | Chromium checks in English and Simplified Chinese covered 320–1440 px, automated accessibility checks, rule previews, unreadable inputs, lost responses, timeouts, cancellation, conflicting reviews, mixed folders, targeted retries and new skill files. Preview checks included 8,001 lines and blocked merges. |
+| Readability | Across 28 Chromium checks of main panels and dialogs in both languages, visible text measured at least 14 CSS pixels. No measured panel or page overflowed horizontally. |
+| Keyboard | Chromium, Firefox and Playwright WebKit completed selection, editing and merging at 320 px. Delayed rendering left focus on the chosen action. Escape returned focus to the same button without starting an edit. |
+| Native Linux interfaces | WebKitGTK verified local summary, input inspection, dialog focus and rule preview. A real Zenity picker on a virtual display returned the selected directory and preserved the previous input on cancellation. |
+| Upgrade | Migrating an isolated 0.7.0 profile from SQLite v19 to v20 preserved all prior fields in rules, folders, summaries, suggestions and edit records. The browser merged an existing worktree after review. Integrity and foreign-key checks passed. |
+| Read-only MCP | The native binary and npm launcher served all three queries and rejected mutation requests. The ten inspected tables were unchanged. |
 
-Separate English and Simplified Chinese runs used simulated Codex sessions and AI tools with actual Relay, SQLite, Git and ordinary folders. Checks covered 320–1440 px layouts, keyboard-only navigation through merge, unavailable models and sessions, denied file and folder access, edited inputs, a lost response without resubmission, concurrent drafts, mixed edit locations, a failed folder retry, new skill reference files, blocked merges and automatic rules. A real Zenity picker in a private virtual display verified folder selection and cancellation.
-
-These are browser self-tests. Independent first-time users, hosted inference, existing user projects and native Windows/macOS pickers remain unverified for this flow.
+These self-tests did not cover independent first-time users, hosted models, existing user projects, Desktop conversations, physical phones or native Windows/macOS pickers.
 
 ## Independent queues
 
