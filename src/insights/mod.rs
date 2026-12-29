@@ -505,6 +505,24 @@ fn default_distill_timeout() -> u64 {
     300
 }
 
+// Show the recorded tool or audit failure before generic process details.
+// Keep raw logs in the job viewer.
+fn job_failure(job: &crate::core::Job) -> String {
+    let result = job
+        .ai
+        .as_ref()
+        .map(|a| &a["result"])
+        .unwrap_or(&Value::Null);
+    result["audit_error"]
+        .as_str()
+        .or_else(|| result["error"].as_str())
+        .or(job.detail.as_deref())
+        .unwrap_or("AI delegation failed")
+        .chars()
+        .take(1000)
+        .collect()
+}
+
 impl DistillTarget {
     pub fn validate(&self) -> Result<()> {
         ensure!(

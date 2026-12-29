@@ -542,16 +542,7 @@ fn finish_group(
     } else if no_changes {
         Some("No files changed".into())
     } else {
-        Some(
-            result["audit_error"]
-                .as_str()
-                .or_else(|| result["error"].as_str())
-                .or(job.detail.as_deref())
-                .unwrap_or("AI delegation failed")
-                .chars()
-                .take(1000)
-                .collect(),
-        )
+        Some(job_failure(job))
     };
     for pid in &group.proposal_ids {
         if store::get_proposal(db, pid)?.is_some_and(|p| {

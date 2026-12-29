@@ -254,7 +254,7 @@ pub(super) async fn reconcile(store: &Store) -> Result<()> {
                 job.status == crate::core::JobState::Completed,
                 "distillation job ended with status {}: {}",
                 job.status.as_str(),
-                job.detail.as_deref().unwrap_or("unknown error")
+                job_failure(&job)
             );
             let tr =
                 crate::ai::transcript(store, job_id.clone(), Some(job.run_id.clone()), false, None)

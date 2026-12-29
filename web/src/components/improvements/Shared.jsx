@@ -100,6 +100,8 @@ function reason(error, t, action) {
     return t("Commit or stash the unfinished changes in the original project, then check again.");
   if (/beyond|out.of.scope|unauthorized|outside|symbolic link|symlink|traversal|unsafe path|relative path/i.test(raw))
     return t("A file is outside the selected scope or goes through a link. Check the folder and file names before continuing.");
+  if (/missing final AI result|CLI returned no final answer|AI delegation failed|Codex reported an error|distillation job ended with status/i.test(raw))
+    return t("Check the task output before retrying.");
   if (/no files changed|no changes|no edits/i.test(raw))
     return t("No changes were found. Check the task output and the proposed text before retrying.");
   if (/review again|changed|already|concurrent|stale|no longer|moved|conflict|patch does not apply|cannot transition/i.test(raw))

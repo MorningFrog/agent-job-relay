@@ -711,6 +711,14 @@ printf '{{"event":"result","result":{{"status":"SUCCESS","response":"%s","conver
             .contains("unauthorized target_root")
     );
     assert_eq!(overview["proposals"], json!([]));
+    let page = panel(
+        &r,
+        json!({"op":"browse","page":{"section":"analyses","id":did}}),
+    )
+    .await;
+    // An unusable answer and a failed model invocation need different recovery steps.
+    assert_eq!(page["items"][0]["job_status"], "completed");
+    assert_eq!(page["items"][0]["status"], "distill_failed");
     assert!(
         agent_job_relay::ipc::call(&r.config, submit(&reviewed))
             .await

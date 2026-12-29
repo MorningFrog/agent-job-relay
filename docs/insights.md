@@ -106,6 +106,8 @@ Merging uses no AI, creates no commit and does not push. The Web preview support
 | Unreadable file or folder | Check the path and permissions, then choose **Try again** or deselect the folder. If a rule encounters this problem, Relay keeps the local summary and sends nothing to AI. |
 | Missing model | Choose **Check AI settings**. Check installation, sign-in and allowed models in **AI task delegation**, then return and reload models. You can still create local summaries. |
 | Lost connection while submitting | Choose **Check this analysis** before resubmitting to avoid duplicate quota use. |
+| Analysis stopped or cancelled | Open **View AI task** to check what happened. Return to the saved summary and choose **Review and try AI analysis…** to review without sending. |
+| Analysis timed out | Choose fewer folders or increase the time limit in **Model options**. |
 | No new suggestions | A local summary alone produces no suggestions. After AI analysis, check results and clear filters. The model may have added evidence to earlier suggestions or matched an ignored topic. You can also **Choose another session**. |
 
 ## Scan one chat

@@ -247,7 +247,11 @@ fn analysis(db: &Connection, id: &str) -> Result<Value> {
     }
     if let Some(jid) = &d.distill_job_id {
         let mut attempts = Vec::new();
-        let mut stmt = db.prepare("SELECT job_id,tool,model,created_at,outcome_json,error,targets_json FROM insight_analyses WHERE digest_id=? ORDER BY created_at DESC,rowid DESC LIMIT 20")?;
+        let mut stmt = db.prepare(
+            "SELECT a.job_id,a.tool,a.model,a.created_at,a.outcome_json,a.error,a.targets_json,j.status
+             FROM insight_analyses a LEFT JOIN jobs j ON j.id=a.job_id
+             WHERE a.digest_id=? ORDER BY a.created_at DESC,a.rowid DESC LIMIT 20",
+        )?;
         let mut rows = stmt.query([id])?;
         while let Some(row) = rows.next()? {
             let job: String = row.get(0)?;
@@ -258,8 +262,10 @@ fn analysis(db: &Connection, id: &str) -> Result<Value> {
             let attempt = json!({
                 "job_id": job, "tool": row.get::<_,String>(1)?, "model": row.get::<_,String>(2)?,
                 "created_at": row.get::<_,i64>(3)?, "outcome": outcome, "error": row.get::<_,Option<String>>(5)?,
+                "job_status":row.get::<_,Option<String>>(7)?,
             });
             if &job == jid {
+                item["job_status"] = attempt["job_status"].clone();
                 item["outcome"] = attempt["outcome"].clone();
                 item["distill_tool"] = attempt["tool"].clone();
                 item["distill_model"] = attempt["model"].clone();
@@ -268,7 +274,7 @@ fn analysis(db: &Connection, id: &str) -> Result<Value> {
             attempts.push(attempt);
         }
         item["attempts"] = json!(attempts);
-        if d.status == DigestStatus::Distilling {
+        if item.get("job_status").is_none() && d.status == DigestStatus::Distilling {
             item["job_status"] = json!(job_status(db, jid)?);
         }
     }

@@ -784,6 +784,24 @@ test("an automatic input failure shows the affected path and rules without claim
   assert.doesNotMatch(after, /Nothing was sent|Refresh preview/);
 });
 
+test("analysis recovery distinguishes an interrupted task from a refused result", async () => {
+  const { Desk } = await server.ssrLoadModule("/src/components/improvements/Shared.jsx");
+  const { AnalysisCard } = await server.ssrLoadModule("/src/components/improvements/Analysis.jsx");
+  const render = (job_status, error = "no result") => renderToStaticMarkup(React.createElement(Desk.Provider, { value: {} },
+    React.createElement(AnalysisCard, { row: {
+      status: "distill_failed", distill_job_id: "job", job_status, created_at: 1, error,
+    } })), "en").replace(/<details[\s\S]*?<\/details>/g, "");
+  assert.match(render("timeout"), /time limit.*Model options/);
+  assert.match(render("cancelled"), /cancelled.*summary/);
+  assert.doesNotMatch(render("cancelled"), /role="alert"|AI analysis failed/);
+  assert.match(render("orphaned"), /could not confirm/);
+  assert.match(render("failed"), /task output/);
+  const refused = render("completed", "proposal references unauthorized target_root: /private");
+  assert.match(refused, /folder you did not select/);
+  assert.doesNotMatch(refused, /private|Nothing was sent/);
+  assert.equal(refused.match(/View AI task/g)?.length, 1);
+});
+
 test("merge lines retain Markdown content and the correct source or destination line across hunks", async () => {
   const { diffRows } = await server.ssrLoadModule("/src/components/improvements/FileDiff.jsx");
   const patch = [

@@ -257,6 +257,30 @@ function Outcome({ outcome = {}, label, expanded = false }) {
   </div>;
 }
 
+function analysisFailure(row, t) {
+  if (!row.distill_job_id || /backup restored/i.test(row.error)) return {};
+  if (row.job_status === "timeout") return {
+    label: t("Analysis timed out"),
+    hint: t("Choose fewer folders or increase the time limit in Model options."),
+  };
+  if (row.job_status === "cancelled") return {
+    cancelled: true,
+    label: t("Analysis cancelled"),
+    hint: t("You can use the saved summary again."),
+  };
+  if (row.job_status === "orphaned") return {
+    label: t("Result unknown"),
+    hint: t("Relay could not confirm the result. Check the AI task before trying again."),
+  };
+  if (row.job_status === "failed") return {
+    hint: t("Check the task output before retrying."),
+  };
+  if (row.error?.startsWith("proposal references unauthorized target_root")) return {
+    hint: t("AI suggested a change in a folder you did not select. No suggestions from this analysis were saved."),
+  };
+  return {};
+}
+
 export function AnalysisCard({ row, expanded = false, summaryFirst = false, previous = false }) {
   const { t, date } = useLocale();
   const { show, openJob, openPage, jump } = useDesk();
@@ -266,6 +290,8 @@ export function AnalysisCard({ row, expanded = false, summaryFirst = false, prev
   const finished = row.status === "distilled";
   const failed = row.status === "distill_failed";
   const skipped = row.status?.startsWith("skipped_");
+  const failure = failed ? analysisFailure(row, t) : {};
+  const needsHelp = failed && !failure.cancelled;
   const failedInput = failed && !row.distill_job_id && inputFailure(row.error);
   const prior = (row.attempts || []).filter(a => a.job_id !== row.distill_job_id);
   const source = row.session_name || row.cwd || date(row.created_at);
@@ -273,15 +299,15 @@ export function AnalysisCard({ row, expanded = false, summaryFirst = false, prev
   const local = row.status === "created" && !pending;
   const task = row.distill_job_id && <div className="rv-row rv-muted">
     <span>{modelName}</span>
-    <button className="rv-link" type="button" onClick={() => openJob(row.distill_job_id)}>{t("View AI task")}</button>
+    {!needsHelp && <button className="rv-link" type="button" onClick={() => openJob(row.distill_job_id)}>{t("View AI task")}</button>}
   </div>;
   return <article className={"rv-stack rv-record" + (expanded ? " expanded" : "")}>
     <div className="rv-between">
       <SessionIdentity row={row} compact />
       <div className="rv-row">
         {row.rule_name && <Badge>{t("Rule · {name}", { name: row.rule_name })}</Badge>}
-        {(!expanded || !local) && <Badge tone={failed ? "negative" : finished ? "positive" : running || pending ? "accent" : skipped ? "warning" : ""}>
-          {pending ? t("Waiting for automatic AI analysis") : digestStatusLabel(row.status, t)}
+        {(!expanded || !local) && <Badge tone={needsHelp ? "negative" : finished ? "positive" : running || pending ? "accent" : skipped ? "warning" : ""}>
+          {pending ? t("Waiting for automatic AI analysis") : failure.label || digestStatusLabel(row.status, t)}
         </Badge>}
       </div>
     </div>
@@ -301,12 +327,15 @@ export function AnalysisCard({ row, expanded = false, summaryFirst = false, prev
     </div>}
     {!finished && task}
     {finished && !summaryFirst && <Outcome outcome={row.outcome || {}} label={source} expanded={expanded} />}
-    {failed && <Problem error={row.error || "No analysis output"} action title={failedInput && t("Nothing was sent to AI.")} hint={failedInput && <>
+    {failure.cancelled && <p role="status" className="rv-note">{failure.hint}</p>}
+    {needsHelp && <Problem error={row.error || "No analysis output"} action title={failedInput && t("Nothing was sent to AI.")} hint={failedInput ? <>
       <Path path={failedInput} />
       <p>{t("Check the path and read permissions, or update the rule.")}</p>
-    </>}>
-      {failedInput ? <button type="button" className="rv-link" onClick={() => jump("automation")}>{t("Review rules")}</button>
-        : <button type="button" className="rv-link" onClick={() => openPage("ai")}>{t("AI task delegation")}</button>}
+    </> : failure.hint}>
+      {row.distill_job_id && <button type="button" className="button" onClick={() => openJob(row.distill_job_id)}>{t("View AI task")}</button>}
+      {failedInput && <button type="button" className="rv-link" onClick={() => jump("automation")}>{t("Review rules")}</button>}
+      {!failedInput && (!row.distill_job_id || row.job_status === "failed") &&
+        <button type="button" className="rv-link" onClick={() => openPage("ai")}>{t("AI task delegation")}</button>}
     </Problem>}
     {skipped && <p className="rv-note warn">{t("Your summary is saved. Wait for quota to recover or review a manual analysis when ready.")}
       {" "}<button className="rv-link" type="button" onClick={() => openPage("quota")}>{t("Quota")}</button>
@@ -332,7 +361,7 @@ export function AnalysisCard({ row, expanded = false, summaryFirst = false, prev
           {date(item.created_at)} · {toolName(item.tool, t)} · {item.model}
         </button>
         {item.outcome && <Outcome outcome={item.outcome} label={source} />}
-        <Problem action error={item.error} />
+        {item.job_status === "cancelled" ? <Badge>{t("Analysis cancelled")}</Badge> : <Problem action error={item.error} />}
       </div>)}
     </details>}
     <div className="rv-row rv-record-actions">

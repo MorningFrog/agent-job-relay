@@ -1451,4 +1451,12 @@ export default {
   "Accept on confirmation": "确认后采纳",
   "Starts 1 AI task": "将启动 1 个 AI 任务",
   "Starts {count} AI tasks": "将启动 {count} 个 AI 任务",
+  "Analysis timed out": "分析超时",
+  "Choose fewer folders or increase the time limit in Model options.": "可减少所选目录，或在「模型选项」中延长时限。",
+  "Analysis cancelled": "分析已取消",
+  "You can use the saved summary again.": "需要时可以用已保存的摘要重新分析。",
+  "Result unknown": "结果未知",
+  "Relay could not confirm the result. Check the AI task before trying again.": "无法确认结果。请先查看 AI 任务，再决定是否重试。",
+  "AI suggested a change in a folder you did not select. No suggestions from this analysis were saved.": "AI 建议修改未选中的目录。本次分析的建议均未保存。",
+  "Check the task output before retrying.": "请先查看任务输出，确认中断原因。",
 };
