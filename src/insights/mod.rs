@@ -645,6 +645,10 @@ pub struct DispatchGroupJob {
     pub run_id: String,
     pub proposal_ids: Vec<String>,
     pub write_paths: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub changed_files: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub changed_count: Option<usize>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub worktree_path: Option<String>,
     pub status: String,
@@ -884,12 +888,40 @@ pub fn validate_relative_target_path(path: &str) -> Result<String> {
         !trimmed.is_empty()
             && trimmed.len() <= 512
             && !trimmed.contains(['\0', '\n', '\r', '\\'])
+            && trimmed
+                .split('/')
+                .all(|c| !c.is_empty() && c != "." && !c.eq_ignore_ascii_case(".git"))
             && Path::new(trimmed)
                 .components()
                 .all(|c| matches!(c, Component::Normal(_))),
         "target path must be a safe relative file path: {trimmed}"
     );
     Ok(trimmed.to_owned())
+}
+
+/// Check every existing component. A missing file is allowed, but a link,
+/// directory in place of a file, or non-directory parent is not.
+pub fn validate_edit_path(root: &Path, path: &str) -> Result<()> {
+    let rel = validate_relative_target_path(path)?;
+    let mut current = root.to_owned();
+    let mut parts = rel.split('/').peekable();
+    while let Some(part) = parts.next() {
+        current.push(part);
+        match std::fs::symlink_metadata(&current) {
+            Ok(m) => ensure!(
+                !crate::platform::is_link(&m)
+                    && if parts.peek().is_none() {
+                        m.is_file()
+                    } else {
+                        m.is_dir()
+                    },
+                "expected a regular file without links under the selected directory: {rel}"
+            ),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => break,
+            Err(e) => return Err(e).with_context(|| format!("cannot inspect {rel}")),
+        }
+    }
+    Ok(())
 }
 
 pub fn normalize_root_path(path: &Path) -> Result<PathBuf> {

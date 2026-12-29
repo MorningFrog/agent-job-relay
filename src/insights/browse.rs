@@ -33,7 +33,11 @@ pub enum Page {
 const CHANGES: &str = "
     SELECT d.id, g.key AS group_index, d.created_at, g.value AS task,
         CASE
-            WHEN json_extract(g.value,'$.status')='failed' OR d.status='failed' THEN 'failed'
+            WHEN json_extract(g.value,'$.status')='failed' OR d.status='failed' THEN
+                CASE WHEN EXISTS (SELECT 1 FROM insight_proposals p
+                    WHERE p.dispatch_id=d.id AND p.status='apply_failed'
+                    AND p.id IN (SELECT value FROM json_each(g.value,'$.proposal_ids')))
+                    THEN 'failed' ELSE 'past_failure' END
             WHEN json_extract(g.value,'$.status')<>'completed' THEN 'running'
             WHEN json_extract(g.value,'$.worktree_path') IS NULL THEN 'applied'
             WHEN EXISTS (SELECT 1 FROM insight_proposals p

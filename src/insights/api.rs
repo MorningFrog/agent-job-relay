@@ -65,6 +65,10 @@ pub enum Operation {
     PreviewDispatch {
         proposal_ids: Vec<String>,
     },
+    DispatchReviewed {
+        request: dispatch::DispatchRequest,
+        review: String,
+    },
     Dispatch {
         request: dispatch::DispatchRequest,
     },
@@ -262,6 +266,10 @@ pub async fn handle(store: &Store, op: Operation) -> Result<Value> {
         }
         Operation::PreviewDispatch { proposal_ids } => {
             dispatch::preview_groups(store, proposal_ids).await
+        }
+        Operation::DispatchReviewed { request, review } => {
+            let d = dispatch::submit(store, request, Some(&review)).await?;
+            Ok(json!({"dispatch":d}))
         }
         Operation::Dispatch { request } => {
             let d = dispatch::approve_and_dispatch(store, request).await?;

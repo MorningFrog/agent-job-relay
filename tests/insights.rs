@@ -294,6 +294,50 @@ echo '{{"event":"result","result":{{"status":"SUCCESS","response":"applied","con
             .any(|g| g["is_git_repo"] == false && g["verification"] == "snapshot_hash")
     );
 
+    // Changing an accepted suggestion invalidates the earlier review, even
+    // when the directory and file names have not changed.
+    let review = preview["review"].as_str().unwrap();
+    call_insights(
+        &r,
+        Operation::EditProposal {
+            id: pids[0].clone(),
+            edit: agent_job_relay::insights::ProposalEditInput {
+                reviewer_note: Some("Follow the project's language.".into()),
+                ..Default::default()
+            },
+        },
+    )
+    .await;
+    let request = |stamp: &str, authorized: bool| Request::Insights {
+        payload: json!({
+            "op":"dispatch_reviewed","review":stamp,
+            "request": {"proposal_ids":pids, "target":{"tool":"agy","model":"tiny-low"},
+                        "mode":"isolated", "permission":"edit", "user_authorized":authorized}
+        }),
+    };
+    assert!(
+        agent_job_relay::ipc::call(&r.config, request(review, true))
+            .await
+            .is_err()
+    );
+    let updated = call_insights(
+        &r,
+        Operation::PreviewDispatch {
+            proposal_ids: pids.clone(),
+        },
+    )
+    .await;
+    assert_ne!(updated["review"], review);
+    assert!(
+        agent_job_relay::ipc::call(
+            &r.config,
+            request(updated["review"].as_str().unwrap(), false)
+        )
+        .await
+        .is_err()
+    );
+    assert_eq!(store.list(0, 10).await.unwrap().len(), 1);
+
     // 7. Approve and dispatch both proposals in one unified action.
     let dispatched = call_insights(
         &r,
@@ -324,6 +368,16 @@ echo '{{"event":"result","result":{{"status":"SUCCESS","response":"applied","con
             .len(),
         2
     );
+
+    assert!(
+        agent_job_relay::ipc::call(
+            &r.config,
+            request(updated["review"].as_str().unwrap(), true)
+        )
+        .await
+        .is_err()
+    );
+    assert_eq!(store.list(0, 10).await.unwrap().len(), 3);
 
     // Wait for both grouped AI delegation jobs to complete and reconcile.
     let mut final_props = Vec::new();
@@ -634,5 +688,103 @@ async fn v19_history_and_disabled_rules_survive_upgrade_and_restore() {
             .unwrap();
         assert_eq!(digests["digests"][0], json!(summary));
         assert!(reader.list(0, 10).await.unwrap().is_empty());
+    }
+}
+
+#[tokio::test]
+async fn partial_admission_is_visible_and_retry_only_edits_the_failed_directory() {
+    use agent_job_relay::insights::{parse_distillation_output, store::UpsertOutcome};
+    let r = Rig::new().await;
+    let store = Store::new(r.config.clone());
+    let cli = r.dir.path().join("agy-admission");
+    let go = r.dir.path().join("finish");
+    fs::write(&cli,format!(r#"#!/bin/sh
+case "$1" in
+--version) echo fixture; exit 0;;
+models) printf 'tiny-low\tTiny (Low)\n'; exit 0;;
+esac
+IFS= read -r data
+while [ ! -f '{}' ]; do sleep 0.05; done
+echo changed >> README.md
+echo '{{"event":"result","result":{{"status":"SUCCESS","response":"edited","conversation_id":"00000000-0000-4000-8000-000000000202"}}}}'
+"#,go.display())).unwrap();
+    fs::set_permissions(&cli, fs::Permissions::from_mode(0o700)).unwrap();
+    ai::configure(
+        &r.config,
+        "agy",
+        ai::Settings {
+            path: Some(cli),
+            default_model: Some("tiny-low".into()),
+            concurrency: Some(1),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let mut ids = Vec::new();
+    for name in ["a", "b"] {
+        let dir = r.dir.path().join(name);
+        fs::create_dir(&dir).unwrap();
+        fs::write(dir.join("README.md"), "original\n").unwrap();
+        let pid = store.call(move |db| {
+            let target = store::add_target(db,&NewTargetInput {kind:TargetKind::DocRoot, root_path:dir,
+                name:None,include_globs:vec![],enabled:true})?;
+            let candidate = json!({"proposals":[{
+                "target_kind":"workspace_doc","target_root":target.root_path,"target_paths":["README.md"],
+                "category":"convention","severity":"medium","topic_slug":"check",
+                "title":"Check paths","summary":"Avoid errors","proposed_change":"Add examples",
+                "evidence_excerpt":"Missing path"
+            }]});
+            let parsed = parse_distillation_output(&candidate.to_string(),&[target],"d1","t1",1)?;
+            let UpsertOutcome::Created(id) = store::upsert_proposal(db,&parsed[0])? else {unreachable!()};
+            Ok(id)
+        }).await.unwrap();
+        ids.push(pid);
+    }
+    let request = |ids: Value, review: Value| {
+        json!({"op":"dispatch_reviewed","review":review,
+        "request":{"proposal_ids":ids,"target":{"tool":"agy","model":"tiny-low"},
+        "mode":"isolated","permission":"edit","user_authorized":true,"timeout_seconds":60}})
+    };
+    let plan = panel(&r, json!({"op":"preview_dispatch","proposal_ids":ids})).await;
+    let dispatch = panel(&r, request(json!(ids), plan["review"].clone())).await;
+    fs::write(go, "").unwrap();
+    let groups = &dispatch["dispatch"]["group_jobs"];
+    assert_eq!(groups[0]["status"], "dispatched");
+    assert_eq!(groups[1]["status"], "failed");
+    assert!(groups[1]["error"].as_str().unwrap().contains("concurrency"));
+    r.state(groups[0]["job_id"].as_str().unwrap(), &["completed"])
+        .await;
+    assert_eq!(
+        panel(&r, json!({"op":"workspace"})).await["failed_count"],
+        1
+    );
+    let failures = panel(
+        &r,
+        json!({"op":"browse","page":{"section":"changes","state":"failed"}}),
+    )
+    .await;
+    let retry = failures["items"][0]["retry_ids"].clone();
+    assert_eq!(retry, json!([ids[1]]));
+    let plan = panel(&r, json!({"op":"preview_dispatch","proposal_ids":retry})).await;
+    let next = panel(&r, request(retry, plan["review"].clone())).await;
+    r.state(
+        next["dispatch"]["group_jobs"][0]["job_id"]
+            .as_str()
+            .unwrap(),
+        &["completed"],
+    )
+    .await;
+    let after = panel(&r, json!({"op":"workspace"})).await;
+    assert_eq!(after["running_count"], 0);
+    assert_eq!(after["failed_count"], 0);
+    assert_eq!(
+        panel(&r, json!({"op":"browse","page":{"section":"changes"}})).await["total"],
+        3
+    );
+    for name in ["a", "b"] {
+        assert_eq!(
+            fs::read_to_string(r.dir.path().join(name).join("README.md")).unwrap(),
+            "original\nchanged\n"
+        );
     }
 }

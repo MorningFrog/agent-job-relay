@@ -1062,20 +1062,6 @@ pub fn insert_dispatch(tx: &Connection, dispatch: &InsightDispatch) -> Result<()
             dispatch.updated_at,
         ],
     )?;
-    for group in &dispatch.group_jobs {
-        for pid in &group.proposal_ids {
-            tx.execute(
-                "UPDATE insight_proposals SET status='dispatched', dispatch_id=?, apply_job_id=?, worktree_path=?, apply_error=NULL, updated_at=? WHERE id=?",
-                params![
-                    dispatch.id,
-                    group.job_id,
-                    group.worktree_path,
-                    dispatch.updated_at,
-                    pid
-                ],
-            )?;
-        }
-    }
     Ok(())
 }
 
