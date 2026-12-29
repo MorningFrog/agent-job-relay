@@ -3,7 +3,7 @@ import { useLocale } from "../../LocaleProvider.jsx";
 import { analysisReasons, digestStatusLabel, proposalStatusLabel } from "../../insights.js";
 import { toolName } from "../../ai.js";
 import { Icon } from "../Icons.jsx";
-import { Badge, Dialog, Fact, FolderPath, JumpLink, Loading, Path, Problem, QueryState, Time, useAction, useData, useDesk, visibleText } from "./Shared.jsx";
+import { Badge, Dialog, Fact, FolderPath, JumpLink, Loading, Path, Problem, QueryState, SessionTitle, Time, useAction, useData, useDesk, visibleText } from "./Shared.jsx";
 import { DirectoryChoices } from "./Directories.jsx";
 import { ModelPicker, ModelRecovery, useModel } from "./Model.jsx";
 
@@ -11,7 +11,7 @@ export function SessionIdentity({ row, compact = false, showFolder = true }) {
   const { t } = useLocale();
   return <div className="rv-identity">
     <div className="rv-row">
-      <h3>{(row.session_name || row.name)?.trim() || t("Untitled session")}</h3>
+      <SessionTitle key={row.thread_id}>{(row.session_name || row.name)?.trim() || t("Untitled session")}</SessionTitle>
       <Time value={row.created_at || row.updated_at} />
     </div>
     {showFolder && (row.cwd ? compact ? <FolderPath path={row.cwd} /> : <Path path={row.cwd} /> : <span className="rv-warning">{t("No project folder reported")}</span>)}

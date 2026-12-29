@@ -228,10 +228,12 @@
 .rv-session[aria-pressed="true"] :is(.rv-session-title, svg) { color: var(--accent) }
 .rv .rv-start { background: #fafaff; justify-content: center; padding: 44px 8%; gap: 14px }
 .rv .rv-example { width: min(200px, 56%); margin-bottom: 12px }
-.rv .rv-start p { font-size: var(--body); max-width: 26em; text-wrap: pretty }
+.rv .rv-start p { font-size: var(--body); max-width: 26em }
 .rv .rv-start .rv-safety { margin-top: 8px; font-size: var(--support) }
 .rv .rv-identity { display: flex; flex-direction: column; gap: 4px; align-items: flex-start }
-.rv .rv-identity .rv-row { gap: 3px 16px }
+.rv .rv-identity .rv-row { gap: 3px 16px; max-width: 100% }
+.rv .rv-session-heading { max-width: 100% }
+.rv .rv-session-heading .rv-clamped { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden }
 .rv .rv-session-actions .rv-identity { gap: 8px }
 .rv .rv-session-actions .rv-identity h3 { font-size: clamp(22px, 1.85vw, 28px); font-weight: 700; line-height: 1.35 }
 .rv .rv-session-actions h2 { font-size: var(--body); color: var(--muted); font-weight: 550 }
@@ -239,6 +241,7 @@
 .rv .rv-action-option { display: grid; grid-template-columns: auto 1fr auto; gap: 16px; align-items: center; text-align: left; padding: 20px; border-radius: 12px; background: white; border: 1px solid #cdd0e4; color: #373364 }
 .rv .rv-action-option.local { color: white; border-color: #5946c3; background: #5946c3; box-shadow: 0 4px 9px #4836a51c }
 .rv .rv-action-option strong { font-size: 18px; font-weight: 650 }
+.rv .rv-action-option span, .rv .rv-start p { text-wrap: balance }
 .rv .rv-action-option span > span { display: block; font-size: var(--support); line-height: 1.5; margin-top: 4px; color: var(--muted) }
 .rv .rv-action-option.local span > span { color: #f2efff }
 .rv .rv-action-option.ai svg { color: var(--accent) }
@@ -293,6 +296,10 @@
 .rv .rv-evidence h4 { color: var(--ink) }
 .rv .rv-evidence blockquote { font-size: var(--body); background: transparent; padding: 4px 12px; border-radius: 0 }
 .rv .rv-evidence summary { color: var(--muted); font-weight: 490 }
+.rv .rv-evidence details:not([open]) summary span {
+  display: inline-block; vertical-align: bottom; max-width: calc(100% - 108px);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
 .rv .rv-evidence summary time { margin-inline-start: 8px }
 .rv .rv-review-actions { border-top: 1px solid var(--line); padding-top: 16px; gap: 10px 22px }
 .rv .rv-review-actions .rv-link { min-height: 40px; font-size: var(--body); font-weight: 550 }

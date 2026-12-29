@@ -198,6 +198,32 @@ export function visibleText(value) {
   return value?.replace(/[\u202a-\u202e\u2066-\u2069]/g, ch => "\\u" + ch.codePointAt(0).toString(16));
 }
 
+// A Codex title can be the entire initial request. Keep the actions in view
+// and offer the full text only when it actually wraps past the line limit.
+export function SessionTitle({ as: Heading = "h3", children }) {
+  const { t } = useLocale();
+  const id = useId();
+  const title = useRef(null);
+  const [expanded, setExpanded] = useState(false);
+  const [clipped, setClipped] = useState(false);
+  useLayoutEffect(() => {
+    if (expanded) return;
+    const node = title.current;
+    const measure = () => setClipped(node.scrollHeight > node.clientHeight + 1);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [children, expanded]);
+  return <div className="rv-session-heading">
+    <Heading id={id} ref={title} className={expanded ? undefined : "rv-clamped"}>{visibleText(children)}</Heading>
+    {(clipped || expanded) && <button type="button" className="rv-link" aria-expanded={expanded} aria-controls={id}
+      onClick={() => setExpanded(!expanded)}>
+      {expanded ? t("Collapse title") : t("Show full title")}
+    </button>}
+  </div>;
+}
+
 export function Time({ value, compact = false }) {
   const { locale, date } = useLocale();
   const instant = new Date(value);

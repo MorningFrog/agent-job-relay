@@ -1447,4 +1447,6 @@ export default {
   "Choose at least one folder.": "请至少选择一个目录。",
   "Use Manage folders to add or enable a missing folder.": "找不到目录？可在「管理目录」中添加或启用。",
   "AI receives the session summary and copies of documents from the selected folders.": "AI 会收到会话摘要和所选目录中的文档副本。",
+  "Collapse title": "收起标题",
+  "Show full title": "展开完整标题",
 };

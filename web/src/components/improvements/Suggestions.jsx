@@ -6,7 +6,7 @@ import {
   selectableForDispatch, selectedCountLabel, severityLabel, targetKindLabel,
 } from "../../insights.js";
 import { Icon } from "../Icons.jsx";
-import { Badge, Dialog, Empty, Fact, FolderPath, Pager, Path, Paths, Problem, QueryState, Search, Time, useAction, useDebounced, useDesk, usePage, visibleText } from "./Shared.jsx";
+import { Badge, Dialog, Empty, Fact, FolderPath, Pager, Path, Paths, Problem, QueryState, Search, SessionTitle, Time, useAction, useDebounced, useDesk, usePage, visibleText } from "./Shared.jsx";
 import { SummaryDialog } from "./Analysis.jsx";
 import { Directories } from "./Directories.jsx";
 import { EditReview } from "./EditReview.jsx";
@@ -175,7 +175,7 @@ function Source({ entry }) {
     </div>
     {entry.excerpt && <blockquote>{entry.excerpt}</blockquote>}
     <details>
-      <summary>{entry.session_name || t("Source details")} <Time value={entry.observed_at} compact /></summary>
+      <summary><span>{visibleText(entry.session_name) || t("Source details")}</span> <Time value={entry.observed_at} compact /></summary>
       <dl className="rv-facts">
         <Fact label={t("Recorded")}>{date(entry.observed_at)}</Fact>
         {tool && <Fact label={t("AI tool and model")}>{tool}</Fact>}
@@ -274,7 +274,7 @@ export function Suggestions({ view, update }) {
   const first = page.data?.total === 0 && !filtered && !selection.length && !query;
   return <div className="rv-stack">
     {ids && <div className="rv-context rv-between">
-      <h2>{reviewed ? t("Your last decision") : source ? t("Suggestions from {source}", { source }) : t("Suggestions for this task")}</h2>
+      <SessionTitle as="h2" key={source}>{reviewed ? t("Your last decision") : source ? t("Suggestions from {source}", { source }) : t("Suggestions for this task")}</SessionTitle>
       <button type="button" className="rv-link" onClick={reset}>{t("Show all suggestions")}</button>
     </div>}
     {!first && (!ids || ids.length > 1 || !!(search || kind || category || status)) && <div className="rv-filters">
