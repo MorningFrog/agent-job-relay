@@ -89,7 +89,7 @@ export default function InsightsPage({ token, active, openPage, openJob }) {
   const dismiss = () => setDialogs([]);
   const notify = (message, values, suggestion) => {
     setNotice({ message, values, suggestion });
-    if (suggestion) focusTop();
+    if (suggestion || React.isValidElement(message)) focusTop();
   };
   const focusTop = () => requestAnimationFrame(() => {
     top.current?.focus({ preventScroll: true });
@@ -135,7 +135,7 @@ export default function InsightsPage({ token, active, openPage, openJob }) {
         {!!trail.length && <Back onClick={back}>{t("Back to “{section}”", { section: t(trail.at(-1).view.tab === "analyze" && trail.at(-1).view.analyze.historyOnly
           ? "Analysis history" : sections.find(([id]) => id === trail.at(-1).view.tab)[1]) })}</Back>}
         {notice && <div role="status" className="rv-note success rv-between">
-          <span>{t(notice.message, notice.values || {})}</span>
+          {React.isValidElement(notice.message) ? notice.message : <span>{t(notice.message, notice.values || {})}</span>}
           {notice.suggestion && !(view.suggestions.ids?.length === 1 && view.suggestions.ids.includes(notice.suggestion)) &&
             <button type="button" className="rv-link" onClick={() => jump("suggestions", { ids: [notice.suggestion], reviewed: true })}>
               {t("View this suggestion")}

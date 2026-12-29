@@ -701,7 +701,8 @@ test("merge preview counts patch content separately from file headers and displa
   assert.match(html, /测试.md 的改动/);
   assert.match(html, /\+1<\/strong>/);
   assert.match(html, /−1<\/strong>/);
-  assert.match(html, /&lt;img&gt;\\u202e/);
+  assert.match(html, /- +--cut\n/);
+  assert.match(html, /\+ +\+\+&lt;img&gt;\\u202e/);
   assert.doesNotMatch(html, /<img>|\u202e/);
   const addition = renderToStaticMarkup(React.createElement(FileDiff, { file: {
     path: "references/test\u202emd", new_file: true, diff: "new file mode 100755\n@@ -0,0 +1,2 @@\n+first\n+second\n",
@@ -709,7 +710,7 @@ test("merge preview counts patch content separately from file headers and displa
   assert.match(addition, /New file.*\+2/);
   assert.match(addition, /executable/i);
   assert.doesNotMatch(addition, /@@ -0|\u202e/);
-  assert.ok(addition.includes("+first\n+second"));
+  assert.match(addition, /\+ +first\n\+ +second/);
 });
 
 test("saved automation shows the real AI scope and distinguishes legacy defaults from an explicit selection", async () => {
