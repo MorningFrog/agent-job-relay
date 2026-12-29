@@ -46,7 +46,7 @@
 .rv .button.primary:hover:not(:disabled) { background: #4f3db7; border-color: #4f3db7; color: #fff }
 .rv .button.caution { background: #a04d0a; border-color: #a04d0a }
 .rv .button.caution:hover:not(:disabled) { background: #873700; border-color: #873700 }
-.rv .button:disabled { opacity: .64 }
+.rv .button:disabled, .rv .button[aria-disabled="true"] { opacity: .64; cursor: not-allowed }
 .rv .button.rv-square { width: 36px; padding-inline: 4px; flex-shrink: 0; min-height: 36px }
 .rv :where(.rv-link, .rv-tabs button) {
   display: inline-flex;
@@ -292,6 +292,7 @@ body:has(.rv-dialog[open]) { overflow: hidden }
 .rv .rv-dialog-top .rv-link { flex-shrink: 0 }
 .rv .rv-dialog-top h2 { margin-right: auto; font-size: 18px }
 .rv .rv-dialog-actions { border-top: 1px solid var(--line); flex-wrap: wrap; justify-content: flex-end }
+.rv .rv-confirm-meta .rv-link { align-self: flex-start; min-height: 24px }
 .rv .rv-confirm-meta { order: -1; margin-right: auto; flex: 1; display: flex; flex-direction: column; line-height: 1.45; font-size: 13px; color: #4d5771 }
 .rv .rv-dialog-body { overflow-y: auto; overscroll-behavior: contain; padding: 20px 24px; display: flex; flex-direction: column; gap: 18px; scroll-padding: 15px }
 .rv .rv-dialog-body > * { flex-shrink: 0 }

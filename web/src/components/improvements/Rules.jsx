@@ -1,8 +1,8 @@
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import { useLocale } from "../../LocaleProvider.jsx";
 import { buildPolicyPayload, emptyPolicyForm, formatBytesCompact, formatDurationCompact, parseLines, policyToForm } from "../../insights.js";
 import { toolName } from "../../ai.js";
-import { Dialog, FolderButton, Pager, Path, Paths, Problem, QueryState, Search, useAction, useDebounced, useDesk, usePage } from "./Shared.jsx";
+import { Dialog, FolderButton, JumpLink, Pager, Path, Paths, Problem, QueryState, Search, useAction, useDebounced, useDesk, usePage } from "./Shared.jsx";
 import { DirectoryChoices } from "./Directories.jsx";
 import { ModelPicker, useModel } from "./Model.jsx";
 
@@ -29,18 +29,33 @@ const conditions = {
   todo_max_checked: ["Completed items in TODO.md", 10, 5000],
 };
 
+function simpleTemplate(tr) {
+  const active = Object.keys(tr).filter(key => Array.isArray(tr[key]) ? tr[key].length : !!tr[key]);
+  if (["1440", "720", "10080"].includes(String(tr.schedule_interval_min))
+    && active.every(k => ["schedule_interval_min", "min_new_turns"].includes(k))) return "daily";
+  if (active.length === 1 && tr.repeated_failure_threshold) return "failures";
+  if (tr.steering_patterns?.length && active.every(k => ["steering_patterns", "min_steering_matches"].includes(k))) return "reminders";
+  return "custom";
+}
+
 function triggerText(tr, t) {
   const parts = [];
   const turns = tr.min_new_turns || 1;
-  if (tr.schedule_interval_min) parts.push(t("at least {turns} new turns, at most once every {duration}",
-    { turns, duration: formatDurationCompact(tr.schedule_interval_min * 60, t) }));
-  if (tr.min_idle_sec) parts.push(t("at least {turns} new turns followed by {duration} of inactivity",
-    { turns, duration: formatDurationCompact(tr.min_idle_sec, t) }));
-  if (!tr.min_idle_sec && !tr.schedule_interval_min && tr.min_new_turns) parts.push(t("{count} new turns", { count: turns }));
+  const turnCount = turns === 1 ? t("one new turn") : t("at least {count} new turns", { count: turns });
+  if (tr.schedule_interval_min) parts.push(t("{turns} (at most once every {duration})",
+    { turns: turnCount, duration: formatDurationCompact(tr.schedule_interval_min * 60, t) }));
+  if (tr.min_idle_sec) parts.push(t("{turns} followed by {duration} of inactivity",
+    { turns: turnCount, duration: formatDurationCompact(tr.min_idle_sec, t) }));
+  if (!tr.min_idle_sec && !tr.schedule_interval_min && tr.min_new_turns) parts.push(turnCount);
   if (tr.repeated_failure_threshold) parts.push(t("the same command type fails {count} times", { count: tr.repeated_failure_threshold }));
-  if (tr.steering_patterns?.length) parts.push(t("{count} user messages contain any of these phrases — {words}",
-    { count: tr.min_steering_matches || 1, words: tr.steering_patterns.join(" / ") }));
-  if (tr.compaction_threshold) parts.push(t("{count} context compactions", { count: tr.compaction_threshold }));
+  if (tr.steering_patterns?.length) {
+    const words = tr.steering_patterns.join(" / ");
+    parts.push(tr.min_steering_matches > 1
+      ? t("{count} user messages contain any of these phrases — {words}", { count: tr.min_steering_matches, words })
+      : t("one of your messages contains any of these phrases — {words}", { words }));
+  }
+  if (tr.compaction_threshold) parts.push(tr.compaction_threshold === 1
+    ? t("one context compaction") : t("{count} context compactions", { count: tr.compaction_threshold }));
   if (tr.sleep_poll_threshold) parts.push(t("{count} waits or polls", { count: tr.sleep_poll_threshold }));
   if (tr.todo_max_checked) parts.push(t("at least {count} completed items in TODO.md", { count: tr.todo_max_checked }));
   if (tr.todo_max_bytes) parts.push(t("TODO.md reaches {size}", { size: formatBytesCompact(tr.todo_max_bytes) }));
@@ -55,20 +70,27 @@ export function RuleSummary({ rule, targets }) {
   const scope = global ? t("All recent sessions")
     : rule.scope_mode === "allowlist" ? t("Only sessions in the folders below and their subfolders")
     : t("Recent sessions outside the folders below and their subfolders");
+  const daily = simpleTemplate(rule.triggers) === "daily" && (rule.triggers.min_new_turns || 1) === 1;
   const content = triggerText(rule.triggers, t);
+  const time = formatDurationCompact(Math.max(rule.cooldown_sec, daily ? rule.triggers.schedule_interval_min * 60 : 0), t);
   const legacy = rule.include_project == null && !rule.target_ids?.length;
   const selected = (rule.target_ids || []).map(id => targets.find(d => d.id === id && d.enabled)?.root_path || t("Folder unavailable"));
   return <div className="rv-rule-summary rv-stack tight">
     <strong>{scope}</strong>
     {!global && <Paths paths={rule.scope_paths} />}
-    <p>{content
-      ? ai ? t("For a session with new activity, create a summary and request AI suggestions when {conditions}.", { conditions: content })
-        : t("For a session with new activity, save a local summary when {conditions}. No AI or quota used.", { conditions: content })
-      : t("Add a condition to see when this rule will run.")}</p>
-    <p>{t("This rule waits at least {time} between summaries, across all matching sessions.", { time: formatDurationCompact(rule.cooldown_sec, t) })}</p>
+    {daily ? <p>{ai
+      ? t("When a session has a new turn, this rule can save a summary and request AI suggestions at most once every {time} across all selected sessions.", { time })
+      : t("When a session has a new turn, this rule can save one local summary every {time} across all selected sessions. No AI or quota used.", { time })}</p> : <>
+      <p>{content
+        ? ai ? t("For each active session, save a summary and request AI suggestions on any match below.")
+          : t("For each active session, save a local summary on any match below. No AI or quota used.")
+        : t("Add a condition to see when this rule will run.")}</p>
+      {content && <p>{content}</p>}
+      <p>{t("This rule waits at least {time} between summaries, across all matching sessions.", { time })}</p>
+    </>}
     {ai && <>
       <strong>{[toolName(target.tool, t), target.model || rule.distill_target?.preference || t("Choose a model")].filter(Boolean).join(" · ")}</strong>
-      <p>{t("Up to {count} AI runs per rolling 24 hours.", { count: rule.max_runs_per_day })}
+      <p>{rule.max_runs_per_day === 1 ? t("At most one AI run in any 24 hours.") : t("Up to {count} AI runs per rolling 24 hours.", { count: rule.max_runs_per_day })}
         {rule.min_quota_pct > 0 && " " + t("Skip AI if known remaining quota is below {pct}%. Unknown quota does not stop a run.", { pct: rule.min_quota_pct })}
       </p>
       {legacy ? <p className="rv-warning">{t("This existing rule includes matching projects and every enabled shared docs and skills folder, including future additions.")}</p>
@@ -182,8 +204,20 @@ export function RuleEditor({ rule, template }) {
   const { workspace, session, close, notify } = useDesk();
   const action = useAction();
   const [form, setForm] = useState(() => initialForm(rule, template, session, workspace.targets, t));
+  const preview = useRef(null);
+  const simple = template?.id || simpleTemplate(rule.triggers);
   const [consent, setConsent] = useState("");
-  const patch = next => { setForm(prev => ({ ...prev, ...next })); setConsent(""); action.clear(); };
+  const patch = next => {
+    setForm(prev => {
+      if (next.schedule_interval_min && simple === "daily") {
+        const names = { "1440": t("Daily summary"), "720": t("Twice-daily summary"), "10080": t("Weekly summary") };
+        if (names[prev.schedule_interval_min] === prev.name) next = { ...next, name: names[next.schedule_interval_min] };
+      }
+      return { ...prev, ...next };
+    });
+    setConsent("");
+    action.clear();
+  };
   const ai = form.action_mode === "auto_distill";
   const model = useModel({ enabled: ai, initial: rule?.distill_target?.target || {} });
   const policy = buildPolicyPayload({ ...form, enabled: false, authorize_auto_distill: false,
@@ -212,16 +246,21 @@ export function RuleEditor({ rule, template }) {
     });
   }
   return <Dialog title={rule ? t("Edit rule") : t("Create rule")} busy={action.busy}
-    footer={<button form="rv-rule" type="submit" className="button primary" disabled={action.busy || !!issue || ai && !authorized}>
+    footer={<>
+      <div className="rv-confirm-meta">
+        {issue && <span role="status" className="rv-warning">{issue}</span>}
+        <JumpLink target={preview}>{ai && !authorized ? t("Review automatic AI access") : t("Preview this rule")}</JumpLink>
+      </div>
+      <button form="rv-rule" type="submit" className="button primary" disabled={action.busy || !!issue || ai && !authorized}>
       {action.busy ? t("Saving…") : t("Save as disabled")}
-    </button>}>
+    </button></>}>
     {rule?.enabled && <p className="rv-note warn">{t("Saving stops future runs and resets the rule’s activity tracking. Tasks already submitted continue.")}</p>}
     {rule?.include_project == null && rule && <p className="rv-note warn">{t("After saving, only new activity will count when enabled. For AI analysis, check the selected folders. Future shared folders will need to be selected separately.")}</p>}
     <form id="rv-rule" onSubmit={save}>
       <fieldset className="rv-stack" disabled={action.busy}>
         <label>{t("Rule name")}<input required value={form.name} onChange={e => patch({ name: e.target.value })} /></label>
         <ProjectScope form={form} patch={patch} />
-        <Conditions form={form} patch={patch} simple={template?.id || "custom"} />
+        <Conditions form={form} patch={patch} simple={simple} />
         <label>{t("What should it produce?")}
           <select value={form.action_mode} onChange={e => patch({ action_mode: e.target.value })}>
             <option value="digest_only">{t("Local summaries only · no AI")}</option>
@@ -229,7 +268,7 @@ export function RuleEditor({ rule, template }) {
           </select>
         </label>
         {ai && <>
-          <ModelPicker model={model} />
+          <ModelPicker model={model} onChange={() => setConsent("")} />
           <label className="rv-check"><input type="checkbox" checked={form.include_project} onChange={e => patch({ include_project: e.target.checked })} />
             {t("Use each session’s detected project")}
           </label>
@@ -255,14 +294,13 @@ export function RuleEditor({ rule, template }) {
           </div>
         </details>
         <div className="rv-note">
-          <h3>{t("What happens after you enable it")}</h3>
+          <h3 ref={preview} tabIndex={-1}>{t("What happens after you enable it")}</h3>
           <RuleSummary rule={{ ...policy, include_project: form.include_project }} targets={workspace.targets} />
           <p>{t("Only new activity counts. Saving alone starts nothing. Rules never edit files.")}</p>
         </div>
         {ai && <label className="rv-check"><input type="checkbox" disabled={!!issue} checked={authorized} onChange={e => setConsent(e.target.checked ? key : "")} />
           {t("When enabled, I authorize automatic sharing of the material above with this AI tool and use of my quota.")}
         </label>}
-        {issue && <p role="status" className="rv-warning">{issue}</p>}
       </fieldset>
     </form>
     <Problem error={action.error} action />

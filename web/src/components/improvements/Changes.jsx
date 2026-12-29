@@ -53,15 +53,15 @@ function Merge({ item }) {
     if (ready) action.run({ op: "merge_reviewed", id, review: review.review, keep_worktree: keep }, result => {
       close();
       notify(result.worktree_removed
-        ? "Merged {count} files into the original project and removed the copy. Review the files before committing."
-        : "Merged {count} files. The independent copy was kept at {path}. No commit was created.",
+        ? "Merged into the original project (files changed: {count}) and removed the copy. Check the files before committing."
+        : "Merged into the original project (files changed: {count}). Kept the copy at {path}. No commit was created.",
       { count: result.applied_paths.length, path: result.worktree_path });
     });
   }
   return <Dialog title={t("Review changes before merging")} busy={action.busy} wide
     cancelLabel={t("Leave unmerged")}
     footer={<button className="button primary" disabled={!ready} type="button" onClick={submit}>
-      {action.busy ? t("Merging…") : review ? t("Merge all {count} files into the project", { count: review.files.length }) : t("Merge into project")}
+      {action.busy ? t("Merging…") : review?.files.length === 1 ? t("Merge this file into the project") : review ? t("Merge all {count} files into the project", { count: review.files.length }) : t("Merge into project")}
     </button>}>
     <p>{t("This applies all changes in this copy to the original project together. It will not call AI, commit or push. You can leave the copy unmerged.")}</p>
     <div className="rv-inset rv-stack tight">

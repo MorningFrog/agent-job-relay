@@ -1,5 +1,6 @@
 import React, { useRef, useState } from "react";
 import { useLocale } from "../../LocaleProvider.jsx";
+import { digestStatusLabel } from "../../insights.js";
 import { api } from "../../transport.js";
 import { Icon } from "../Icons.jsx";
 import { Back, Empty, Loading, Pager, Path, Problem, QueryState, Search, send, useAction, useDebounced, useDesk, usePage } from "./Shared.jsx";
@@ -8,9 +9,15 @@ import { AnalysisCard, AnalysisReview, SessionIdentity, SummaryDialog } from "./
 function Shortcuts() {
   const { t } = useLocale();
   const { workspace: w, jump } = useDesk();
-  if (!w.pending_count && !w.failed_count && !w.ready_count) return null;
+  if (!w.pending_count && !w.failed_count && !w.ready_count && !w.active_distillations && !w.running_count) return null;
   return <div className="rv-row rv-shortcuts">
-    <strong>{t("Needs your attention")}</strong>
+    <strong>{t("Activity and next steps")}</strong>
+    {w.active_distillations > 0 && <button className="rv-link" onClick={() => jump("analyze", { allHistory: true, historyOnly: true, analysisStatus: "distilling" })}>
+      {t("AI analyses in progress ({count})", { count: w.active_distillations })}
+    </button>}
+    {w.running_count > 0 && <button className="rv-link" onClick={() => jump("changes", { state: "running" })}>
+      {t("Edits in progress ({count})", { count: w.running_count })}
+    </button>}
     {w.pending_count > 0 && <button className="rv-link" onClick={() => jump("suggestions", { status: "pending" })}>
       {t("Review suggestions ({count})", { count: w.pending_count })}
     </button>}
@@ -88,9 +95,9 @@ function SessionActions({ view, change, action, selectRef, update }) {
   const { session } = view;
   const [scanningAI, setScanningAI] = useState(false);
   function scan(withAI) {
-    if (!session?.thread_id) return;
+    if (!session?.thread_id || action.busy || !workspace.codex_connected) return;
     setScanningAI(withAI);
-    update({ noActivity: false, historyOffset: 0, allHistory: false });
+    update({ noActivity: false, historyOffset: 0, allHistory: false, analysisStatus: "" });
     action.run(async () => {
       const data = await send(token, { op: "scan", thread_id: session.thread_id });
       const id = data.digests[0]?.digest_id || data.previous_digest_id;
@@ -107,7 +114,9 @@ function SessionActions({ view, change, action, selectRef, update }) {
   }
   const local = t("Create local summary");
   const ai = t("Generate suggestions with AI…");
-  const disabled = action.busy || !workspace.codex_connected;
+  // Keep keyboard focus on the invoking button during the local scan. A native
+  // disabled attribute would move focus to the document before the dialog opens.
+  const scanControl = { disabled: !workspace.codex_connected, "aria-disabled": action.busy || !workspace.codex_connected };
   return <section className="rv-session-actions rv-stack" ref={selectRef} tabIndex={-1}>
     {session ? <>
       <div className="rv-between"><h2>{t("Selected session")}</h2>
@@ -123,14 +132,14 @@ function SessionActions({ view, change, action, selectRef, update }) {
       <div className="rv-action-option">
         <div className="rv-action-symbol"><Icon name="shield" size={21} /></div>
         <div className="rv-stack tight">
-          {session ? <button type="button" className="button" disabled={disabled} onClick={() => scan(false)}>{local}</button> : <h3>{local}</h3>}
+          {session ? <button type="button" className="button" {...scanControl} onClick={() => scan(false)}>{local}</button> : <h3>{local}</h3>}
           <p>{t("See recent excerpts, failed commands and project activity since the last manual summary. Stays on this device. No AI or quota used.")}</p>
         </div>
       </div>
       <div className="rv-action-option ai">
         <div className="rv-action-symbol"><Icon name="spark" size={21} /></div>
         <div className="rv-stack tight">
-          {session ? <button type="button" className="button primary" disabled={disabled} onClick={() => scan(true)}>{ai}</button> : <h3>{ai}</h3>}
+          {session ? <button type="button" className="button primary" {...scanControl} onClick={() => scan(true)}>{ai}</button> : <h3>{ai}</h3>}
           <p>{t("A local summary is prepared for you. Review the material and model before sending. AI may use account quota.")}</p>
         </div>
       </div>
@@ -152,9 +161,9 @@ function SessionActions({ view, change, action, selectRef, update }) {
 function History({ view, update }) {
   const { t } = useLocale();
   const { refresh } = useDesk();
-  const { session, historyOffset = 0, allHistory } = view;
-  const page = usePage("analyses", { thread_id: allHistory ? undefined : session?.thread_id }, historyOffset, 5);
-  if (!page.error && !page.data?.total && !session && !page.loading) return null;
+  const { session, historyOffset = 0, allHistory, historyOnly, analysisStatus = "" } = view;
+  const page = usePage("analyses", { thread_id: allHistory ? undefined : session?.thread_id, status: analysisStatus || undefined }, historyOffset, 5);
+  if (!page.error && !page.data?.total && !session && !page.loading && !historyOnly && !analysisStatus) return null;
   return <section className="rv-panel rv-stack">
     <div className="rv-between">
       <h2>{t("Analysis history")}</h2>
@@ -164,12 +173,24 @@ function History({ view, update }) {
           <option value="one">{t("Selected session")}</option>
           <option value="all">{t("All sessions")}</option>
         </select>}
+        {(analysisStatus || page.data?.total > 0) && <select value={analysisStatus} aria-label={t("Analysis status")}
+          onChange={e => update({ analysisStatus: e.target.value, historyOffset: 0 })}>
+          <option value="">{t("All statuses")}</option>
+          {["created", "distilling", "distilled", "distill_failed", "skipped_quota", "skipped_budget"].map(k =>
+            <option key={k} value={k}>{digestStatusLabel(k, t)}</option>)}
+        </select>}
         <button type="button" className="rv-link" onClick={refresh}>{t("Refresh")}</button>
       </div>
     </div>
     <QueryState query={page} />
     {page.data?.items.map(row => <AnalysisCard key={row.id} row={row} />)}
-    {page.data && !page.data.total && <p className="rv-muted">{t("No analyses for this session yet. Create a local summary or review the material for AI above.")}</p>}
+    {page.data && !page.data.total && (analysisStatus ? <div className="rv-row">
+      <span>{t("No analyses match this status.")}</span>
+      <button type="button" className="rv-link" onClick={() => update({ analysisStatus: "", historyOffset: 0 })}>
+        {t("Show all analyses")}
+      </button>
+    </div> : <p className="rv-muted">{historyOnly ? t("No analyses yet. Results from enabled rules and manual summaries will appear here.")
+      : t("No analyses for this session yet. Create a local summary or review the material for AI above.")}</p>)}
     <Pager data={page.data} onChange={historyOffset => update({ historyOffset })} />
   </section>;
 }
@@ -180,7 +201,7 @@ export function Analyze({ view, update }) {
   const action = useAction();
   function select(session) {
     action.clear();
-    update({ session, noActivity: false, historyOffset: 0, allHistory: false });
+    update({ session, noActivity: false, historyOffset: 0, allHistory: false, analysisStatus: "" });
     requestAnimationFrame(() => {
       const node = selectRef.current;
       node?.focus({ preventScroll: true });
@@ -194,6 +215,7 @@ export function Analyze({ view, update }) {
     update({ session: null, noActivity: false, historyOffset: 0 });
     requestAnimationFrame(() => list.current?.querySelector("input")?.focus());
   }
+  if (view.historyOnly) return <History view={view} update={update} />;
   return <div className="rv-stack">
     <Shortcuts />
     <div ref={list} className={"rv-picker" + (view.session ? " has-session" : "")}>

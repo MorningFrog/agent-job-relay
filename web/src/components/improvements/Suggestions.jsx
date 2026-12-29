@@ -28,7 +28,7 @@ function Adjust({ item }) {
   const ready = valid && edit.title.trim() && edit.summary.trim() && edit.proposed_change.trim() && !!current;
   const save = () => action.run({ op: "edit_proposal", id: item.id, edit: { ...edit, target_paths: files } }, () => {
     close();
-    notify("Suggestion updated. No files changed.");
+    notify("Suggestion updated. No files changed.", null, item.id);
   });
   return <Dialog title={t("Adjust suggestion")} busy={action.busy}
     footer={<button className="button primary" type="button" disabled={!ready || action.busy} onClick={save}>{t("Save suggestion only")}</button>}>
@@ -80,7 +80,7 @@ function Ignore({ item }) {
     reason: reason.trim() || null, suppress_days: period === "forever" ? null : Number(period) }, () => {
     close();
     setSelection(ids => ids.filter(id => id !== item.id));
-    notify("Suggestion ignored. Find it under Ignored to reopen it.");
+    notify("Suggestion ignored. Find it under Ignored to reopen it.", null, item.id);
   });
   return <Dialog title={t("Ignore suggestion")} busy={action.busy}
     footer={<button type="button" className="button primary" onClick={submit} disabled={action.busy}>{t("Ignore suggestion")}</button>}>
@@ -127,7 +127,7 @@ function Suggestion({ item }) {
   function change(status, message) {
     action.run({ op: "set_proposal_status", id: item.id, status }, () => {
       setSelection(prev => prev.filter(id => id !== item.id));
-      notify(message);
+      notify(message, null, item.id);
     });
   }
   return <article className={"rv-panel rv-stack rv-suggestion" + (selected ? " chosen" : "")}>
@@ -188,11 +188,11 @@ function Suggestion({ item }) {
 export function Suggestions({ view, update }) {
   const { t } = useLocale();
   const { workspace, selection, setSelection, show, jump } = useDesk();
-  const { ids, source, search = "", status = "", kind = "", category = "", offset = 0 } = view;
+  const { ids, source, reviewed, search = "", status = "", kind = "", category = "", offset = 0 } = view;
   const query = useDebounced(search);
   const page = usePage("suggestions", { query, ids, status: status || undefined, target_kind: kind || undefined, category: category || undefined }, offset);
   const filtered = !!(status || kind || category || search || ids);
-  const reset = () => update({ search: "", status: "", kind: "", category: "", ids: undefined, source: undefined, offset: 0 });
+  const reset = () => update({ search: "", status: "", kind: "", category: "", ids: undefined, source: undefined, reviewed: undefined, offset: 0 });
   const first = page.data?.total === 0 && !filtered && !selection.length && !query;
   return <div className="rv-stack">
     <div className="rv-between">
@@ -202,7 +202,7 @@ export function Suggestions({ view, update }) {
       </div>
     </div>
     {ids && <div className="rv-note rv-between">
-      <strong>{source ? t("Suggestions from {source}", { source }) : t("Suggestions for this task")}</strong>
+      <strong>{reviewed ? t("Your last decision") : source ? t("Suggestions from {source}", { source }) : t("Suggestions for this task")}</strong>
       <button type="button" className="rv-link" onClick={reset}>{t("Show all suggestions")}</button>
     </div>}
     {!first && (!ids || ids.length > 1 || !!(search || kind || category || status)) && <div className="rv-filters">
@@ -232,6 +232,8 @@ export function Suggestions({ view, update }) {
         <button type="button" className="rv-link" onClick={() => setSelection([])}>{t("Clear selection")}</button>
         <button type="button" className="button primary" onClick={() => show(EditReview, { ids: selection })}>{t("Review selected edits")}</button>
       </div>
+      {page.data && selection.some(id => !page.data.items.some(item => item.id === id)) &&
+        <p>{t("The selection includes suggestions outside this page. Check all folders and files in the preview.")}</p>}
       {selection.length === 32 && <p>{t("Up to 32 suggestions per batch.")}</p>}
     </div>}
     <QueryState query={page} />

@@ -1,8 +1,8 @@
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import { useLocale } from "../../LocaleProvider.jsx";
 import { digestStatusLabel, proposalStatusLabel } from "../../insights.js";
 import { toolName } from "../../ai.js";
-import { Badge, Dialog, Loading, Path, Problem, QueryState, useAction, useData, useDesk } from "./Shared.jsx";
+import { Badge, Dialog, JumpLink, Loading, Path, Problem, QueryState, useAction, useData, useDesk } from "./Shared.jsx";
 import { DirectoryChoices } from "./Directories.jsx";
 import { ModelPicker, useModel } from "./Model.jsx";
 
@@ -29,15 +29,15 @@ export function Summary({ row }) {
   ].sort((a, b) => a.at_ms - b.at_ms);
   return <div className="rv-stack tight">
     <p>{m.since
-      ? t("Since {date} · {count} new events", { date: date(m.since), count: m.new_items ?? 0 })
-      : t("Recent activity · {count} events", { count: m.new_items ?? 0 })}
-      {m.new_turns > 0 && " · " + t("{count} new turns", { count: m.new_turns })}
+      ? t("Since {date} · New events {count}", { date: date(m.since), count: m.new_items ?? 0 })
+      : t("Recent activity ({count})", { count: m.new_items ?? 0 })}
+      {m.new_turns > 0 && " · " + (m.new_turns === 1 ? t("1 new turn") : t("{count} new turns", { count: m.new_turns }))}
     </p>
     {m.truncated && <p className="rv-warning">{t("Some activity falls outside the reading limit. This summary covers only part of the session.")}</p>}
     {failures.length > 0 && <div className="rv-stack tight">
       <strong>{t("Commands that failed")}</strong>
       {failures.map((f, i) => <div key={i} className="rv-row">
-        <Badge tone="warning">{t("{count} failures", { count: f.count })}</Badge><code>{f.command_prefix}</code>
+        <Badge tone="warning">{f.count === 1 ? t("1 failure") : t("{count} failures", { count: f.count })}</Badge><code>{f.command_prefix}</code>
       </div>)}
     </div>}
     {!!user.length && <div>
@@ -71,10 +71,10 @@ export function Summary({ row }) {
   </div>;
 }
 
-function Materials({ preview }) {
+function Materials({ preview, heading }) {
   const { t } = useLocale();
   return <div className="rv-inset rv-stack tight">
-    <h3>{t("What the tool will receive")}</h3>
+    <h3 ref={heading} tabIndex={-1}>{t("What the tool will receive")}</h3>
     <p>{t("Session excerpts, commands, file activity, tool counts, folder and session identifiers, and recent Relay task details from this folder and its subfolders.")}</p>
     <details><summary>{t("Inspect the local summary")}</summary><Summary row={preview.summary} /></details>
     <details>
@@ -107,6 +107,7 @@ function Materials({ preview }) {
 export function AnalysisReview({ row, previous = false, onStart }) {
   const { t, locale } = useLocale();
   const { dismiss, show, openPage, refresh } = useDesk();
+  const materials = useRef(null);
   const [ids, setIds] = useState(undefined);
   const [seconds, setSeconds] = useState("300");
   const query = useData({ op: "preview_analysis", digest_id: row.id, target_ids: ids }, { live: false });
@@ -132,7 +133,8 @@ export function AnalysisReview({ row, previous = false, onStart }) {
       <div className="rv-confirm-meta">
         {model.ready && selected.length > 0 ? <>
           <strong>{toolName(model.target.tool, t)} · {model.target.model}</strong>
-          <span>{t("{folders} folders · {files} copies · may use quota", { folders: selected.length, files: preview?.documents.length ?? "…" })}</span>
+          <span>{t("Folders {folders} · File copies {files} · May use quota", { folders: selected.length, files: preview?.documents.length ?? "…" })}</span>
+          {preview && <JumpLink target={materials}>{t("Inspect what will be sent")}</JumpLink>}
         </> : <span>{query.loading || model.loading ? t("Preparing…") : !selected.length
           ? t("Choose a folder first") : t("Choose an available tool and model.")}</span>}
       </div>
@@ -142,7 +144,7 @@ export function AnalysisReview({ row, previous = false, onStart }) {
     <SessionIdentity row={row} />
     {previous && <p className="rv-note">{t("No new activity. You are reviewing the previous summary.")}</p>}
     {row.distill_job_id && <p className="rv-note warn">{t("This summary was submitted before. Running it again may use more quota.")}</p>}
-    <p className="rv-note">{t("The selected tool may send this material to its AI provider and use account quota. Check for private information first. Analysis is read-only and will not edit project files.")}</p>
+    <p className="rv-note">{t("Your AI provider may receive session excerpts, task details, document copies and earlier suggestions. Check for private information first. Analysis can use quota and will not edit project files.")}</p>
     <fieldset disabled={action.busy} className="rv-stack">
       <ModelPicker model={model} />
       <div className="rv-stack tight">
@@ -152,7 +154,7 @@ export function AnalysisReview({ row, previous = false, onStart }) {
           onChange={value => { setIds(value); action.clear(); }} onRefresh={query.retry} />
       </div>
       <QueryState query={query}>{t("Preparing a local preview. Nothing has been sent.")}</QueryState>
-      {preview && <Materials preview={preview} />}
+      {preview && <Materials preview={preview} heading={materials} />}
       <details>
         <summary>{t("Time limit")}</summary>
         <label>{t("Maximum run time in seconds (30–1,800)")}

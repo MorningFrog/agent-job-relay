@@ -1,8 +1,8 @@
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import { useLocale } from "../../LocaleProvider.jsx";
 import { permissionName, toolName } from "../../ai.js";
 import { editImpact, proposalCountLabel } from "../../insights.js";
-import { Badge, Dialog, Path, Paths, Problem, QueryState, useAction, useData, useDesk } from "./Shared.jsx";
+import { Badge, Dialog, JumpLink, Path, Paths, Problem, QueryState, useAction, useData, useDesk } from "./Shared.jsx";
 import { ModelPicker, useModel } from "./Model.jsx";
 import { Directories } from "./Directories.jsx";
 
@@ -38,6 +38,7 @@ export function EditReview({ ids }) {
   const [chosen, setChosen] = useState(ids);
   const [mode, setMode] = useState("isolated");
   const [note, setNote] = useState(""), [commit, setCommit] = useState(false), [seconds, setSeconds] = useState("600");
+  const confirmation = useRef(null);
   const [granted, setGranted] = useState(null);
   const action = useAction();
   const review = useData({ op: "preview_dispatch", proposal_ids: chosen }, { live: false });
@@ -68,7 +69,8 @@ export function EditReview({ ids }) {
   return <Dialog title={t("Review edits")} wide busy={action.busy} footer={<>
     {review.data && <div className="rv-confirm-meta">
       <strong>{model.ready ? model.target.model + " · " + permissionName(model.target.tool, model.permission, t) : t("Choose an available tool and model.")}</strong>
-      <span>{t("{copies} copies · {direct} original folders", { direct, copies })} · {t("May use quota")}</span>
+      <span>{t("Independent copies {copies} · Original folders {direct}", { direct, copies })} · {t("May use quota")}</span>
+      {extra && model.ready && granted !== stamp && <JumpLink target={confirmation}>{t("Review and authorize these settings")}</JumpLink>}
     </div>}
     <button type="button" className={"button primary" + (direct ? " caution" : "")} disabled={!ready} onClick={submit}>
       {action.busy ? t("Submitting…") : button}
@@ -79,17 +81,17 @@ export function EditReview({ ids }) {
     {review.error && <button type="button" className="rv-link" onClick={() => show(Directories, { onRefresh: reload })}>{t("Manage folders")}</button>}
     {review.data && <fieldset className="rv-stack" disabled={action.busy}>
       <div className="rv-between">
-        <h3>{proposalCountLabel(chosen.length, t)} · {t("{count} AI tasks", { count: groups.length })}</h3>
+        <h3>{proposalCountLabel(chosen.length, t)} · {groups.length === 1 ? t("1 AI task") : t("{count} AI tasks", { count: groups.length })}</h3>
         {chosen.length < ids.length && <button type="button" className="rv-link" onClick={() => setChosen(ids)}>{t("Restore skipped folders")}</button>}
       </div>
-      <ModelPicker model={model} />
+      <ModelPicker model={model} onChange={() => setGranted(null)} />
       {git && <label>{t("Where to edit Git projects")}
         <select value={mode} onChange={e => { setMode(e.target.value); setCommit(false); setGranted(null); }}>
           <option value="isolated">{t("Separate worktree · merge later (recommended)")}</option>
           <option value="workspace-edit">{t("Original project · apply immediately")}</option>
         </select>
       </label>}
-      {direct > 0 && <p className="rv-note warn">{t("Original files in {count} folders can change immediately, even if a task fails. These edits cannot be rolled back here.", { count: direct })}</p>}
+      {direct > 0 && <p className="rv-note warn">{t("Original files may change immediately, even if a task fails. Relay cannot undo these edits. Check the marked folders below.")}</p>}
       <EditLocations groups={groups} mode={mode} remove={removed => {
         setGranted(null);
         setChosen(chosen.filter(id => !removed.includes(id)));
@@ -98,21 +100,21 @@ export function EditReview({ ids }) {
       <details><summary>{t("Additional instructions, time limit and Git options")}</summary>
         <div className="rv-stack">
           <label>{t("Instructions for all folders (optional)")}
-            <textarea rows={3} maxLength={2000} value={note} onChange={e => setNote(e.target.value)} />
+            <textarea rows={3} maxLength={2000} value={note} onChange={e => { setNote(e.target.value); setGranted(null); }} />
           </label>
           <label>{t("Maximum seconds per task (60–3,600)")}
-            <input type="number" min={60} max={3600} required value={seconds} onChange={e => setSeconds(e.target.value)} />
+            <input type="number" min={60} max={3600} required value={seconds} onChange={e => { setSeconds(e.target.value); setGranted(null); }} />
           </label>
-          {git && <label className="rv-check"><input type="checkbox" checked={commit} onChange={e => setCommit(e.target.checked)} />
-            {copies ? t("Create a local Git commit in each independent copy")
-              : t("Create a local Git commit in each original project")}
+          {git && <label className="rv-check"><input type="checkbox" checked={commit} onChange={e => { setCommit(e.target.checked); setGranted(null); }} />
+            {copies ? t("Allow a local Git commit in each independent copy")
+              : t("Allow a local Git commit in each original project")}
           </label>}
         </div>
       </details>
       {!validTime && <p className="rv-warning">{t("Enter a whole number in the range shown.")}</p>}
       {model.ready && <p className="rv-muted">{toolName(model.target.tool, t)} · {model.target.model} · {permissionName(model.target.tool, model.permission, t)} · {gitCommit ? t("Local Git commit enabled") : t("No Git commit or push")}</p>}
       {model.elevated && <p className="rv-note danger">{t("This permission removes command restrictions. The tool may change files outside these folders and run commands without asking.")}</p>}
-      {extra && <label className="rv-check"><input type="checkbox" checked={granted === stamp} disabled={!model.ready} onChange={e => setGranted(e.target.checked ? stamp : null)} />
+      {extra && <label className="rv-check"><input type="checkbox" ref={confirmation} checked={granted === stamp} disabled={!model.ready} onChange={e => setGranted(e.target.checked ? stamp : null)} />
         {t("I have checked the locations and authorize the file and permission settings shown above.")}
       </label>}
     </fieldset>}

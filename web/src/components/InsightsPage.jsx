@@ -87,14 +87,17 @@ export default function InsightsPage({ token, active, openPage, openJob }) {
   const show = (component, props = {}) => setDialogs(stack => [...stack, { component, props }]);
   const close = () => setDialogs(stack => stack.slice(0, -1));
   const dismiss = () => setDialogs([]);
-  const notify = (message, values) => setNotice({ message, values });
+  const notify = (message, values, suggestion) => {
+    setNotice({ message, values, suggestion });
+    if (suggestion) focusTop();
+  };
   const focusTop = () => requestAnimationFrame(() => {
     top.current?.focus({ preventScroll: true });
     if (top.current?.getBoundingClientRect().top < 0) top.current.scrollIntoView({ block: "start" });
   });
   function go(next) {
-    if (tab === next) return;
-    setView(prev => ({ ...prev, tab: next }));
+    if (tab === next && !(next === "analyze" && view.analyze.historyOnly)) return;
+    setView(prev => ({ ...prev, tab: next, ...(next === "analyze" && prev.analyze.historyOnly && { analyze: {} }) }));
     setNotice(null);
     setTrail([]);
     refresh();
@@ -124,9 +127,14 @@ export default function InsightsPage({ token, active, openPage, openJob }) {
     <div className="rv" hidden={!active}>
       <Tabs tab={tab} go={go} onFolders={() => show(Directories)} />
       <div className="rv-stack" ref={top} tabIndex={-1}>
-        {!!trail.length && <Back onClick={back}>{t("Back to {section}", { section: t(sections.find(([id]) => id === trail.at(-1).view.tab)[1]) })}</Back>}
+        {!!trail.length && <Back onClick={back}>{t("Back to “{section}”", { section: t(trail.at(-1).view.tab === "analyze" && trail.at(-1).view.analyze.historyOnly
+          ? "Analysis history" : sections.find(([id]) => id === trail.at(-1).view.tab)[1]) })}</Back>}
         {notice && <div role="status" className="rv-note success rv-between">
-          <span>{t(notice.message, notice.values)}</span>
+          <span>{t(notice.message, notice.values || {})}</span>
+          {notice.suggestion && !(view.suggestions.ids?.length === 1 && view.suggestions.ids.includes(notice.suggestion)) &&
+            <button type="button" className="rv-link" onClick={() => jump("suggestions", { ids: [notice.suggestion], reviewed: true })}>
+              {t("View this suggestion")}
+            </button>}
           <button type="button" className="rv-link" aria-label={t("Dismiss message")} onClick={() => setNotice(null)}><Icon name="close" /></button>
         </div>}
         <Problem error={error} retry={refresh} />

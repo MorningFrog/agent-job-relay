@@ -57,8 +57,8 @@ export function Automation() {
   const active = workspace.policies.filter(r => r.enabled).length;
   return <div className="rv-stack">
     <div className="rv-between">
-      <h2>{active ? t("{count} rules enabled", { count: active }) : t("Automatic analysis is off")}</h2>
-      <button className="rv-link" type="button" onClick={() => jump("analyze", { allHistory: true })}>{t("View analysis history")}</button>
+      <h2>{active === 1 ? t("1 rule enabled") : active ? t("{count} rules enabled", { count: active }) : t("Automatic analysis is off")}</h2>
+      <button className="rv-link" type="button" onClick={() => jump("analyze", { allHistory: true, historyOnly: true })}>{t("View analysis history")}</button>
     </div>
     <p>{t("Rules save local summaries in the background. AI suggestions require separate permission. A rule never changes project files.")}</p>
     {!workspace.codex_connected && <div className="rv-note warn">

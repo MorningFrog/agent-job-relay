@@ -70,21 +70,25 @@ export function useModel({ enabled = true, initial = {}, edit = false } = {}) {
   };
 }
 
-export function ModelPicker({ model: m }) {
+export function ModelPicker({ model: m, onChange }) {
   const { openPage } = useDesk();
   const { t } = useLocale();
+  function choose(key, event) {
+    m.choose(key, event.target.value);
+    onChange?.();
+  }
   const unavailable = !m.loading && !m.error && (!m.tool || !m.models.length || !m.selected && m.model);
   return <div className="rv-stack tight">
     <div className="rv-between">
       <h3>{t("AI tool and model")}</h3>
       <div className="rv-row">
-        <button type="button" className="rv-link" onClick={m.retry} disabled={m.loading}>{t("Reload models")}</button>
+        <button type="button" className="rv-link" onClick={() => { m.retry(); onChange?.(); }} disabled={m.loading}>{t("Reload models")}</button>
         <button type="button" className="rv-link" onClick={() => openPage("ai")}>{t("AI task delegation")}</button>
       </div>
     </div>
     {m.installations.length > 0 && <div className="rv-fields">
       <label>{t("Tool")}
-        <select value={m.tool?.instance || ""} onChange={e => m.choose("instance", e.target.value)}>
+        <select value={m.tool?.instance || ""} onChange={e => choose("instance", e)}>
           {!m.tool && <option disabled value="">{t("Choose an available tool")}</option>}
           {m.installations.map(row => <option key={row.instance} value={row.instance}>
             {toolName(row.tool, t)}{m.installations.some(r => r !== row && r.tool === row.tool) && " · " + row.path}
@@ -92,7 +96,7 @@ export function ModelPicker({ model: m }) {
         </select>
       </label>
       <label>{t("Model")}
-        <select value={m.selected ? m.model : ""} disabled={!m.models.length} onChange={e => m.choose("model", e.target.value)}>
+        <select value={m.selected ? m.model : ""} disabled={!m.models.length} onChange={e => choose("model", e)}>
           <option value="" disabled>{m.loading ? t("Loading models…") : t("Choose a model")}</option>
           {m.models.map(item => <option key={item.id} value={item.id}>
             {item.name && item.name !== item.id ? item.name + " (" + item.id + ")" : item.id}
@@ -102,7 +106,8 @@ export function ModelPicker({ model: m }) {
       </label>
     </div>}
     {m.loading && <Loading>{t("Looking for available models…")}</Loading>}
-    <Problem error={m.error} retry={m.retry} />
+    <Problem error={m.error} retry={m.retry}
+      hint={t("Check the installation, sign-in and allowed models in AI task delegation. Then reload the choices.")} />
     {unavailable && <div role="alert" className="rv-note warn">
       {!m.installations.length
         ? t("No AI tool is ready. Install and sign in to a supported tool, or enable it in AI task delegation. Local summaries are still available.")
@@ -111,18 +116,19 @@ export function ModelPicker({ model: m }) {
         : t("No allowed models found. Check sign-in and allowed models in AI task delegation.")}
     </div>}
     {!!m.models.length && !m.model && <p className="rv-muted">{t("Choose a model to continue. No AI request has been submitted.")}</p>}
+    {m.selected && m.effortOk && !m.ready && <p className="rv-warning">{t("This tool does not support the required permission. Choose another tool.")}</p>}
     {m.selected && !m.effortOk && <p className="rv-warning">{t("Choose a reasoning effort supported by this model.")}</p>}
     {m.selected && (!!m.selected.efforts?.length || !m.effortOk || m.edit) && <details open={!m.effortOk || undefined}>
       <summary>{t("Model options")}{m.edit && " · " + permissionName(m.tool.tool, m.permission, t)}</summary>
       <div className="rv-fields">
         {(!!m.selected.efforts?.length || !m.effortOk) && <label>{t("Reasoning effort")}
-          <select value={m.effortOk ? m.effort : ""} onChange={e => m.choose("effort", e.target.value)}>
+          <select value={m.effortOk ? m.effort : ""} onChange={e => choose("effort", e)}>
             <option value="">{t("Model default")}</option>
             {m.selected.efforts?.map(e => <option key={e}>{e}</option>)}
           </select>
         </label>}
         {m.edit && <label>{t("Command permission")}
-          <select value={m.permission} onChange={e => m.choose("permission", e.target.value)}>
+          <select value={m.permission} onChange={e => choose("permission", e)}>
             {m.tool.permissions.filter(p => p !== "read-only").map(p => <option key={p} value={p}>{permissionName(m.tool.tool, p, t)}</option>)}
           </select>
         </label>}
