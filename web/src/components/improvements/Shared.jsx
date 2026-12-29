@@ -8,6 +8,25 @@ export const Desk = createContext(null);
 export const useDesk = () => useContext(Desk);
 export const send = (token, body, signal) => postJson("/api/insights", body, token, fetch, signal);
 
+// Apply navigation focus as soon as React has replaced the controls. A delayed
+// animation frame can steal focus after the user has already pressed Tab.
+export function useFocusAfterRender() {
+  const pending = useRef(null);
+  useLayoutEffect(() => {
+    const focus = pending.current;
+    pending.current = null;
+    focus?.();
+  });
+  return focus => { pending.current = focus; };
+}
+
+export function focusSection(node) {
+  if (!node) return;
+  node.focus({ preventScroll: true });
+  const { top, bottom } = node.getBoundingClientRect();
+  if (top < 0 || bottom > window.innerHeight) node.scrollIntoView({ block: "start" });
+}
+
 export function useDebounced(value) {
   const [saved, setSaved] = useState(value);
   useEffect(() => {

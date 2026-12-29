@@ -6,7 +6,7 @@ import {
   selectableForDispatch, selectedCountLabel, severityLabel, targetKindLabel,
 } from "../../insights.js";
 import { Icon } from "../Icons.jsx";
-import { Badge, Dialog, Empty, Fact, FolderPath, Pager, Path, Paths, Problem, QueryState, Search, SessionTitle, Time, useAction, useDebounced, useDesk, usePage, visibleText } from "./Shared.jsx";
+import { Badge, Dialog, Empty, Fact, FolderPath, Pager, Path, Paths, Problem, QueryState, Search, SessionTitle, Time, useAction, useDebounced, useDesk, useFocusAfterRender, usePage, visibleText } from "./Shared.jsx";
 import { SummaryDialog } from "./Analysis.jsx";
 import { Directories } from "./Directories.jsx";
 import { EditReview } from "./EditReview.jsx";
@@ -40,6 +40,7 @@ function Adjust({ item }) {
   const action = useAction();
   const [base, setBase] = useState(item);
   const heading = useRef(null);
+  const focusAfterRender = useFocusAfterRender();
   const stale = /suggestion changed since review/i.test(action.error?.message);
   const [edit, setEdit] = useState({
     title: item.title, summary: item.summary, proposed_change: item.proposed_change, reviewer_note: item.reviewer_note || "",
@@ -52,7 +53,7 @@ function Adjust({ item }) {
     if (paths === base.target_paths.join("\n")) setPaths(latest.target_paths.join("\n"));
     setBase(latest);
     action.clear();
-    requestAnimationFrame(() => {
+    focusAfterRender(() => {
       heading.current?.focus({ preventScroll: true });
       heading.current?.scrollIntoView({ block: "start" });
     });

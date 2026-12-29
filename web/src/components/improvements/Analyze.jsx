@@ -3,7 +3,7 @@ import { useLocale } from "../../LocaleProvider.jsx";
 import { digestStatusLabel, sessionFolderLabels } from "../../insights.js";
 import { api } from "../../transport.js";
 import { Icon } from "../Icons.jsx";
-import { Back, Empty, Fact, Loading, Pager, Problem, QueryState, Search, Time, send, useAction, useDebounced, useDesk, usePage, visibleText } from "./Shared.jsx";
+import { Back, Empty, Fact, Loading, Pager, Problem, QueryState, Search, Time, focusSection, send, useAction, useDebounced, useDesk, useFocusAfterRender, usePage, visibleText } from "./Shared.jsx";
 import { AnalysisCard, AnalysisReview, SessionIdentity, SummaryDialog } from "./Analysis.jsx";
 
 function Shortcuts() {
@@ -232,22 +232,18 @@ function History({ view, update }) {
 export function Analyze({ view, update }) {
   const selectRef = useRef(null);
   const list = useRef(null);
+  const focusAfterRender = useFocusAfterRender();
   const action = useAction();
   function select(session) {
     action.clear();
     update({ session, noActivity: false, historyOffset: 0, allHistory: false, analysisStatus: "" });
-    requestAnimationFrame(() => {
-      const node = selectRef.current;
-      node?.focus({ preventScroll: true });
-      if (node && (node.getBoundingClientRect().top < 0 || node.getBoundingClientRect().bottom > window.innerHeight))
-        node.scrollIntoView({ block: "start" });
-    });
+    focusAfterRender(() => focusSection(selectRef.current));
   }
   function change() {
     if (action.busy) return;
     action.clear();
     update({ session: null, noActivity: false, historyOffset: 0 });
-    requestAnimationFrame(() => list.current?.querySelector("input")?.focus());
+    focusAfterRender(() => list.current?.querySelector("input")?.focus());
   }
   if (view.historyOnly) return <History view={view} update={update} />;
   return <div className="rv-stack">

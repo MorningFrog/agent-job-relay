@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useLocale } from "../LocaleProvider.jsx";
 import { Icon } from "./Icons.jsx";
 import { PageHeader } from "./PageHeader.jsx";
-import { Back, Desk, Loading, Problem, send } from "./improvements/Shared.jsx";
+import { Back, Desk, Loading, Problem, focusSection, send, useFocusAfterRender } from "./improvements/Shared.jsx";
 import { Analyze } from "./improvements/Analyze.jsx";
 import { Suggestions } from "./improvements/Suggestions.jsx";
 import { Changes } from "./improvements/Changes.jsx";
@@ -82,6 +82,7 @@ export default function InsightsPage({ token, active, storage, openPage, openJob
   const [notice, setNotice] = useState(null);
   const [selection, setSelection] = useState([]);
   const top = useRef(null);
+  const focusAfterRender = useFocusAfterRender();
   const tab = view.tab;
   const update = patch => setView(prev => ({ ...prev, [tab]: { ...prev[tab], ...patch } }));
   const show = (component, props = {}) => setDialogs(stack => [...stack, { component, props }]);
@@ -91,11 +92,8 @@ export default function InsightsPage({ token, active, storage, openPage, openJob
     setNotice({ message, values, suggestion });
     if (suggestion || React.isValidElement(message)) focusTop();
   };
-  const focusTop = (choosingSession = false) => requestAnimationFrame(() => {
-    const target = (choosingSession && top.current?.querySelector(".rv-session-list h2")) || top.current;
-    target?.focus({ preventScroll: true });
-    if (target && (target.getBoundingClientRect().top < 0 || target.getBoundingClientRect().bottom > window.innerHeight))
-      target.scrollIntoView({ block: "start" });
+  const focusTop = (choosingSession = false) => focusAfterRender(() => {
+    focusSection((choosingSession && top.current?.querySelector(".rv-session-list h2")) || top.current);
   });
   function go(next) {
     if (tab === next && !(next === "analyze" && view.analyze.historyOnly)) return;
@@ -119,7 +117,7 @@ export default function InsightsPage({ token, active, storage, openPage, openJob
     setTrail(stack => stack.slice(0, -1));
     setView(last.view);
     setNotice(null);
-    requestAnimationFrame(() => {
+    focusAfterRender(() => {
       top.current?.focus({ preventScroll: true });
       window.scrollTo(0, last.y);
     });

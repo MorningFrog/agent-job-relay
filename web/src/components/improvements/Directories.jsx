@@ -1,7 +1,7 @@
 import React, { useId, useLayoutEffect, useRef, useState } from "react";
 import { useLocale } from "../../LocaleProvider.jsx";
 import { looksLikeFolderPath, targetKindLabel } from "../../insights.js";
-import { Badge, Dialog, Fact, FolderButton, Path, Problem, Search, useAction, useDesk, visibleText } from "./Shared.jsx";
+import { Badge, Dialog, Fact, FolderButton, Path, Problem, Search, useAction, useDesk, useFocusAfterRender, visibleText } from "./Shared.jsx";
 import { Icon } from "../Icons.jsx";
 
 function FolderLabel({ item }) {
@@ -193,6 +193,7 @@ export function Directories({ onRefresh, onChoose }) {
   const confirmation = useRef(null);
   const kind = useRef(null);
   const addButton = useRef(null);
+  const focusAfterRender = useFocusAfterRender();
   const targets = filter(workspace.targets, search);
   const dynamic = form ? affectedRules(workspace.policies, form).automatic : [];
   const exists = form && workspace.targets.find(tg => tg.root_path === form.root_path.trim());
@@ -221,7 +222,7 @@ export function Directories({ onRefresh, onChoose }) {
     if (searchFor) setSearch(searchFor);
     setForm(null);
     action.clear();
-    requestAnimationFrame(() => addButton.current?.focus());
+    focusAfterRender(() => addButton.current?.focus());
   }
   return <Dialog busy={action.busy} title={form ? t("Add folder") : t("Manage folders")}>
     {!form && <dl className="rv-facts">
