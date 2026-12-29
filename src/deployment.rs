@@ -514,7 +514,7 @@ pub(crate) async fn change_artifacts(
             ".{}.install.lock",
             root.file_name().unwrap().to_string_lossy()
         )))?;
-        lock.try_lock()
+        let _lock = crate::platform::ExclusiveLock::acquire(lock)
             .context("another installation/removal is in progress")?;
         crate::lifecycle::require_clear(&root)?;
         // A concurrent writer must not turn a preview into an unowned overwrite.

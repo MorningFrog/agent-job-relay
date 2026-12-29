@@ -9,7 +9,6 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, BTreeSet},
-    fs::File,
     path::{Path, PathBuf},
 };
 
@@ -180,7 +179,7 @@ pub fn pack(output: PathBuf, apply: bool) -> Result<Value> {
     if apply {
         let parent = output.parent().context("bundle parent missing")?;
         std::fs::create_dir_all(parent)?;
-        let lock = path_lock(&output, "bundle")?;
+        let lock = crate::lifecycle::path_lock(&output, "bundle")?;
         ensure!(
             !output.exists(),
             "bundle output appeared; retry with a new directory"
@@ -362,18 +361,6 @@ pub async fn install(
 fn mode(apply: bool) -> &'static str {
     if apply { "apply" } else { "dry_run" }
 }
-fn path_lock(root: &Path, operation: &str) -> Result<File> {
-    deploy::checked_path(root)?;
-    let parent = root.parent().context("lock parent missing")?;
-    let lock = crate::platform::private_file(&parent.join(format!(
-        ".{}.{}.lock",
-        root.file_name().unwrap().to_string_lossy(),
-        operation
-    )))?;
-    lock.try_lock()
-        .context("another plugin lifecycle operation is in progress")?;
-    Ok(lock)
-}
 fn separate_cache(root: &Path, state: &Path, cache: &Path) -> Result<()> {
     deploy::checked_path(cache)?;
     for protected in [root, state] {
@@ -458,12 +445,12 @@ pub fn refresh_cache(root: PathBuf, cache: PathBuf, apply: bool) -> Result<Value
     // Validate before creating any lock file, especially for protected paths.
     cache_profile(&cache, &root, &initial.state_dir)?;
     let install_lock = if apply {
-        Some(path_lock(&root, "install")?)
+        Some(crate::lifecycle::path_lock(&root, "install")?)
     } else {
         None
     };
     let cache_lock = if apply {
-        Some(path_lock(&cache, "cache")?)
+        Some(crate::lifecycle::path_lock(&cache, "cache")?)
     } else {
         None
     };

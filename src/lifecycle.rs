@@ -6,7 +6,6 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
     collections::BTreeMap,
-    fs::File,
     io::Write,
     path::{Path, PathBuf},
 };
@@ -56,21 +55,24 @@ pub(crate) fn require_clear(root: &Path) -> Result<()> {
     );
     Ok(())
 }
-pub(crate) fn lock(root: &Path, kind: Kind) -> Result<File> {
+fn lock(root: &Path, kind: Kind) -> Result<crate::platform::ExclusiveLock> {
+    path_lock(
+        root,
+        match kind {
+            Kind::Install => "install",
+            Kind::Cache => "cache",
+        },
+    )
+}
+pub(crate) fn path_lock(root: &Path, name: &str) -> Result<crate::platform::ExclusiveLock> {
     deploy::checked_path(root)?;
-    let name = if kind == Kind::Install {
-        "install"
-    } else {
-        "cache"
-    };
     let f = crate::platform::private_file(&root.parent().unwrap().join(format!(
         ".{}.{}.lock",
         root.file_name().unwrap().to_string_lossy(),
         name
     )))?;
-    f.try_lock()
-        .context("another plugin lifecycle operation is in progress")?;
-    Ok(f)
+    crate::platform::ExclusiveLock::acquire(f)
+        .context("another plugin lifecycle operation is in progress")
 }
 fn sync_tree(root: &Path) -> Result<()> {
     for item in std::fs::read_dir(root)? {
@@ -599,9 +601,15 @@ mod tests {
         let r = Rig::new(false);
         r.write(&r.files("old", true));
         let mut op = r.prepare(Kind::Install);
-        let lock = lock(&r.root, Kind::Install).unwrap();
+        let owner = lock(&r.root, Kind::Install).unwrap();
+        // A concurrent child can retain this descriptor between fork and exec.
+        let inherited = owner.inherited_descriptor();
         assert!(repair(r.root.clone(), true).is_err());
-        drop(lock);
+        drop(owner);
+        let next = lock(&r.root, Kind::Install).expect("completed repair releases the lock");
+        drop(inherited);
+        assert!(repair(r.root.clone(), true).is_err());
+        drop(next);
         let file = journal(&r.root).unwrap();
         let original = std::fs::read(&file).unwrap();
         op.state_dir = r.root.clone();
@@ -623,7 +631,7 @@ mod tests {
             r.write(&r.files("old", true));
             r.prepare(kind);
             let daemon = crate::platform::private_file(&r.state.join("daemon.lock")).unwrap();
-            daemon.try_lock().unwrap();
+            let daemon = crate::platform::ExclusiveLock::acquire(daemon).unwrap();
             let result = repair(r.root.clone(), true);
             assert_eq!(result.is_ok(), kind == Kind::Cache);
             drop(daemon);

@@ -8,7 +8,7 @@ Installation/cache updates move the original directory to a backup before instal
 
 ## Decision
 
-Stage and sync the complete new tree, then atomically publish a private sibling journal containing the exact destination, operation UUID, installation/state identities and original/new file hashes. Sync the parent before destructive renames and after each rename. Locks remain independent of directory paths. Pending journals block normal lifecycle writes.
+Stage and sync the complete new tree, then atomically publish a private sibling journal containing the exact destination, operation UUID, installation/state identities and original/new file hashes. Sync the parent before destructive renames and after each rename. Sibling lock files stay in place across renames. Release the locks explicitly on success or error so a concurrent child between fork and exec cannot prolong ownership. Pending journals block normal lifecycle writes.
 
 `plugin repair --path` inspects only that explicitly selected operation, defaults to preview, and finishes its recorded replacement forward. It validates full file sets, profiles, receipts, hashes, symlinks and original/backup/staged identities before mutation. Original and explicitly selected new state profiles are retained separately; installation repair checks both for active work. Cache repair takes installation/cache locks without stopping the daemon. Backups and task data remain untouched; no schema rollback or automatic process stop occurs. Completed repair is idempotent.
 

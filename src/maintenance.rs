@@ -137,21 +137,10 @@ pub(crate) fn capacity(db: &Connection) -> Result<Value> {
         "archive_retention":"indefinite; automatic archiving compresses data without deleting history"}),
     )
 }
-struct MaintenanceLock(std::fs::File);
-impl Drop for MaintenanceLock {
-    fn drop(&mut self) {
-        // Closing only our descriptor can leave a Unix lock held by a child
-        // between fork and exec. End ownership explicitly on every exit path.
-        if let Err(error) = self.0.unlock() {
-            tracing::error!(%error, "failed to release data maintenance lock");
-        }
-    }
-}
-fn lock(config: &Config) -> Result<MaintenanceLock> {
+fn lock(config: &Config) -> Result<crate::platform::ExclusiveLock> {
     let lock = crate::platform::private_file(&config.root.join("maintenance.lock"))?;
-    lock.try_lock()
-        .context("data maintenance is already running for this profile")?;
-    Ok(MaintenanceLock(lock))
+    crate::platform::ExclusiveLock::acquire(lock)
+        .context("data maintenance is already running for this profile")
 }
 #[derive(Clone)]
 struct Candidate {
@@ -858,7 +847,7 @@ mod tests {
         let owner = lock(&config).unwrap();
         // dup shares the same open file description as a descriptor inherited
         // across fork, before the child's close-on-exec has taken effect.
-        let inherited = owner.0.try_clone().unwrap();
+        let inherited = owner.inherited_descriptor();
         assert!(lock(&config).is_err());
         drop(owner);
         let next = lock(&config).expect("completed maintenance must release its lock");

@@ -4,6 +4,29 @@ pub(crate) use desktop::{notify_quota, pick_directory};
 #[cfg(not(windows))]
 use std::fs::OpenOptions;
 use std::{fs::File, path::Path};
+
+/// A short-lived lock whose lifetime ends with the operation, even if a
+/// concurrently spawned child still holds the file open between fork and exec.
+pub(crate) struct ExclusiveLock(File);
+impl ExclusiveLock {
+    pub(crate) fn acquire(file: File) -> std::result::Result<Self, std::fs::TryLockError> {
+        file.try_lock()?;
+        Ok(Self(file))
+    }
+
+    #[cfg(all(test, target_os = "linux"))]
+    pub(crate) fn inherited_descriptor(&self) -> File {
+        self.0.try_clone().unwrap()
+    }
+}
+impl Drop for ExclusiveLock {
+    fn drop(&mut self) {
+        if let Err(error) = self.0.unlock() {
+            tracing::error!(%error, "failed to release exclusive file lock");
+        }
+    }
+}
+
 pub struct FileIdentity {
     pub stamp: String,
     pub cacheable: bool,
