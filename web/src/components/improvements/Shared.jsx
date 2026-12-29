@@ -269,6 +269,22 @@ export function Back({ children, onClick }) {
   </button>;
 }
 
+// Some browsers leave focus on the last button when Tab reaches the end
+// of a modal. Keep both directions predictable, including nested dialogs.
+function cycleDialogFocus(event) {
+  if (event.key !== "Tab" || event.altKey || event.ctrlKey || event.metaKey || event.defaultPrevented) return;
+  const dialog = event.currentTarget;
+  const controls = [...dialog.querySelectorAll("button, input, select, textarea, summary, a[href], [tabindex]")]
+    .filter(node => node.tabIndex >= 0 && !node.matches(":disabled") && node.getClientRects().length);
+  const first = controls[0], last = controls.at(-1);
+  if (!first) return;
+  const atStart = event.target === first || event.target === dialog || event.target === dialog.querySelector("h2");
+  if (event.shiftKey ? atStart : event.target === last) {
+    event.preventDefault();
+    (event.shiftKey ? last : first).focus();
+  }
+}
+
 export function Dialog({ title, busy = false, wide = false, compact = false, children, footer, cancelLabel }) {
   const { t, locale, selectLocale } = useLocale();
   const { active, close } = useDesk();
@@ -286,6 +302,7 @@ export function Dialog({ title, busy = false, wide = false, compact = false, chi
     };
   }, [active]);
   return <dialog className={"rv-dialog" + (wide ? " wide" : compact ? " compact" : "")} ref={ref} aria-labelledby={titleId}
+    onKeyDown={cycleDialogFocus}
     onCancel={e => { e.preventDefault(); if (!busy) close(); }}>
     <div className="rv-dialog-top">
       <h2 id={titleId} tabIndex={-1}>{title}</h2>
