@@ -205,7 +205,8 @@ pub(super) async fn launch(
     match result {
         Ok(job) => Ok(job.job_id),
         Err(e) => {
-            staging::remove_staging_dir(&dir);
+            // No job was admitted and this directory was created above.
+            let _ = std::fs::remove_dir_all(&dir);
             Err(e)
         }
     }
@@ -327,15 +328,12 @@ pub(super) async fn reconcile(store: &Store) -> Result<()> {
                 })
                 .await?;
         }
-        if let Some(sdir) = &digest.staging_dir
-            && let p = Path::new(sdir)
-            && p.parent() == Some(store.config.root.join("insights/staging").as_path())
-            && p.file_name()
-                .and_then(|v| v.to_str())
-                .is_some_and(|id| crate::core::validate_id(id).is_ok())
-        {
-            let p = p.to_path_buf();
-            let _ = tokio::task::spawn_blocking(move || staging::remove_staging_dir(&p)).await;
+        if let Some(path) = digest.staging_dir {
+            let config = store.config.clone();
+            let _ = tokio::task::spawn_blocking(move || {
+                staging::remove_recorded_stage(&config, Path::new(&path), &digest.id)
+            })
+            .await;
         }
     }
     Ok(())

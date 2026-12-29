@@ -268,7 +268,7 @@ impl Material {
         crate::platform::secure_dir(&dir)?;
         let output = self.write_files(&dir);
         if output.is_err() {
-            remove_staging_dir(&dir);
+            let _ = std::fs::remove_dir_all(&dir);
         }
         Ok((dir, output?))
     }
@@ -322,36 +322,165 @@ pub fn prompt(language: Option<&str>) -> String {
     )
 }
 
-pub fn remove_staging_dir(dir: &Path) {
-    if dir.exists() {
-        let _ = std::fs::remove_dir_all(dir);
-    }
+fn read_json(dir: &Path, name: &str) -> Result<Value> {
+    let path = dir.join(name);
+    ensure!(regular_file(&path), "missing analysis manifest");
+    Ok(serde_json::from_reader(
+        std::fs::File::open(path)?.take(4 * 1024 * 1024),
+    )?)
 }
 
-pub fn cleanup_stale_staging(config: &Config, max_age_ms: i64) {
-    let base = config.root.join("insights").join("staging");
-    let Ok(rd) = std::fs::read_dir(&base) else {
-        return;
-    };
-    let cutoff = std::time::SystemTime::now()
-        .checked_sub(std::time::Duration::from_millis(max_age_ms.max(0) as u64));
-    let Some(cutoff) = cutoff else {
-        return;
-    };
-    for entry in rd.flatten() {
-        let p = entry.path();
-        if let Ok(meta) = std::fs::metadata(&p)
-            && let Ok(modified) = meta.modified()
-            && modified < cutoff
+// Only remove the files in this analysis's manifest. The staging area is
+// private, but a tool or user can still have put other files in the copy.
+pub(super) fn remove_recorded_stage(config: &Config, dir: &Path, digest_id: &str) -> Result<()> {
+    let base = config.root.join("insights/staging");
+    ensure!(
+        dir.parent() == Some(base.as_path())
+            && safe_folder(&config.root.join("insights"))
+            && safe_folder(&base)
+            && safe_folder(dir),
+        "invalid analysis directory"
+    );
+    crate::core::validate_id(dir.file_name().and_then(|s| s.to_str()).unwrap_or_default())?;
+    ensure!(
+        read_json(dir, "digest.json")?["digest_id"] == digest_id,
+        "analysis directory changed"
+    );
+    let targets = read_json(dir, "targets.json")?;
+    for item in targets.as_array().context("missing target list")? {
+        for snapshot in item["snapshots"]
+            .as_array()
+            .context("missing document list")?
         {
-            let _ = std::fs::remove_dir_all(&p);
+            let rel = snapshot["snapshot_file"]
+                .as_str()
+                .context("missing copy path")?;
+            ensure!(rel.starts_with("snapshots/"), "invalid copy path");
+            validate_edit_path(dir, rel)?;
+            let file = dir.join(rel);
+            if regular_file(&file) {
+                std::fs::remove_file(&file)?;
+            }
+            for parent in file.ancestors().skip(1).take_while(|p| *p != dir) {
+                if std::fs::remove_dir(parent).is_err() {
+                    break;
+                }
+            }
         }
     }
+    for name in ["existing_proposals.json", "targets.json", "digest.json"] {
+        let file = dir.join(name);
+        if regular_file(&file) {
+            std::fs::remove_file(file)?;
+        }
+    }
+    let _ = std::fs::remove_dir(dir);
+    Ok(())
+}
+
+pub(super) async fn cleanup_stale_staging(
+    app: &crate::storage::Store,
+    max_age_ms: i64,
+) -> Result<()> {
+    let cfg = app.config.clone();
+    let base = cfg.root.join("insights/staging");
+    let paths = tokio::task::spawn_blocking(move || {
+        let mut paths = Vec::new();
+        if safe_folder(&base)
+            && base.parent().is_some_and(safe_folder)
+            && let Ok(entries) = std::fs::read_dir(base)
+        {
+            for entry in entries.flatten() {
+                if crate::core::validate_id(&entry.file_name().to_string_lossy()).is_ok() {
+                    paths.push(entry.path());
+                }
+            }
+        }
+        paths
+    })
+    .await?;
+    if paths.is_empty() {
+        return Ok(());
+    }
+    let cutoff = crate::core::now().saturating_sub(max_age_ms);
+    let expired = app.read(move |db| {
+        let mut stmt = db.prepare(
+            "SELECT id,staging_dir FROM insight_digests WHERE status IN ('distilled','distill_failed')
+             AND updated_at<=? AND staging_dir IN (SELECT value FROM json_each(?))")?;
+        Ok(stmt.query_map(rusqlite::params![cutoff,serde_json::to_string(&paths)?],
+            |r| Ok((r.get::<_,String>(0)?, r.get::<_,String>(1)?)))?
+            .collect::<rusqlite::Result<Vec<_>>>()?)
+    }).await?;
+    tokio::task::spawn_blocking(move || {
+        for (digest, path) in expired {
+            let _ = remove_recorded_stage(&cfg, Path::new(&path), &digest);
+        }
+    })
+    .await?;
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn expired_copies_are_removed_only_for_finished_registered_analyses() {
+        let temp = tempfile::tempdir().unwrap();
+        let cfg = Config::new(Some(temp.path().join("state"))).unwrap();
+        cfg.prepare().unwrap();
+        let app = crate::storage::Store::new(cfg.clone());
+        app.init().await.unwrap();
+        let digest = app
+            .call(|db| {
+                store::insert_digest(
+                    db,
+                    None,
+                    "test",
+                    "",
+                    &[],
+                    &json!({}),
+                    &json!({}),
+                    DigestStatus::Created,
+                    None,
+                )
+            })
+            .await
+            .unwrap();
+        let material = Material {
+            summary: json!({"digest_id":digest.id}),
+            targets: vec![json!({"snapshots":[{"snapshot_file":"snapshots/00/docs/notes.md"}]})],
+            documents: vec![Document {
+                target_id: "example".into(),
+                path: "docs/notes.md".into(),
+                snapshot_file: "snapshots/00/docs/notes.md".into(),
+                text: "user input".into(),
+                truncated: false,
+            }],
+            existing: vec![],
+            omitted: 0,
+        };
+        let (stage, _) = material.stage(&cfg).unwrap();
+        let other = stage.parent().unwrap().join(crate::core::id());
+        std::fs::create_dir(&other).unwrap();
+        std::fs::write(other.join("notes"), "keep").unwrap();
+        let copy = stage.join("snapshots/00/docs/notes.md");
+        let foreign = stage.join("snapshots/00/docs/unrelated");
+        std::fs::write(&foreign, "keep").unwrap();
+        let path = stage.to_string_lossy().to_string();
+        let id = digest.id.clone();
+        app.call(move |db| store::mark_digest_distilling(db, &id, &crate::core::id(), &path))
+            .await
+            .unwrap();
+        cleanup_stale_staging(&app, 0).await.unwrap();
+        assert!(copy.exists() && other.join("notes").exists());
+        app.call(move |db| store::finish_digest(db, &digest.id, DigestStatus::Distilled, None))
+            .await
+            .unwrap();
+        cleanup_stale_staging(&app, 0).await.unwrap();
+        assert!(!copy.exists() && !stage.join("digest.json").exists());
+        assert!(foreign.exists() && other.join("notes").exists());
+    }
 
     #[test]
     fn skill_root_prioritizes_skill_manifests_before_references() {

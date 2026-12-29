@@ -23,11 +23,9 @@ pub async fn run(store: Store, mut stopped: watch::Receiver<bool>) {
         }
         let t = now();
         if t.saturating_sub(last_cleanup) >= 3_600_000 {
-            let cfg = store.config.clone();
-            let _ = tokio::task::spawn_blocking(move || {
-                staging::cleanup_stale_staging(&cfg, STAGING_TTL_MS);
-            })
-            .await;
+            if let Err(error) = staging::cleanup_stale_staging(&store, STAGING_TTL_MS).await {
+                tracing::debug!(%error, "analysis cleanup deferred");
+            }
             last_cleanup = t;
         }
         tokio::select! {
