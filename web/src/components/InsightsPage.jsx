@@ -73,7 +73,7 @@ function Tabs({ tab, go }) {
   </div>;
 }
 
-export default function InsightsPage({ token, active, openPage, openJob }) {
+export default function InsightsPage({ token, active, storage, openPage, openJob }) {
   const { t } = useLocale();
   const { workspace, revision, refresh, error } = useWorkspace(token, active);
   const [view, setView] = useState({ tab: "analyze", analyze: {}, suggestions: {}, changes: {}, automation: {} });
@@ -130,6 +130,7 @@ export default function InsightsPage({ token, active, openPage, openJob }) {
           <Icon name="folder" size={19} />{t("Manage folders")}
         </button>
       </PageHeader>
+      {storage}
       <Tabs tab={tab} go={go} />
       <div className="rv-stack" ref={top} tabIndex={-1}>
         {!!trail.length && <Back onClick={back}>{t("Back to “{section}”", { section: t(trail.at(-1).view.tab === "analyze" && trail.at(-1).view.analyze.historyOnly

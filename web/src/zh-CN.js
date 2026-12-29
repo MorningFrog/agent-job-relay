@@ -1235,7 +1235,6 @@ export default {
   "New permissions · {permission}": "修改后权限 · {permission}",
   "Original permissions · {permission}": "原权限 · {permission}",
   "No newline at the end of this file": "文件末尾没有换行符",
-  "This page could not load. Check that Relay is running and reload the panel. Submitted tasks will continue.": "这个页面未能加载。请检查 Relay 是否在运行，然后重新加载面板。已提交的任务会继续。",
   "Reload panel": "重新加载面板",
   "New activity qualified for the {duration} interval": "有新活动，符合每 {duration}一次的间隔要求",
   "No new activity for {duration}": "已有 {duration} 没有新活动",
@@ -1438,4 +1437,7 @@ export default {
   "The changes exceed the 512 KiB preview limit. Reduce the changes in the copy and try again.": "改动超过了 512 KiB 的预览上限。请在副本中缩小改动范围后重试。",
   "Only UTF-8 text can be merged here. Check the file type and encoding in the copy.": "这里只支持合并 UTF-8 文本。请检查副本中的文件类型和编码。",
   "This creates an empty file.": "将创建一个空文件。",
+  "This page could not load": "页面加载失败",
+  "Check that Relay is running, then reload the panel.": "确认本地服务正在运行，再重新加载面板。",
+  "Submitted tasks will continue.": "已提交的任务会继续运行。",
 };

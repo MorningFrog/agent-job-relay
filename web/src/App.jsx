@@ -39,12 +39,20 @@ import { AiPage } from "./components/AiPage.jsx";
 import { useInsightsCount } from "./useInsightsCount.js";
 import { SessionsPage } from "./components/SessionsPage.jsx";
 
-function ImprovementsUnavailable({ active }) {
+function ImprovementsUnavailable({ active, storage }) {
   const { t } = useLocale();
   if (!active) return null;
-  return <><PageHeader page="insights" /><div className="error review-load-error" role="alert">
-    <span>{t("This page could not load. Check that Relay is running and reload the panel. Submitted tasks will continue.")}</span>
-    <button type="button" className="button" onClick={() => window.location.reload()}>{t("Reload panel")}</button>
+  function reload() {
+    window.history.replaceState({ reopenImprovements: true }, "");
+    window.location.reload();
+  }
+  return <><PageHeader page="insights" />{storage}<div className="error review-load-error" role="alert">
+    <div>
+      <strong>{t("This page could not load")}</strong>
+      <p>{t("Check that Relay is running, then reload the panel.")}</p>
+      <p>{t("Submitted tasks will continue.")}</p>
+    </div>
+    <button type="button" className="button" onClick={reload}>{t("Reload panel")}</button>
   </div></>;
 }
 
@@ -53,6 +61,9 @@ function ImprovementsUnavailable({ active }) {
 const InsightsPage = React.lazy(() => import("./components/InsightsPage.jsx")
   .catch(() => ({ default: ImprovementsUnavailable })));
 const initialNavigation = consumePanelNavigation();
+// A fresh credential or task navigation takes precedence and clears this flag.
+const reopenImprovements = window.history.state?.reopenImprovements === true;
+if (reopenImprovements) window.history.replaceState(null, "");
 const compactLayout = matchMedia("(max-width: 1250px)");
 const subscribeLayout = (listener) => {
   compactLayout.addEventListener("change", listener);
@@ -69,7 +80,7 @@ export default function App() {
   const [navExpanded, setNavExpanded] = useState(false),
     [navHovered, setNavHovered] = useState(false);
   const navOpen = navExpanded || navHovered;
-  const [reviewVisited, setReviewVisited] = useState(false);
+  const [reviewVisited, setReviewVisited] = useState(reopenImprovements);
   const [reviewReturn, setReviewReturn] = useState(false);
   function navigate(next, fromReview = false) {
     if (next === "insights") setReviewVisited(true);
@@ -86,7 +97,7 @@ export default function App() {
     [grouped, setGrouped] = useState(false),
     [types, setTypes] = useState(allTypes),
     [statuses, setStatuses] = useState(allStatuses),
-    [page, setPage] = useState("tasks"),
+    [page, setPage] = useState(reopenImprovements ? "insights" : "tasks"),
     [sessionsConnection, setSessionsConnection] = useState("connecting"),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
@@ -306,6 +317,8 @@ export default function App() {
     />
   );
 
+  const storage = <StorageNotice capacity={overview?.health?.capacity} />;
+  const showImprovements = page === "insights" && !!token;
   return (
     <div className={page === "insights" ? "app improvements-active" : "app"}>
       <aside
@@ -434,13 +447,14 @@ export default function App() {
       )}
 
       <main>
-        {(page !== "insights" || !token) && <PageHeader
+        {!showImprovements && <PageHeader
           page={page}
           overview={overview}
           connection={page === "sessions" ? sessionsConnection : connection}
         />}
-        <StorageNotice capacity={overview?.health?.capacity} />
-        {(error || connectionError) && (
+        {!showImprovements && storage}
+        {/* The improvements workspace has its own connection and recovery controls. */}
+        {!showImprovements && (error || connectionError) && (
           <div className="error" role="alert">
             <span>{formatError(error || connectionError)}</span>
             <button
@@ -465,8 +479,11 @@ export default function App() {
         {reviewReturn && page !== "insights" && <button className="button review-return" onClick={() => navigate("insights")}>
           <Icon name="arrow" size={16}/>{t("Back to doc and skill improvements")}
         </button>}
-        {token && reviewVisited && <React.Suspense fallback={page === "insights" && <p role="status">{t("Loading…")}</p>}>
-          <InsightsPage key={token} token={token} active={page === "insights"}
+        {token && reviewVisited && <React.Suspense fallback={showImprovements && <>
+          <PageHeader page="insights" />{storage}
+          <p role="status">{t("Loading…")}</p>
+        </>}>
+          <InsightsPage key={token} token={token} active={showImprovements} storage={showImprovements && storage}
             openPage={next => { navigate(next, true); window.scrollTo(0, 0); }}
             openJob={id => { navigate("tasks", true); choose(id); clearFilters(); window.scrollTo(0, 0); }} />
         </React.Suspense>}

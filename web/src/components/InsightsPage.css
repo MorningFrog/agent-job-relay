@@ -1,15 +1,3 @@
-.improvements-active main { max-width: 1560px; padding-block: 32px 52px }
-.improvements-active .sidebar { overflow-y: auto }
-.improvements-active .sidebar .sidebar-note, .improvements-active .brand small { display: none }
-.improvements-active .sidebar .nav-caption { color: #646e84; font-size: 14px }
-.improvements-active .sidebar nav button { color: #515a70; font-size: 14px }
-.improvements-active .sidebar nav button.selected { color: #513cb6 }
-.improvements-active .sidebar .nav-count { font-size: 14px }
-.improvements-active .sidebar footer { flex-wrap: wrap; margin-top: auto; color: #525d73; font-size: 14px }
-.improvements-active .sidebar footer small { font-size: inherit }
-.improvements-header { margin-bottom: 18px; gap: 14px; flex-wrap: wrap }
-.improvements-header h1 { font-size: clamp(26px, 2.4vw, 34px); letter-spacing: -.035em; line-height: 1.3; font-weight: 700 }
-.improvements-header .header-actions { gap: 12px; margin-left: auto }
 .rv {
   --ink: #20243b;
   --muted: #59647b;
@@ -471,18 +459,6 @@ body:has(.rv-dialog[open]) { overflow: hidden }
   .rv .rv-batch { padding: 10px 14px; top: 0 }
 }
 @media (max-width: 660px) {
-  .improvements-active .sidebar.expanded { padding-top: 16px }
-  .improvements-active .sidebar.expanded .nav-toggle { order: -1; margin-left: 5px; width: 44px; height: 44px; color: #454d68 }
-  .improvements-active .sidebar:not(.expanded) {
-    position: absolute; inset: 16px auto auto 12px; width: 44px; background: transparent;
-    border: 0; padding: 0; overflow: visible; transition: none;
-  }
-  .improvements-active .sidebar:not(.expanded) > :not(.nav-toggle) { display: none }
-  .improvements-active .sidebar:not(.expanded) .nav-toggle { margin: 0; height: 44px; width: 44px; color: #454d68 }
-  .improvements-active main { margin: 0; width: 100%; padding: 16px 16px 32px }
-  .improvements-header { gap: 12px; margin-bottom: 12px }
-  .improvements-header h1 { display: flex; align-items: center; padding-left: 46px; min-height: 44px; font-size: 25px }
-  .improvements-header .header-actions { margin: 0; justify-content: space-between; width: 100% }
   .rv .rv-heading { gap: 6px 12px }
   .rv .rv-fields { grid-template-columns: minmax(0, 1fr) }
   .rv .rv-confirm-meta { font-size: var(--meta) }
@@ -525,7 +501,6 @@ body:has(.rv-dialog[open]) { overflow: hidden }
   .rv .rv-session-title { font-size: var(--body) }
 }
 @media (max-width: 400px) {
-  .improvements-active main { padding-inline: 10px }
   .rv .rv-picker .rv-session-list, .rv .rv-session-actions { padding: 15px; gap: 13px }
   .rv .rv-session-list h2, .rv .rv-suggestion h3 { font-size: 19px }
   .rv .rv-action-option { grid-template-columns: 1fr auto }
