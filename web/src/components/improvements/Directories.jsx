@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useId, useLayoutEffect, useRef, useState } from "react";
 import { useLocale } from "../../LocaleProvider.jsx";
 import { targetKindLabel } from "../../insights.js";
 import { Badge, Dialog, Fact, FolderButton, Path, Problem, Search, useAction, useDesk } from "./Shared.jsx";
@@ -20,67 +20,97 @@ function filter(rows, search) {
   return rows.filter(r => (r.name + " " + r.root_path).toLowerCase().includes(text));
 }
 
-export function DirectoryChoices({ manual = false, values, onChange, skip = [], items = [], expanded = false, onRefresh }) {
+export function DirectoryChoices({ manual = false, values, onChange, items = [], expanded = false, onRefresh }) {
   const { t } = useLocale();
   const { workspace, show } = useDesk();
   const [search, setSearch] = useState("");
-  const enabled = [...new Map([...items, ...workspace.targets].map(item => [item.id, item])).values()]
-    .filter(item => item.enabled !== false && !skip.includes(item.id));
-  const available = enabled.filter(row => !values.includes(row.id));
-  const choices = filter(available, search);
-  function checkbox(item, checked) {
-    return <label className="rv-check rv-folder" key={item.id}>
-      <input type="checkbox" checked={checked}
-        disabled={!checked && values.length >= 64}
-        onChange={() => onChange(checked ? values.filter(id => item.id !== id) : [...values, item.id])} />
-      <FolderLabel item={item} />
-    </label>;
+  const [open, setOpen] = useState(false);
+  const list = useId();
+  // Keep the same keyed controls while toggling a folder. Filtering never
+  // hides a checked folder or changes the scope of the pending request.
+  const targets = new Map(workspace.targets.map(item => [item.id, item]));
+  for (const item of items) {
+    if (!targets.has(item.id)) targets.set(item.id, item);
+  }
+  const enabled = [...targets.values()].filter(item => item.enabled !== false);
+  const other = enabled.filter(row => !values.includes(row.id));
+  const matches = new Set(filter(other, search).map(item => item.id));
+  const browsing = open || expanded;
+  const available = enabled.filter(item => values.includes(item.id) || browsing && matches.has(item.id));
+  const atLimit = values.length >= 64;
+  function add(id) {
+    if (expanded) setOpen(true);
+    if (!atLimit && !values.includes(id)) onChange([...values, id]);
+  }
+  function remove(id) {
+    setOpen(true);
+    setSearch("");
+    onChange(values.filter(key => key !== id));
+  }
+  function manage() {
+    show(Directories, { onRefresh, onChoose: !atLimit ? add : null });
   }
   return <div className="rv-stack tight">
     <div className="rv-between">
       <h3>{manual ? t("Folders for suggestions") : t("Additional folders")}</h3>
-      <button type="button" className="rv-link" onClick={() => show(Directories, { onRefresh })}>{t("Manage folders")}</button>
+      <button type="button" className="rv-link" onClick={manage}>{t("Manage folders")}</button>
     </div>
     <p className="rv-muted">{t("Documents from these folders will accompany the session summary.")}</p>
-    {values.map(id => {
-      const current = enabled.find(item => item.id === id);
-      if (current) return checkbox(current, true);
-      const disabled = workspace.targets.find(item => item.id === id);
-      return <div className="rv-between rv-note warn" key={id}>
-        <span>{disabled?.name} {t("Folder unavailable")}</span>
-        <button className="button" type="button" onClick={() => onChange(values.filter(key => key !== id))}>{t("Remove from selection")}</button>
-      </div>;
-    })}
-    {available.length > 0 && <details open={expanded || undefined}>
-      <summary>{t("Choose other folders ({count})", { count: available.length })}</summary>
-      {available.length > 5 && <Search value={search} onChange={setSearch} label={t("Find a folder")} />}
-      <div className="rv-choices">
-        {choices.map(item => checkbox(item, false))}
-        {!choices.length && <p>{t("No matching folders. Try a shorter name or clear the search.")}</p>}
-      </div>
-    </details>}
+    {values.filter(id => !enabled.some(row => row.id === id)).map(id =>
+      <div className="rv-between rv-note warn" key={id}>
+        <span>{targets.get(id)?.name} {t("Folder unavailable")}</span>
+        <button className="button" type="button" onClick={() => remove(id)}>{t("Remove from selection")}</button>
+      </div>)}
+    {!expanded && (other.length > 0 || open && enabled.length > 1) && <button type="button" className="rv-link rv-disclosure"
+      aria-controls={list} aria-expanded={browsing} onClick={() => { setOpen(!browsing); setSearch(""); }}>
+      <Icon name="arrow" size={16} />
+      {browsing ? t("Show selected folders only ({count})", { count: values.length })
+        : t("Choose other folders ({count})", { count: other.length })}
+    </button>}
+    {browsing && enabled.length > 5 && <Search value={search} onChange={setSearch} label={t("Find a folder")} />}
+    {atLimit && <span className="rv-warning">{t("Choose up to 64 document and skill folders.")}</span>}
+    <div id={list} className={browsing ? "rv-choices" : "rv-stack tight"} hidden={!available.length}>
+      {available.map(item => {
+        const checked = values.includes(item.id);
+        return <label className="rv-check rv-folder" key={item.id}>
+          <input type="checkbox" checked={checked} disabled={!checked && atLimit}
+            onChange={() => checked ? remove(item.id) : add(item.id)} />
+          <FolderLabel item={item} />
+        </label>;
+      })}
+    </div>
+    {browsing && search && !matches.size && <span className="rv-muted">{t("No more matches. Clear the search to see all folders.")}</span>}
   </div>;
 }
 
-export function Directories({ onRefresh }) {
+export function Directories({ onRefresh, onChoose }) {
   const { t } = useLocale();
-  const { workspace, session } = useDesk();
+  const { workspace, session, close } = useDesk();
   const action = useAction();
   const [search, setSearch] = useState("");
   const [form, setForm] = useState(null);
   const [removing, setRemoving] = useState("");
-  const [notice, setNotice] = useState("");
+  const [notice, setNotice] = useState(null);
+  const confirmation = useRef(null);
+  const kind = useRef(null);
+  useLayoutEffect(() => {
+    const node = form ? kind.current : confirmation.current;
+    if (node && !action.busy && !action.error) {
+      node.focus({ preventScroll: true });
+      node.scrollIntoView({ block: "nearest" });
+    }
+  }, [!!form, notice, action.busy]);
   const targets = filter(workspace.targets, search);
   const dynamic = workspace.policies.filter(r => r.enabled && r.action_mode === "auto_distill"
     && r.include_project == null && !r.target_ids.length);
   const exists = form && workspace.targets.find(tg => tg.root_path === form.root_path.trim());
   function run(body, success) {
-    setNotice("");
-    action.run(body, () => {
+    setNotice(null);
+    action.run(body, result => {
       setForm(null);
       setRemoving("");
       setSearch("");
-      setNotice(success);
+      setNotice({ message: success, added: body.op === "add_target" ? result.target : null });
       onRefresh?.();
     });
   }
@@ -100,7 +130,7 @@ export function Directories({ onRefresh }) {
           "Folder added. Select it when reviewing the material.");
       }}>
         <label>{t("Folder type")}
-          <select value={form.kind} onChange={e => setForm({ ...form, kind: e.target.value })}>
+          <select ref={kind} value={form.kind} onChange={e => setForm({ ...form, kind: e.target.value })}>
             {["doc_root", "skill_root", "project"].map(kind => <option key={kind} value={kind}>{targetKindLabel(kind, t)}</option>)}
           </select>
         </label>
@@ -128,13 +158,20 @@ export function Directories({ onRefresh }) {
       </form> : <div className="rv-row">
         <button type="button" className="button primary" onClick={() => {
           setForm({ kind: "doc_root", name: "", root_path: "" });
-          setNotice("");
+          setNotice(null);
           action.clear();
         }}><Icon name="plus" size={16} />{t("Add folder")}</button>
         {workspace.targets.length > 4 && <Search label={t("Find a folder")} value={search} onChange={setSearch} />}
       </div>}
       <Problem error={action.error} action />
-      {notice && <p role="status" className="rv-note success">{t(notice)}</p>}
+      {notice && <div tabIndex={-1} ref={confirmation} className="rv-note success">
+        <span role="status">{t(notice.message)}</span>
+        {notice.added && onChoose && <div className="rv-row">
+          <button type="button" className="button" onClick={() => { onChoose(notice.added.id); close(); }}>
+            {t("Select {folder} and return", { folder: notice.added.name })}
+          </button>
+        </div>}
+      </div>}
       {!targets.length && <p className="rv-muted">{search
         ? t("No matching folders. Try a shorter name or clear the search.")
         : t("No folders yet. Select a session and create a summary to detect its project.")}</p>}

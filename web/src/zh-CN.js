@@ -1414,4 +1414,7 @@ export default {
   "No recent matches. The rule will wait for a session in scope.": "暂无匹配会话。规则会等待符合条件的会话。",
   "Recent matches · {count}": "当前匹配 {count} 条会话",
   "Automatic AI access": "自动调用 AI 的权限",
+  "Show selected folders only ({count})": "只看已选目录（{count}）",
+  "No more matches. Clear the search to see all folders.": "没有其他匹配项。清空搜索可查看全部目录。",
+  "Select {folder} and return": "选择 {folder} 并返回",
 };

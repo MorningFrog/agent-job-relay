@@ -74,10 +74,10 @@ export function Summary({ row }) {
   </div>;
 }
 
-function Materials({ preview, heading }) {
+function Materials({ preview, heading, contents }) {
   const { t } = useLocale();
   const files = preview.documents;
-  return <section className="rv-materials rv-stack tight">
+  return <section className="rv-materials rv-stack tight" ref={contents}>
     <div className="rv-between">
       <h3 ref={heading} tabIndex={-1}>{t("What your AI provider may receive")}</h3>
       <span className="rv-muted">{t("Check for private information before sharing.")}</span>
@@ -115,7 +115,7 @@ function Materials({ preview, heading }) {
         <p>{item.reject_reason}</p>
       </div>)}
     </details>}
-    <details>
+    <details className="rv-identifiers">
       <summary>{t("Folder paths and identifiers")}</summary>
       <pre>{JSON.stringify({ digest_id: preview.summary.digest_id, thread_id: preview.summary.thread_id, cwd: preview.summary.cwd, targets: preview.targets, existing: preview.existing }, null, 2)}</pre>
     </details>
@@ -134,6 +134,11 @@ export function AnalysisReview({ row, previous = false }) {
   const { t, locale } = useLocale();
   const { dismiss, show, openPage, refresh } = useDesk();
   const materials = useRef(null);
+  const contents = useRef(null);
+  function inspect() {
+    // Open the top-level material groups, leaving file text and raw IDs optional.
+    for (const group of contents.current.querySelectorAll(":scope > details:not(.rv-identifiers)")) group.open = true;
+  }
   const blockedInput = useRef(null);
   const [ids, setIds] = useState(undefined);
   const [seconds, setSeconds] = useState("300");
@@ -172,7 +177,7 @@ export function AnalysisReview({ row, previous = false }) {
             <span className="rv-safety"><Icon name="shield" size={17} />{t("No file edits")}</span>
           </div>
           {preview && <div className="rv-row rv-preview-link">
-            <JumpLink target={materials}>{t("Inspect what will be sent")}</JumpLink>
+            <JumpLink target={materials} onReveal={inspect}>{t("Inspect what will be sent")}</JumpLink>
             <span>{t("Folders {folders} · File copies {files}", { folders: selected.length, files: preview.documents.length })}</span>
           </div>}
         </> : <span>{query.loading || model.loading ? t("Preparing…") : !selected.length
@@ -197,7 +202,7 @@ export function AnalysisReview({ row, previous = false }) {
           onChange={value => { setIds(value); action.clear(); }} onRefresh={query.retry} />
       </div>
       <QueryState query={query}>{t("Preparing a local preview. Nothing has been sent.")}</QueryState>
-      {preview && <Materials preview={preview} heading={materials} />}
+      {preview && <Materials preview={preview} heading={materials} contents={contents} />}
       <ModelPicker model={model} invalidOption={!validTime}>
         <label>{t("Maximum run time in seconds (30–1,800)")}
           <input type="number" min={30} max={1800} required value={seconds} onChange={e => setSeconds(e.target.value)} />

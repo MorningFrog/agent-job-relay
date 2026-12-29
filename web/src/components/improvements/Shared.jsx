@@ -141,9 +141,10 @@ export function Problem({ error, retry, hint, title, heading, action = false, ch
   </div>;
 }
 
-export function JumpLink({ target, children }) {
+export function JumpLink({ target, children, onReveal }) {
   function reveal() {
     if (!target.current) return;
+    onReveal?.();
     target.current.focus({ preventScroll: true });
     target.current.scrollIntoView({ block: "start" });
   }
