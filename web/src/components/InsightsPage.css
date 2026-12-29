@@ -315,12 +315,51 @@
 .rv .rv-filters details { position: relative }
 .rv .rv-filters details > .rv-row { background: white; border: 1px solid var(--line); border-radius: 8px; padding: 12px; gap: 8px }
 .rv .rv-filters details[open] { flex: 1 0 100% }
-.rv .rv-rule-summary { font-size: var(--body) }
 .rv .rv-templates { display: grid; gap: 14px; grid-template-columns: repeat(2, minmax(0, 1fr)) }
-.rv .rv-template { display: flex; flex-direction: column; align-items: flex-start; padding: 19px; border: 1px solid var(--line); text-align: left; border-radius: 9px; gap: 6px; background: white }
-.rv .rv-template strong { font-size: 18px }
-.rv .rv-template p { color: var(--muted); font-size: var(--support) }
-.rv .rv-template span { color: var(--accent); margin-top: auto; padding-top: 8px; font-size: var(--support); font-weight: 550 }
+.rv .rv-template {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 20px;
+  border: 1px solid var(--line);
+  text-align: start;
+  border-radius: 10px;
+  gap: 16px;
+  background: white;
+}
+.rv .rv-template > span { display: grid; gap: 6px }
+.rv .rv-template strong { font-size: 18px; color: var(--ink) }
+.rv .rv-template > span > span { color: var(--muted); font-size: var(--support); line-height: 1.55 }
+.rv .rv-template svg, .rv .rv-matches > summary { color: var(--accent) }
+.rv .rv-boundaries { gap: 10px 24px; font-size: var(--support); color: var(--muted); padding-inline: 4px }
+.rv .rv-boundaries > span { display: flex; align-items: center; gap: 7px }
+.rv .rv-stack > .rv-row:empty { display: none }
+.rv .rv-rule-form { display: grid; gap: 18px }
+.rv .rv-rule-preview { background: var(--surface); padding: 18px; border: 1px solid var(--line); border-radius: 12px }
+.rv .rv-rule-preview .rv-safety { border-top: 1px solid var(--line); padding-top: 12px }
+.rv .rv-consent { padding: 14px; border: 1px solid #d7d2f2; border-radius: 9px; background: var(--pale) }
+.rv .rv-consent input { margin-top: 4px }
+.rv .rv-selected-project { background: var(--surface); padding: 6px 12px; border-radius: 8px }
+.rv .rv-matches ul { padding: 0 8px; border-left: 2px solid #d7d2f2; list-style: none; max-height: 225px; overflow-y: auto }
+.rv .rv-matches li { display: grid; gap: 2px; font-size: var(--support) }
+.rv .rv-matches li + li { margin-top: 10px }
+.rv .rv-rule-access { margin-top: 16px; border-top: 1px solid var(--line); padding-top: 14px }
+.rv .rv-rule-access h4 { margin-bottom: 12px }
+.rv :is(.rv-rule-preview, .rv-materials, .rv-note) :is(h3, h4)[tabindex="-1"]:focus {
+  outline: 2px solid #9184d9;
+  outline-offset: 3px;
+  border-radius: 3px;
+}
+.rv .rv-rule-summary > details { margin-top: 10px }
+.rv .rv-list { padding-inline-start: 18px }
+.rv .rv-list li + li { margin-top: 5px }
+@media (min-width: 1000px) {
+  .rv .rv-dialog:has(.rv-rule-form) { width: min(1100px, 94vw) }
+  .rv .rv-rule-form { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 28px }
+}
+@container (min-width: 400px) {
+  .rv .rv-rule-preview .rv-facts > div { grid-template-columns: min(27%, 120px) minmax(0, 1fr) }
+}
 .rv .rv-task { gap: 14px }
 .rv .rv-task h3 { font-size: 20px }
 .rv .rv-task .rv-changed-files { gap: 6px 12px }

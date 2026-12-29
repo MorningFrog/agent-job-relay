@@ -1,7 +1,9 @@
 import React from "react";
 import { useLocale } from "../../LocaleProvider.jsx";
-import { Badge, Dialog, Problem, useAction, useDesk } from "./Shared.jsx";
-import { RuleEditor, RuleSummary, templates } from "./Rules.jsx";
+import { Icon } from "../Icons.jsx";
+import { Badge, Dialog, Fact, Problem, useAction, useDesk } from "./Shared.jsx";
+import { RuleSummary } from "./RulePreview.jsx";
+import { RuleEditor, templates } from "./Rules.jsx";
 
 function RuleAction({ rule, remove }) {
   const { t } = useLocale();
@@ -16,9 +18,19 @@ function RuleAction({ rule, remove }) {
   });
   return <Dialog title={label} busy={action.busy} footer={<button className="button primary" type="button" disabled={action.busy} onClick={submit}>{label}</button>}>
     <h3>{rule.name}</h3>
-    {remove ? <p>{t("Delete this rule permanently? Previously saved summaries, suggestions and tasks will remain. Submitted tasks continue.")}</p> : <>
-      <RuleSummary rule={rule} targets={workspace.targets} />
-      <p className="rv-note">{t("Only new activity counts from now on. Turning this rule off stops future runs. Already submitted tasks continue.")}</p>
+    {remove ? <>
+      <p className="rv-warning">{t("This rule will be permanently deleted.")}</p>
+      <dl className="rv-facts">
+        <Fact label={t("Saved results")}>{t("Summaries, suggestions and edit records are kept.")}</Fact>
+        <Fact label={t("Running tasks")}>{t("Tasks already submitted keep running.")}</Fact>
+      </dl>
+    </> : <>
+      <RuleSummary rule={rule} targets={workspace.targets} preview />
+      <div className="rv-row rv-safety"><Icon name="shield" size={18} />
+        <span>{t("New activity only")}</span>
+        <span>{t("No file edits")}</span>
+      </div>
+      <p className="rv-muted">{t("Turning this rule off stops future runs. Submitted tasks continue.")}</p>
     </>}
     <Problem action error={action.error} />
   </Dialog>;
@@ -37,9 +49,11 @@ function Rule({ rule }) {
       <h3>{rule.name}</h3>
       <Badge tone={rule.enabled ? "positive" : ""}>{rule.enabled ? t("Enabled") : t("Disabled")}</Badge>
     </div>
-    <RuleSummary rule={rule} targets={workspace.targets} />
-    {rule.last_triggered_at && <span className="rv-muted">{t("Last summary · {date}", { date: date(rule.last_triggered_at) })}</span>}
-    {ai && <span className="rv-muted">{t("AI runs in the last 24 hours · {count}", { count: rule.runs_today })}</span>}
+    <RuleSummary rule={rule} targets={workspace.targets} compact />
+    <div className="rv-row">
+      {rule.last_triggered_at && <span className="rv-muted">{t("Last summary · {date}", { date: date(rule.last_triggered_at) })}</span>}
+      {ai && <span className="rv-muted">{t("AI runs in the last 24 hours · {count}", { count: rule.runs_today })}</span>}
+    </div>
     {missing && <p className="rv-note warn">{t("A folder is missing or disabled. Edit the rule to choose another one.")}</p>}
     <Problem error={action.error} action />
     <fieldset className="rv-row" disabled={action.busy}>
@@ -53,26 +67,33 @@ function Rule({ rule }) {
 
 export function Automation() {
   const { t } = useLocale();
-  const { workspace, show, jump, openPage } = useDesk();
+  const { workspace, jump, openPage } = useDesk();
   const active = workspace.policies.filter(r => r.enabled).length;
   return <div className="rv-stack">
     <div className="rv-between">
       <h2>{active === 1 ? t("1 rule enabled") : active ? t("{count} rules enabled", { count: active }) : t("Automatic analysis is off")}</h2>
       <button className="rv-link" type="button" onClick={() => jump("analyze", { allHistory: true, historyOnly: true })}>{t("View analysis history")}</button>
     </div>
-    <p>{t("Rules save local summaries in the background. AI suggestions require separate permission. A rule never changes project files.")}</p>
+
     {!workspace.codex_connected && <div className="rv-note warn">
       <span>{t("Rules can be saved now. To read new activity, reconnect Codex.")}</span>
       <button className="rv-link" type="button" onClick={() => openPage("sessions")}>{t("Check Codex connection")}</button>
     </div>}
     {!workspace.policies.length ? <div className="rv-panel rv-stack">
-      <h3>{t("Choose a starting point")}</h3>
-      <p className="rv-muted">{t("Adjust the conditions and preview the result. Each rule starts off until you enable it.")}</p>
+      <div className="rv-between">
+        <h3>{t("Choose a rule to customize")}</h3>
+        <span className="rv-muted">{t("New rules stay off until you enable them.")}</span>
+      </div>
       <Templates />
     </div> : <details className="rv-panel">
       <summary>{t("Add another rule")}</summary><Templates />
     </details>}
     {workspace.policies.map(rule => <Rule key={rule.id} rule={rule} />)}
+    <div className="rv-row rv-boundaries">
+      <span><Icon name="clock" size={18} />{t("Runs while Relay is connected to Codex")}</span>
+      <span><Icon name="spark" size={18} />{t("AI needs separate approval")}</span>
+      <span className="rv-safety"><Icon name="shield" size={18} />{t("No file edits")}</span>
+    </div>
   </div>;
 }
 
@@ -81,8 +102,9 @@ function Templates() {
   const { show } = useDesk();
   return <div className="rv-templates">{templates.map(template =>
     <button key={template.id} type="button" className="rv-template" onClick={() => show(RuleEditor, { template })}>
-      <strong>{t(template.title)}</strong>
-      <p>{t(template.description)}</p>
-      <span>{t("Set up and preview")} →</span>
+      <span><strong>{t(template.title)}</strong>
+        <span>{t(template.description)}</span>
+      </span>
+      <Icon name="arrow" size={18} />
     </button>)}</div>;
 }

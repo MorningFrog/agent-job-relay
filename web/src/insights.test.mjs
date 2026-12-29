@@ -13,6 +13,7 @@ import {
   selectableForDispatch,
   sessionFolderLabels,
 } from "./insights.js";
+import { prepareRule } from "./components/improvements/ruleForm.js";
 import { translator } from "./i18n.js";
 
 test("only pending, accepted, deferred and failed suggestions can enter edit review", () => {
@@ -130,4 +131,28 @@ test("file adjustments report the line to fix and match the server's UTF-8 path 
     assert.match(fileListIssue(["ok.md", file], translator("zh-CN")), /2/);
   }
   for (const paths of [[], Array(9).fill("a")]) assert.ok(fileListIssue(paths, t));
+});
+
+test("a draft rule never previews a substituted default for an invalid visible field", () => {
+  const draft = { ...emptyPolicyForm(), name: "Check", repeated_failure_threshold: "3", include_project: true };
+  const model = { target: { tool: "codex", model: "example" }, ready: true };
+  const check = patch => prepareRule({ ...draft, ...patch }, "failures", model, [], translator("en"));
+  for (const patch of [{ repeated_failure_threshold: "" }, { cooldown_sec: "0" }, { min_idle_sec: "60.5" },
+    { scope_mode: "allowlist", scope_paths: "relative" }, { action_mode: "auto_distill", max_runs_per_day: "101" },
+    { action_mode: "auto_distill", min_quota_pct: "" }, { action_mode: "auto_distill", distill_timeout: "29" }]) {
+    assert.ok(check(patch).issue, JSON.stringify(patch));
+  }
+  const local = check({ max_runs_per_day: "101", scope_paths: "unused", min_quota_pct: "40.5" });
+  assert.equal(local.issue, null);
+  assert.deepEqual(local.policy.scope_paths, []);
+  assert.equal(local.policy.max_runs_per_day, 6);
+  assert.equal(local.policy.min_quota_pct, 20);
+  assert.equal(local.policy.enabled, false);
+  assert.equal(local.policy.authorize_auto_distill, false);
+  assert.equal(local.policy.distill_target, null);
+  const ai = check({ action_mode: "auto_distill", min_quota_pct: "0", scope_mode: "allowlist", scope_paths: "/repo\n/repo" });
+  assert.equal(ai.issue, null);
+  assert.equal(ai.policy.min_quota_pct, 0);
+  assert.deepEqual(ai.policy.scope_paths, ["/repo"]);
+  assert.equal(ai.policy.authorize_auto_distill, false);
 });

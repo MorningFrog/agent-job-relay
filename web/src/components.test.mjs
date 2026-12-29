@@ -714,7 +714,7 @@ test("merge preview counts patch content separately from file headers and displa
 });
 
 test("saved automation shows the real AI scope and distinguishes legacy defaults from an explicit selection", async () => {
-  const { RuleSummary } = await server.ssrLoadModule("/src/components/improvements/Rules.jsx");
+  const { RuleSummary } = await server.ssrLoadModule("/src/components/improvements/RulePreview.jsx");
   const targets = [{ id: "one", root_path: "shared-a", enabled: true }, { id: "two", root_path: "shared-b", enabled: true }];
   const base = { scope_mode: "global", triggers: { min_steering_matches: 2, steering_patterns: ["remember"] },
     action_mode: "auto_distill", distill_target: { target: { tool: "codex", model: "test-model" } },
@@ -745,7 +745,7 @@ test("a saved effort the tool no longer supports has an explicit way back to its
 });
 
 test("rule previews disclose the actual scope, shared cooldown, sensitive inputs and quota limits", async () => {
-  const { RuleSummary } = await server.ssrLoadModule("/src/components/improvements/Rules.jsx");
+  const { RuleSummary } = await server.ssrLoadModule("/src/components/improvements/RulePreview.jsx");
   const rule = { scope_mode: "allowlist", scope_paths: ["/project"], action_mode: "digest_only",
     triggers: { schedule_interval_min: 1440, min_new_turns: 1 }, cooldown_sec: 48 * 3600 };
   const render = (patch, lang) => renderToStaticMarkup(React.createElement(RuleSummary, {

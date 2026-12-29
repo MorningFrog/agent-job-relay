@@ -80,6 +80,7 @@ function reason(error, t, action) {
   if (error.status === 401) return t("Access credentials expired. Run ui in your terminal to reopen the panel.");
   if (/suggestion changed since review/i.test(raw)) return t("This suggestion changed in another review. Your last action was not applied. Check the latest version first.");
   if (/automatic analysis already pending/i.test(raw)) return t("Automatic analysis is pending. Check analysis history before starting a new request.");
+  if (/scope_paths must contain absolute paths/i.test(raw)) return t("Choose a project folder or enter a full path.");
   if (/folder already listed/i.test(raw)) return t("This folder is already listed. Check whether it is enabled below.");
   if (/not connected|could not read the selected|session not found|thread not found|app-server/i.test(raw))
     return t("Could not read this session. Check the Codex connection, refresh the session list and try again.");
@@ -208,9 +209,8 @@ export function Path({ path }) {
   return <bdi className="rv-path" dir="ltr">{visibleText(path)}</bdi>;
 }
 
-export function FolderPath({ path }) {
+export function FolderPath({ path, name = sessionFolderLabels([path])[0] }) {
   const { t } = useLocale();
-  const [name] = sessionFolderLabels([path]);
   if (!name || name === path) return <Path path={path} />;
   return <details className="rv-location">
     <summary title={visibleText(path)} aria-label={t("Full folder path for {name}", { name: visibleText(name) })}>
