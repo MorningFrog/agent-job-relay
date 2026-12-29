@@ -25,6 +25,7 @@ pub struct ExtractionDelta {
     pub watermark: InsightWatermark,
     pub new_turns: u32,
     pub new_items: u32,
+    pub truncated: bool,
     pub compactions: u32,
     pub repeated_failures_max: u32,
     pub sleep_poll_events: u32,
@@ -47,6 +48,7 @@ impl ExtractionDelta {
         json!({
             "new_turns": self.new_turns,
             "new_items": self.new_items,
+            "truncated": self.truncated,
             "turns_since_digest": self.watermark.turns_since_digest,
             "items_since_digest": self.watermark.items_since_digest,
             "compactions": self.compactions,
@@ -247,8 +249,7 @@ async fn summarize_relay_jobs(store: &Store, cwd: &str, since_ms: i64) -> Result
                 let Ok(spec) = serde_json::from_str::<crate::core::StartSpec>(&spec_raw) else {
                     continue;
                 };
-                let job_cwd = spec.cwd.to_string_lossy();
-                if job_cwd != cwd_owned && !job_cwd.starts_with(&format!("{cwd_owned}/")) {
+                if !spec.cwd.starts_with(&cwd_owned) {
                     continue;
                 }
                 match status.as_str() {
@@ -302,7 +303,10 @@ pub async fn scan_thread(
         .await
         .context("failed to list Codex turns for extraction")?;
 
-    let mut turns: Vec<Value> = turns_page["data"].as_array().cloned().unwrap_or_default();
+    let mut turns = turns_page["data"]
+        .as_array()
+        .context("invalid Codex turns response")?
+        .clone();
     // Reverse to chronological order (oldest -> newest) so watermarks advance monotonically.
     turns.reverse();
 
@@ -323,6 +327,12 @@ pub async fn scan_thread(
         }),
         ..Default::default()
     };
+    delta.truncated = turns_page["nextCursor"]
+        .as_str()
+        .is_some_and(|s| !s.is_empty())
+        && !turns
+            .iter()
+            .any(|t| t["id"].as_str().is_some_and(|id| Some(id) == prior_turn_id));
     delta.watermark.cwd = cwd.to_owned();
     delta.watermark.last_scanned_at = scan_at;
     delta.watermark.updated_at = scan_at;
@@ -334,13 +344,13 @@ pub async fn scan_thread(
     let mut newest_item_at = delta.watermark.last_item_at_ms;
 
     for turn in selected_turns {
-        let Some(turn_id) = turn["id"].as_str() else {
-            continue;
-        };
+        let turn_id = turn["id"]
+            .as_str()
+            .context("missing Codex turn identifier")?;
         let is_new_turn = prior_turn_id != Some(turn_id);
         let mut cursor = Value::Null;
         let mut turn_entries = Vec::new();
-        for _ in 0..MAX_ITEM_PAGES_PER_TURN {
+        for page_index in 0..MAX_ITEM_PAGES_PER_TURN {
             let page = rpc
                 .rpc(
                     "thread/items/list",
@@ -355,13 +365,15 @@ pub async fn scan_thread(
                     Duration::from_secs(12),
                 )
                 .await?;
-            let entries = page["data"].as_array().cloned().unwrap_or_default();
+            let entries = page["data"]
+                .as_array()
+                .context("invalid Codex activity response")?;
             if entries.is_empty() {
                 break;
             }
             let mut hit_watermark = false;
             for entry in entries {
-                let item = entry.get("item").unwrap_or(&entry);
+                let item = entry.get("item").unwrap_or(entry);
                 let item_id = item["id"]
                     .as_str()
                     .or_else(|| entry["id"].as_str())
@@ -385,6 +397,9 @@ pub async fn scan_thread(
             let next = page["nextCursor"].clone();
             if next.is_null() || next.as_str().is_some_and(str::is_empty) {
                 break;
+            }
+            if page_index + 1 == MAX_ITEM_PAGES_PER_TURN {
+                delta.truncated = true;
             }
             cursor = next;
         }
@@ -452,7 +467,7 @@ pub async fn scan_thread(
                         exit.is_some_and(|c| c != 0) || item["status"].as_str() == Some("failed");
                     if failed {
                         let cmd = item["command"].as_str().unwrap_or("");
-                        let prefix = normalize_command_prefix(cmd);
+                        let prefix = normalize_command_prefix(&redact_excerpt(cmd, 256));
                         let entry =
                             failures
                                 .entry(prefix.clone())
@@ -512,7 +527,11 @@ pub async fn scan_thread(
 
     let cwd_path = Path::new(cwd).to_path_buf();
     let (todo_bytes, todo_checked, todo_unchecked, docs_file_count, largest_doc_bytes) =
-        tokio::task::spawn_blocking(move || inspect_workspace_docs(&cwd_path)).await?;
+        if cwd_path.is_absolute() {
+            tokio::task::spawn_blocking(move || inspect_workspace_docs(&cwd_path)).await?
+        } else {
+            Default::default()
+        };
     delta.todo_bytes = todo_bytes;
     delta.todo_checked = todo_checked;
     delta.todo_unchecked = todo_unchecked;
@@ -523,7 +542,9 @@ pub async fn scan_thread(
         .map(|w| w.last_scanned_at)
         .filter(|t| *t > 0)
         .unwrap_or_else(|| scan_at.saturating_sub(86_400_000));
-    delta.relay_jobs_summary = summarize_relay_jobs(store, cwd, since).await?;
+    if Path::new(cwd).is_absolute() {
+        delta.relay_jobs_summary = summarize_relay_jobs(store, cwd, since).await?;
+    }
 
     delta.watermark.last_turn_id = newest_turn_id;
     delta.watermark.last_item_id = newest_item_id;
@@ -665,6 +686,14 @@ mod tests {
             while let Ok(Some(line)) = lines.next_line().await {
                 let req: Value = serde_json::from_str(&line).unwrap();
                 let id = req["id"].clone();
+                if req["params"]["threadId"] == "unreadable" {
+                    let reply = json!({"jsonrpc":"2.0","id":id,"error":{"code":-1,"message":"access denied"}});
+                    write
+                        .write_all(format!("{reply}\n").as_bytes())
+                        .await
+                        .unwrap();
+                    continue;
+                }
                 let result = match req["method"].as_str().unwrap_or("") {
                     "thread/turns/list" => json!({"data":[{"id":"turn-1","status":"completed"}]}),
                     "thread/items/list" => json!({
@@ -737,6 +766,50 @@ mod tests {
         policy.scope_paths = vec![ws.to_string_lossy().into_owned()];
         assert!(evaluate_policy(&policy, &delta, 1000).is_empty());
 
+        // Use the public scan operation with the same Codex peer. The two
+        // sessions have identical names and different projects.
+        store.call({
+            let ws = ws.clone();
+            move |db| {
+                for (id, cwd) in [("th-1", ws.clone()), ("unreadable", ws.join("other"))] {
+                    db.execute(
+                        "INSERT INTO codex_sessions(thread_id, name, cwd, mode, state, discovered_at) VALUES(?, 'Fix tests', ?, 'normal', 'idle', 1)",
+                        rusqlite::params![id, cwd.to_string_lossy()],
+                    )?;
+                }
+                Ok(())
+            }
+        }).await.unwrap();
+        *store.codex_rpc.lock().unwrap() = Some(handle);
+        let scan = |id: &str| {
+            api::handle(
+                &store,
+                api::Operation::Scan {
+                    thread_id: Some(id.to_owned()),
+                    distill_target: None,
+                },
+            )
+        };
+        assert!(scan("missing").await.is_err());
+        assert!(scan("unreadable").await.is_err());
+        let first = scan("th-1").await.unwrap();
+        assert_eq!(first["scanned"], 1);
+        assert_eq!(first["digests"][0]["thread_id"], "th-1");
+        let again = scan("th-1").await.unwrap();
+        assert_eq!(again["scanned"], 0);
+        assert_eq!(again["outcome"], "no_new_activity");
+        assert_eq!(
+            again["previous_digest_id"],
+            first["digests"][0]["digest_id"]
+        );
+        let overview = api::handle(&store, api::Operation::Overview).await.unwrap();
+        assert_eq!(overview["digests"].as_array().unwrap().len(), 1);
+        assert_eq!(
+            overview["digests"][0]["digest"]["user_messages"][0]["excerpt"],
+            "Please record this rule in AGENTS.md"
+        );
+        assert_eq!(overview["targets"].as_array().unwrap().len(), 1);
+        assert!(store.list(0, 10).await.unwrap().is_empty());
         client.close().await;
         server.abort();
     }

@@ -8,6 +8,7 @@ use crate::{
     storage::Store,
 };
 use anyhow::{Context, Result, ensure};
+use rusqlite::OptionalExtension;
 use serde_json::{Value, json};
 use std::{path::Path, time::Duration};
 use tokio::sync::watch;
@@ -65,17 +66,18 @@ pub async fn manual_scan(
             "Codex app-server is not connected; wait for Codex session discovery to connect",
         )?;
 
+    let single = thread_id.is_some();
     let threads: Vec<(String, String)> = store
         .read(move |db| {
             if let Some(tid) = thread_id {
-                let row: Option<(String, String)> = db
+                let row: (String, String) = db
                     .query_row(
                         "SELECT thread_id, cwd FROM codex_sessions WHERE thread_id=?",
                         [&tid],
                         |r| Ok((r.get(0)?, r.get(1)?)),
                     )
-                    .ok();
-                Ok(row.into_iter().collect())
+                    .optional()?.context("selected Codex session not found")?;
+                Ok(vec![row])
             } else {
                 let mut stmt = db.prepare(
                     "SELECT thread_id, cwd FROM codex_sessions WHERE cwd <> '' ORDER BY updated_at DESC LIMIT 10",
@@ -89,6 +91,8 @@ pub async fn manual_scan(
         .await?;
 
     let mut created_digests = Vec::new();
+    let mut errors = Vec::new();
+    let mut previous = None;
     let default_patterns: Vec<String> = vec![
         "AGENTS.md".into(),
         "SKILL.md".into(),
@@ -103,17 +107,38 @@ pub async fn manual_scan(
                 move |db| store::get_watermark(db, &tid)
             })
             .await?;
-        let Ok(mut delta) =
-            extractor::scan_thread(&rpc, store, &tid, &cwd, prior.as_ref(), &default_patterns)
-                .await
-        else {
-            continue;
+        let mut delta = match extractor::scan_thread(
+            &rpc,
+            store,
+            &tid,
+            &cwd,
+            prior.as_ref(),
+            &default_patterns,
+        )
+        .await
+        {
+            Ok(delta) => delta,
+            Err(e) if single => return Err(e.context("could not read the selected Codex session")),
+            Err(e) => {
+                errors.push(json!({"thread_id": tid, "error": format!("{e:#}")}));
+                continue;
+            }
         };
+        if delta.new_items == 0 {
+            if single {
+                previous = store.read(move |db| Ok(db.query_row(
+                    "SELECT id FROM insight_digests WHERE thread_id=? ORDER BY created_at DESC,rowid DESC LIMIT 1",
+                    [tid], |r| r.get::<_, String>(0),
+                ).optional()?)).await?;
+            }
+            continue;
+        }
         let digest = store
             .call({
                 let cwd_c = cwd.clone();
                 let tid_c = tid.clone();
-                let metrics = delta.metrics_json();
+                let mut metrics = delta.metrics_json();
+                metrics["since"] = json!(prior.as_ref().map(|w| w.last_scanned_at));
                 let payload = delta.digest_json();
                 delta.watermark.turns_since_digest = 0;
                 delta.watermark.items_since_digest = 0;
@@ -125,7 +150,11 @@ pub async fn manual_scan(
                 move |db| {
                     let tx =
                         db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-                    let _ = store::ensure_discovered_project_target(&tx, Path::new(&cwd_c))?;
+                    ensure!(
+                        store::get_watermark(&tx, &tid_c)? == prior,
+                        "session was scanned concurrently; check the latest summary"
+                    );
+                    store::ensure_discovered_project_target(&tx, Path::new(&cwd_c))?;
                     store::upsert_watermark(&tx, &wm)?;
                     let d = store::insert_digest(
                         &tx,
@@ -161,6 +190,9 @@ pub async fn manual_scan(
 
     Ok(json!({
         "scanned": created_digests.len(),
+        "outcome": if !errors.is_empty() { "read_errors" } else if created_digests.is_empty() { "no_new_activity" } else { "created" },
+        "previous_digest_id": previous,
+        "errors": errors,
         "digests": created_digests,
     }))
 }

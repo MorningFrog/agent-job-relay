@@ -544,7 +544,7 @@ pub struct InsightPolicy {
     pub updated_at: i64,
 }
 
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct InsightWatermark {
     pub thread_id: String,
     pub cwd: String,
