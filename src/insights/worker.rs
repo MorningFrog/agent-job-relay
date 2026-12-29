@@ -44,6 +44,63 @@ pub async fn tick(store: &Store) -> Result<()> {
     Ok(())
 }
 
+// The v19 cursor could have been advanced by a background check without
+// producing a manual summary. Resume from the last actual manual summary.
+fn manual_position(
+    db: &rusqlite::Connection,
+    tid: &str,
+) -> Result<Option<(String, InsightWatermark)>> {
+    Ok(db
+        .query_row(
+            "SELECT id,cwd,json_extract(digest_json,'$.last_turn_id'),
+                json_extract(digest_json,'$.last_item_id'),
+                COALESCE(json_extract(digest_json,'$.last_item_at_ms'),0),
+                COALESCE(json_extract(metrics_json,'$.scanned_at'),created_at)
+         FROM insight_digests WHERE thread_id=? AND policy_id IS NULL
+         AND EXISTS(SELECT 1 FROM json_each(trigger_reasons_json) WHERE value='manual_scan')
+         ORDER BY created_at DESC,rowid DESC LIMIT 1",
+            [tid],
+            |r| {
+                Ok((
+                    r.get(0)?,
+                    InsightWatermark {
+                        thread_id: tid.to_owned(),
+                        cwd: r.get(1)?,
+                        last_turn_id: r.get(2)?,
+                        last_item_id: r.get(3)?,
+                        last_item_at_ms: r.get(4)?,
+                        last_scanned_at: r.get(5)?,
+                        ..Default::default()
+                    },
+                ))
+            },
+        )
+        .optional()?)
+}
+
+// Existing enabled rules without their own position start at the v19 cursor.
+// Fork it before a manual scan advances it, even before the first worker tick.
+fn preserve_rule_positions(db: &rusqlite::Connection, tid: &str, cwd: &str) -> Result<()> {
+    let mut stmt = db.prepare(
+        "SELECT id FROM insight_policies p WHERE enabled=1
+         AND NOT EXISTS (SELECT 1 FROM insight_rule_settings WHERE policy_id=p.id)
+         AND NOT EXISTS (SELECT 1 FROM insight_rule_progress WHERE policy_id=p.id AND thread_id=?)",
+    )?;
+    let ids = stmt
+        .query_map([tid], |r| r.get::<_, String>(0))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    for id in ids {
+        if store::get_policy(db, &id)?.is_some_and(|rule| matches_policy_scope(&rule, cwd)) {
+            let initial = rule_progress(db, &id, tid.to_owned(), cwd.to_owned())?;
+            db.execute(
+                "INSERT INTO insight_rule_progress(policy_id,thread_id,watermark_json) VALUES(?,?,?)",
+                rusqlite::params![id, tid, serde_json::to_string(&initial)?],
+            )?;
+        }
+    }
+    Ok(())
+}
+
 /// Manual scan (CLI/Web): scans one thread (or recent Codex threads), emits a
 /// digest, and optionally launches Stage-2 read-only distillation immediately.
 pub async fn manual_scan(
@@ -98,7 +155,7 @@ pub async fn manual_scan(
         let prior = store
             .read({
                 let tid = tid.clone();
-                move |db| store::get_watermark(db, &tid)
+                move |db| manual_position(db, &tid)
             })
             .await?;
         let mut delta = match extractor::scan_thread(
@@ -106,7 +163,7 @@ pub async fn manual_scan(
             store,
             &tid,
             &cwd,
-            prior.as_ref(),
+            prior.as_ref().map(|(_, wm)| wm),
             &default_patterns,
         )
         .await
@@ -120,12 +177,7 @@ pub async fn manual_scan(
         };
         if delta.new_items == 0 {
             if single {
-                previous = store.read(move |db| Ok(db.query_row(
-                    "SELECT id FROM insight_digests WHERE thread_id=? AND policy_id IS NULL
-                        AND EXISTS(SELECT 1 FROM json_each(trigger_reasons_json) WHERE value='manual_scan')
-                        ORDER BY created_at DESC,rowid DESC LIMIT 1",
-                    [tid], |r| r.get::<_, String>(0),
-                ).optional()?)).await?;
+                previous = prior.map(|(id, _)| id);
             }
             continue;
         }
@@ -134,7 +186,8 @@ pub async fn manual_scan(
                 let cwd_c = cwd.clone();
                 let tid_c = tid.clone();
                 let mut metrics = delta.metrics_json();
-                metrics["since"] = json!(prior.as_ref().map(|w| w.last_scanned_at));
+                metrics["since"] = json!(prior.as_ref().map(|(_, wm)| wm.last_scanned_at));
+                metrics["scanned_at"] = json!(delta.watermark.last_scanned_at);
                 let payload = delta.digest_json();
                 delta.watermark.turns_since_digest = 0;
                 delta.watermark.items_since_digest = 0;
@@ -147,10 +200,11 @@ pub async fn manual_scan(
                     let tx =
                         db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
                     ensure!(
-                        store::get_watermark(&tx, &tid_c)? == prior,
+                        manual_position(&tx, &tid_c)? == prior,
                         "session was scanned concurrently; check the latest summary"
                     );
                     store::ensure_discovered_project_target(&tx, Path::new(&cwd_c))?;
+                    preserve_rule_positions(&tx, &tid_c, &cwd_c)?;
                     store::upsert_watermark(&tx, &wm)?;
                     let d = store::insert_digest(
                         &tx,
@@ -564,9 +618,16 @@ mod tests {
     };
     use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
-    #[tokio::test]
-    async fn rules_consume_only_their_own_activity_and_never_replace_manual_progress() {
-        let dir = tempfile::tempdir().unwrap();
+    async fn fixture() -> (
+        tempfile::TempDir,
+        Store,
+        Client,
+        tokio::task::JoinHandle<()>,
+        Arc<AtomicUsize>,
+    ) {
+        let base = Path::new(&std::env::var_os("CARGO_MANIFEST_DIR").unwrap()).join(".tmp");
+        std::fs::create_dir_all(&base).unwrap();
+        let dir = tempfile::tempdir_in(base).unwrap();
         let cfg = Config::new(Some(dir.path().join("state"))).unwrap();
         cfg.prepare().unwrap();
         let store = Store::new(cfg);
@@ -609,6 +670,65 @@ mod tests {
         });
         let client = Client::simulated(a, dir.path().to_path_buf()).await;
         *store.codex_rpc.lock().unwrap() = Some(client.handle());
+        (dir, store, client, server, count)
+    }
+
+    #[tokio::test]
+    async fn manual_and_legacy_rule_scans_resume_from_separate_positions() {
+        let (dir, store, client, server, count) = fixture().await;
+        let cwd = dir.path().join("app").to_string_lossy().into_owned();
+        store
+            .call(move |db| {
+                // v19 used a single cursor even if only a background check ran.
+                store::upsert_watermark(
+                    db,
+                    &InsightWatermark {
+                        cwd,
+                        thread_id: "one".into(),
+                        last_turn_id: Some("turn-1".into()),
+                        last_item_id: Some("m0".into()),
+                        last_item_at_ms: 1,
+                        last_scanned_at: 1,
+                        ..Default::default()
+                    },
+                )?;
+                store::upsert_policy(
+                    db,
+                    &serde_json::from_value(json!({
+                        "name":"Existing rule", "enabled":true,
+                        "triggers":{"steering_patterns":["Reminder"]}
+                    }))?,
+                )?;
+                Ok(())
+            })
+            .await
+            .unwrap();
+        count.store(1, Ordering::SeqCst);
+        let manual = manual_scan(&store, Some("one".into()), None).await.unwrap();
+        assert_eq!(manual["scanned"], 1);
+        tick(&store).await.unwrap();
+        tick(&store).await.unwrap();
+        let overview = api::handle(&store, api::Operation::Overview).await.unwrap();
+        let history = overview["digests"].as_array().unwrap();
+        let local = history.iter().find(|d| d["policy_id"].is_null()).unwrap();
+        assert_eq!(local["metrics"]["new_items"], 2);
+        assert_eq!(history.len(), 2);
+        let auto = history.iter().find(|d| !d["policy_id"].is_null()).unwrap();
+        assert_eq!(auto["metrics"]["new_items"], 1);
+        assert_eq!(
+            auto["digest"]["user_messages"][0]["excerpt"],
+            "Reminder 1: run tests"
+        );
+        let unchanged = manual_scan(&store, Some("one".into()), None).await.unwrap();
+        assert_eq!(unchanged["previous_digest_id"], local["id"]);
+        client.close().await;
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn rules_consume_only_their_own_activity_and_never_replace_manual_progress() {
+        let (dir, store, client, server, count) = fixture().await;
+        let project = dir.path().join("app");
         let save = |pattern: &str| {
             serde_json::from_value::<api::Operation>(json!({
                 "op":"save_rule","include_project":true,"policy":{
