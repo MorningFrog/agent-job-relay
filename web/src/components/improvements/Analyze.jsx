@@ -1,9 +1,9 @@
-import React, { useRef, useState } from "react";
+import React, { useId, useRef, useState } from "react";
 import { useLocale } from "../../LocaleProvider.jsx";
-import { digestStatusLabel } from "../../insights.js";
+import { digestStatusLabel, sessionFolderLabels } from "../../insights.js";
 import { api } from "../../transport.js";
 import { Icon } from "../Icons.jsx";
-import { Back, Empty, Loading, Pager, Path, Problem, QueryState, Search, send, useAction, useDebounced, useDesk, usePage } from "./Shared.jsx";
+import { Back, Empty, Fact, Loading, Pager, Problem, QueryState, Search, Time, send, useAction, useDebounced, useDesk, usePage, visibleText } from "./Shared.jsx";
 import { AnalysisCard, AnalysisReview, SessionIdentity, SummaryDialog } from "./Analysis.jsx";
 
 function Shortcuts() {
@@ -30,13 +30,8 @@ function Shortcuts() {
   </div>;
 }
 
-function projectName(path) {
-  const parts = path.split(/[\\/]+/).filter(Boolean);
-  return parts.length > 2 ? "…/" + parts.slice(-2).join("/") : path;
-}
-
 function SessionList({ view, update, select, action }) {
-  const { t, date } = useLocale();
+  const { t } = useLocale();
   const { token, workspace, openPage } = useDesk();
   const { search = "", offset = 0, session } = view;
   const query = useDebounced(search);
@@ -48,6 +43,7 @@ function SessionList({ view, update, select, action }) {
     reload.run(() => api({ op: "codex_session_refresh" }, token), () => setFeedback(true));
   }
   const rows = page.data?.items || [];
+  const projects = sessionFolderLabels(rows.map(row => row.cwd));
   const connected = workspace.codex_connected;
   const setSearch = value => update({ search: value, offset: 0 });
   return <section className="rv-session-list rv-stack">
@@ -57,10 +53,11 @@ function SessionList({ view, update, select, action }) {
         {reload.busy ? t("Refreshing…") : t("Refresh sessions")}
       </button>
     </div>
+    <p className="rv-mobile-intro">{t("Turn corrections from a chat into suggestions for your docs or skills.")}</p>
     <Search value={search} onChange={setSearch} label={t("Title or project")} />
     {!connected && <div className="rv-note warn">
       <strong>{t("Codex is not connected")}</strong>
-      <p>{t("Make sure Codex is installed and signed in on this computer. Refresh sessions when ready. Saved summaries are still available.")}</p>
+      <p>{t("Install or sign in to Codex on this device, then refresh sessions.")}</p>
       <button type="button" className="rv-link" onClick={() => openPage("sessions")}>{t("Check Codex connection")}</button>
     </div>}
     <Problem error={reload.error} action retry={refresh} />
@@ -68,12 +65,14 @@ function SessionList({ view, update, select, action }) {
     <QueryState query={page}>{t("Looking for local Codex sessions…")}</QueryState>
     {query !== search ? <Loading>{t("Searching…")}</Loading> : rows.length > 0
       ? <div className="rv-sessions">
-        {rows.map(row => <button key={row.thread_id} type="button" className="rv-session"
-          aria-pressed={session?.thread_id === row.thread_id} disabled={action.busy} title={[row.name, row.cwd].filter(Boolean).join(" · ")} onClick={() => select(row)}>
+        {rows.map((row, i) => <button key={row.thread_id} type="button" className="rv-session"
+          aria-pressed={session?.thread_id === row.thread_id} disabled={action.busy} title={[row.name, visibleText(row.cwd)].filter(Boolean).join(" · ")} onClick={() => select(row)}>
           <span className="rv-session-title">{row.name?.trim() || t("Untitled session")}</span>
-          <span className="rv-time">{date(row.updated_at)}</span>
-          <span className="rv-session-project" title={row.cwd}>{row.cwd ? projectName(row.cwd) : t("No project folder reported")}</span>
-          <Icon name={session?.thread_id === row.thread_id ? "check" : "arrow"} size={17} />
+          <span className="rv-session-project"><Icon name="folder" size={16} />
+            <bdi>{visibleText(projects[i]) || t("No project folder reported")}</bdi>
+          </span>
+          <Time value={row.updated_at} compact />
+          {session?.thread_id === row.thread_id && <Icon name="check" size={19} />}
         </button>)}
       </div>
       : page.data && connected && (query
@@ -89,11 +88,37 @@ function SessionList({ view, update, select, action }) {
   </section>;
 }
 
+function SessionExample() {
+  const { t } = useLocale();
+  return <div className="rv-start">
+    <svg className="rv-example" aria-hidden="true" viewBox="0 0 220 144" fill="none" strokeLinecap="round" strokeLinejoin="round">
+      <ellipse cx="110" cy="73" rx="101" ry="69" fill="#f1efff" />
+      <g transform="rotate(8 140 70)" stroke="#8273d9" strokeWidth="2.4">
+        <path d="M110 19h42l22 22v72a9 9 0 0 1-9 9h-55a9 9 0 0 1-9-9V28a9 9 0 0 1 9-9Z" fill="white" />
+        <path d="M152 19v16q0 6 6 6h16Z" fill="#d7d1fc" />
+        <path d="M117 56h39m-39 13h39m-39 13h24m-24 13h14" stroke="#c1bbf0" strokeWidth="4" />
+      </g>
+      <g transform="rotate(-6 70 80)">
+        <path d="M41 54h54a13 13 0 0 1 13 13v29a13 13 0 0 1-13 13H61l-19 13v-13a13 13 0 0 1-14-13V67a13 13 0 0 1 13-13Z" fill="#6956d2" />
+        <path d="M45 75h45M45 88h28" stroke="white" strokeWidth="4" />
+      </g>
+      <circle cx="164" cy="110" r="20" fill="#198163" stroke="#fafaff" strokeWidth="4"/>
+      <path d="m156 110 5 5 10-11" stroke="white" strokeWidth="3.5"/>
+      <path d="M53 24v12m-6-6h12m131 31v8m-4-4h8" stroke="#9586e4" strokeWidth="3"/>
+    </svg>
+    <h2>{t("Turn repeated reminders into project guidance")}</h2>
+    <p>{t("For example, AI can suggest adding the right test command to AGENTS.md.")}</p>
+    <p className="rv-safety"><Icon name="shield" size={19} />{t("You decide whether to edit files.")}</p>
+  </div>;
+}
+
 function SessionActions({ view, change, action, selectRef, update }) {
   const { t } = useLocale();
   const { token, workspace, show, openPage } = useDesk();
   const { session } = view;
   const [scanningAI, setScanningAI] = useState(false);
+  const introId = useId();
+  if (!session) return <SessionExample />;
   function scan(withAI) {
     if (!session?.thread_id || action.busy || !workspace.codex_connected) return;
     setScanningAI(withAI);
@@ -117,43 +142,48 @@ function SessionActions({ view, change, action, selectRef, update }) {
   // Keep keyboard focus on the invoking button during the local scan. A native
   // disabled attribute would move focus to the document before the dialog opens.
   const scanControl = { disabled: !workspace.codex_connected, "aria-disabled": action.busy || !workspace.codex_connected };
-  return <section className="rv-session-actions rv-stack" ref={selectRef} tabIndex={-1}>
-    {session ? <>
-      <div className="rv-between"><h2>{t("Selected session")}</h2>
-        <Back onClick={change}>{t("Change session")}</Back>
-      </div>
-      <SessionIdentity row={session} />
-    </> : <div className="rv-start">
-      <span className="rv-icon"><Icon name="chat" size={23} /></span>
-      <h2>{t("Choose a session to get started")}</h2>
-      <p>{t("Try one where you had to explain a project rule twice or correct the same command.")}</p>
-    </div>}
-    <div className="rv-action-options">
-      <div className="rv-action-option">
-        <div className="rv-action-symbol"><Icon name="shield" size={21} /></div>
-        <div className="rv-stack tight">
-          {session ? <button type="button" className="button" {...scanControl} onClick={() => scan(false)}>{local}</button> : <h3>{local}</h3>}
-          <p>{t("See recent excerpts, failed commands and project activity since the last manual summary. Stays on this device. No AI or quota used.")}</p>
-        </div>
-      </div>
-      <div className="rv-action-option ai">
-        <div className="rv-action-symbol"><Icon name="spark" size={21} /></div>
-        <div className="rv-stack tight">
-          {session ? <button type="button" className="button primary" {...scanControl} onClick={() => scan(true)}>{ai}</button> : <h3>{ai}</h3>}
-          <p>{t("A local summary is prepared for you. Review the material and model before sending. AI may use account quota.")}</p>
-        </div>
-      </div>
+  return <section className="rv-session-actions rv-stack" ref={selectRef} aria-label={t("Selected session")} tabIndex={-1}>
+    <div className="rv-between">
+      <h2>{t("Selected session")}</h2>
+      <Back onClick={change}>{t("Change session")}</Back>
     </div>
-    <p className="rv-safety"><Icon name="shield" size={17} />{t("Neither option edits project files. You approve edits separately.")}</p>
-    {session && !workspace.codex_connected && <button className="rv-link" onClick={() => openPage("sessions")}>{t("Connect Codex to read this session")}</button>}
+    <SessionIdentity row={session} compact />
+    <div className="rv-action-options">
+      <button type="button" className="rv-action-option local" {...scanControl} onClick={() => scan(false)}
+        aria-label={local} aria-describedby={introId + "-local"}>
+        <Icon name="shield" size={25} />
+        <span><strong>{local}</strong>
+          <span id={introId + "-local"}>{t("See recent activity without using AI quota.")}</span>
+        </span>
+        <Icon name="arrow" size={20} />
+      </button>
+      <button type="button" className="rv-action-option ai" {...scanControl} onClick={() => scan(true)}
+        aria-label={ai} aria-describedby={introId + "-ai"}>
+        <Icon name="spark" size={25} />
+        <span><strong>{ai}</strong>
+          <span id={introId + "-ai"}>{t("Check what to send before using any quota.")}</span>
+        </span>
+        <Icon name="arrow" size={20} />
+      </button>
+    </div>
+    <p className="rv-safety"><Icon name="check" size={19} />{t("Neither option edits project files.")}</p>
+    {!workspace.codex_connected && <button className="rv-link" onClick={() => openPage("sessions")}>{t("Connect Codex to read this session")}</button>}
     {action.busy && <Loading>{scanningAI ? t("Preparing the summary locally…") : t("Reading the selected session…")}</Loading>}
     <Problem error={action.error} action>
       <button className="button" onClick={() => openPage("sessions")}>{t("Check Codex connection")}</button>
       <button className="button" onClick={change}>{t("Change session")}</button>
     </Problem>
-    {view.noActivity && <div role="status" className="rv-note">{t("No readable activity yet. Send a message in Codex or choose another session. No AI request was sent.")}</div>}
-    <details><summary>{t("What does a local summary include?")}</summary>
-      <p>{t("Up to the latest 8 turns, with selected message excerpts, command and tool activity, file names, document counts and recent Relay task details from the same folder and subfolders. A recognizable project is added to Manage folders automatically.")}</p>
+    {view.noActivity && <div role="status" className="rv-note">
+      <p>{t("No readable activity yet. Send a message in Codex or choose another session.")}</p>
+      {scanningAI && <strong>{t("Nothing was sent to AI.")}</strong>}
+    </div>}
+    <details className="rv-summary-help"><summary>{t("What does a local summary include?")}</summary>
+      <dl className="rv-facts">
+        <Fact label={t("Time range")}>{t("New activity since your last manual summary, up to 8 recent turns.")}</Fact>
+        <Fact label={t("Session data")}>{t("Message excerpts, commands, tools used, file activity and document counts.")}</Fact>
+        <Fact label={t("Related tasks")}>{t("Recent Relay tasks in the session folder and its subfolders.")}</Fact>
+        <Fact label={t("Project folder")}>{t("Recognized projects appear in Manage folders.")}</Fact>
+      </dl>
     </details>
   </section>;
 }
@@ -163,7 +193,7 @@ function History({ view, update }) {
   const { refresh } = useDesk();
   const { session, historyOffset = 0, allHistory, historyOnly, analysisStatus = "" } = view;
   const page = usePage("analyses", { thread_id: allHistory ? undefined : session?.thread_id, status: analysisStatus || undefined }, historyOffset, 5);
-  if (!page.error && !page.data?.total && !session && !page.loading && !historyOnly && !analysisStatus) return null;
+  if (!page.error && !page.data?.total && !page.loading && !historyOnly && !analysisStatus && !session) return null;
   return <section className="rv-panel rv-stack">
     <div className="rv-between">
       <h2>{t("Analysis history")}</h2>

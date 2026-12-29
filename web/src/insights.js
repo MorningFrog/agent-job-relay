@@ -301,3 +301,19 @@ export function policyToForm(p) {
     min_quota_pct: String(p.min_quota_pct ?? 20),
   };
 }
+
+// Include just enough of each parent path to tell lookalike folders apart.
+// The selected session and the review screens still show the full path.
+export function sessionFolderLabels(paths) {
+  const parts = paths.map(path => (path || "").split(/[\\/]/).filter(Boolean));
+  return paths.map((path, i) => {
+    const folders = parts[i];
+    for (let count = 1; count < folders.length; count++) {
+      const suffix = folders.slice(-count).join("/");
+      if (!parts.some((other, j) => path !== paths[j] && other.slice(-count).join("/") === suffix)) {
+        return suffix;
+      }
+    }
+    return path || "";
+  });
+}

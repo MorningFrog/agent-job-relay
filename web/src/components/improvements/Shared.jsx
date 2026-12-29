@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { useLocale } from "../../LocaleProvider.jsx";
 import { postJson } from "../../transport.js";
+import { sessionFolderLabels } from "../../insights.js";
 import { Icon } from "../Icons.jsx";
 
 export const Desk = createContext(null);
@@ -186,8 +187,36 @@ export function visibleText(value) {
   return value?.replace(/[\u202a-\u202e\u2066-\u2069]/g, ch => "\\u" + ch.codePointAt(0).toString(16));
 }
 
+export function Time({ value, compact = false }) {
+  const { locale, date } = useLocale();
+  const instant = new Date(value);
+  if (!value || !Number.isFinite(instant.valueOf())) return null;
+  const now = new Date();
+  const today = instant.toDateString() === now.toDateString();
+  const calendar = { month: "short", day: "numeric", year: instant.getFullYear() === now.getFullYear() ? undefined : "numeric" };
+  const clock = { hour: "2-digit", minute: "2-digit" };
+  const formatted = instant.toLocaleString(locale, compact ? (today ? clock : calendar) : { ...calendar, ...clock });
+  return <time className="rv-time" dateTime={instant.toISOString()} title={date(value)} aria-label={date(value)}>{formatted}</time>;
+}
+
 export function Path({ path }) {
   return <bdi className="rv-path" dir="ltr">{visibleText(path)}</bdi>;
+}
+
+export function FolderPath({ path }) {
+  const { t } = useLocale();
+  const [name] = sessionFolderLabels([path]);
+  if (!name || name === path) return <Path path={path} />;
+  return <details className="rv-location">
+    <summary title={visibleText(path)} aria-label={t("Full folder path for {name}", { name: visibleText(name) })}>
+      <Icon name="folder" size={16} /> <bdi>{visibleText(name)}</bdi>
+    </summary>
+    <Path path={path} />
+  </details>;
+}
+
+export function Fact({ label, children }) {
+  return <div><dt>{label}</dt><dd>{children}</dd></div>;
 }
 
 export function Paths({ paths }) {

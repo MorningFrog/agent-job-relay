@@ -2,16 +2,18 @@ import React, { useRef, useState } from "react";
 import { useLocale } from "../../LocaleProvider.jsx";
 import { analysisReasons, digestStatusLabel, proposalStatusLabel } from "../../insights.js";
 import { toolName } from "../../ai.js";
-import { Badge, Dialog, JumpLink, Loading, Path, Problem, QueryState, useAction, useData, useDesk } from "./Shared.jsx";
+import { Badge, Dialog, FolderPath, JumpLink, Loading, Path, Problem, QueryState, Time, useAction, useData, useDesk } from "./Shared.jsx";
 import { DirectoryChoices } from "./Directories.jsx";
 import { ModelPicker, useModel } from "./Model.jsx";
 
-export function SessionIdentity({ row }) {
-  const { t, date } = useLocale();
+export function SessionIdentity({ row, compact = false }) {
+  const { t } = useLocale();
   return <div className="rv-identity">
-    <h3>{(row.session_name || row.name)?.trim() || t("Untitled session")}</h3>
-    <span className="rv-muted">{row.created_at ? date(row.created_at) : t("Updated {date}", { date: date(row.updated_at) })}</span>
-    {row.cwd ? <Path path={row.cwd} /> : <span className="rv-warning">{t("No project folder reported")}</span>}
+    <div className="rv-row">
+      <h3>{(row.session_name || row.name)?.trim() || t("Untitled session")}</h3>
+      <Time value={row.created_at || row.updated_at} />
+    </div>
+    {row.cwd ? (compact ? <FolderPath path={row.cwd} /> : <Path path={row.cwd} />) : <span className="rv-warning">{t("No project folder reported")}</span>}
   </div>;
 }
 

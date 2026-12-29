@@ -1,7 +1,7 @@
 import React from "react";
 import { useLocale } from "../LocaleProvider.jsx";
 
-export function PageHeader({ page, overview, connection }) {
+export function PageHeader({ page, overview, connection, children }) {
   const { t, locale, selectLocale } = useLocale();
   const runtime = page === "runtime";
   const quota = page === "quota";
@@ -22,7 +22,7 @@ export function PageHeader({ page, overview, connection }) {
         {runtime && <div className="eyebrow">{t("Workspace / Runtime")}</div>}
         {sessions && <div className="eyebrow">{t("Workspace / Codex")}</div>}
         <h1>{quota ? t("Quota") : ai ? t("AI task delegation") : insights ? t("Doc and skill improvements") : runtime ? t("Runtime status") : sessions ? t("Codex sessions") : page === "alerts" ? t("Alerts and events") : t("Task overview")}</h1>
-        {quota ? <p>{t("Compare remaining Codex and Antigravity quota and set weekly reset reminders.")}</p> : ai ? <p>{t("Choose a local tool and model, describe the task, then authorize AI to run it in a separate session.")}</p> : insights ? <p>{t("Find practices worth saving from a Codex session, like a test command you keep correcting. You decide what goes into project docs or skills.")}</p> : runtime ? (
+        {quota ? <p>{t("Compare remaining Codex and Antigravity quota and set weekly reset reminders.")}</p> : ai ? <p>{t("Choose a local tool and model, describe the task, then authorize AI to run it in a separate session.")}</p> : insights ? null : runtime ? (
           <p>{t("Monitor local runtime health, storage capacity, and delivery queues.")}</p>
         ) : sessions ? (
           <p>{t("Discover local Codex sessions and configure auto-resume after quota exhaustion.")}</p>
@@ -34,6 +34,7 @@ export function PageHeader({ page, overview, connection }) {
         )}
       </div>
       <div className="header-actions">
+        {children}
         {!insights && <div className="live-label">
           <span className={`connection-dot ${connection}`} />
           {connection === "connected" ? t("Live updates") : connection === "connecting" ? t("Connecting…") : t("Disconnected")}

@@ -10,6 +10,7 @@ import {
   proposalCountLabel,
   proposalStatusLabel,
   selectableForDispatch,
+  sessionFolderLabels,
 } from "./insights.js";
 import { translator } from "./i18n.js";
 
@@ -106,4 +107,15 @@ test("edit review and change history agree on which groups write originals", asy
   assert.deepEqual(editImpact(groups, "isolated"), { direct: 1, copies: 1 });
   assert.deepEqual(editImpact(groups, "workspace-edit"), { direct: 2, copies: 0 });
   assert.deepEqual(editImpact(groups.slice(0, 1), "isolated"), { direct: 0, copies: 1 });
+});
+
+test("session labels stay short and distinguish matching project names on the same page", () => {
+  const paths = ["/work/one/api", "/work/two/api", "/work/one/api", "/work/site",
+    "C:\\work\\demo", "D:\\work\\demo", "/", "", "/work/app", "/archive/work/app"];
+  const names = sessionFolderLabels(paths);
+  assert.deepEqual(names.slice(0, 4), ["one/api", "two/api", "one/api", "site"]);
+  assert.notEqual(names[4], names[5]);
+  assert.equal(names[6], "/");
+  assert.equal(names[7], "");
+  assert.notEqual(names[8], names[9]);
 });

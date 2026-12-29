@@ -1,9 +1,18 @@
-.improvements-header { margin-bottom: 18px; gap: 16px }
-.improvements-header p { font-size: 14px; line-height: 1.65; color: #565f76; max-width: 76ch }
-.improvements-header .header-actions { flex-shrink: 0 }
+.improvements-active main { max-width: 1560px; padding-block: 32px 52px }
+.improvements-active .sidebar { overflow-y: auto }
+.improvements-active .sidebar .sidebar-note, .improvements-active .brand small { display: none }
+.improvements-active .sidebar .nav-caption { color: #646e84; font-size: 14px }
+.improvements-active .sidebar nav button { color: #515a70; font-size: 14px }
+.improvements-active .sidebar nav button.selected { color: #513cb6 }
+.improvements-active .sidebar .nav-count { font-size: 14px }
+.improvements-active .sidebar footer { flex-wrap: wrap; margin-top: auto; color: #525d73; font-size: 14px }
+.improvements-active .sidebar footer small { font-size: inherit }
+.improvements-header { margin-bottom: 18px; gap: 14px; flex-wrap: wrap }
+.improvements-header h1 { font-size: clamp(26px, 2.4vw, 34px); letter-spacing: -.035em; line-height: 1.3; font-weight: 700 }
+.improvements-header .header-actions { gap: 12px; margin-left: auto }
 .rv {
   --ink: #20243b;
-  --muted: #5c657b;
+  --muted: #59647b;
   --line: #e0e3ed;
   --accent: #5745bf;
   --pale: #f2f0ff;
@@ -12,17 +21,21 @@
   --red: #a23537;
   --green: #126948;
   color: var(--ink);
-  font-size: 14px;
+  font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+  --meta: 14px;
+  --support: 15px;
+  --body: 16px;
+  font-size: var(--body);
   line-height: 1.6;
   overflow-wrap: anywhere;
 }
 .rv [hidden], .rv[hidden] { display: none }
 .rv *, .rv *::before, .rv *::after { min-width: 0 }
 .rv :where(button, input, textarea, select, details, pre, fieldset, form) { max-width: 100% }
-.rv :where(h2, h3, h4, p, ul, pre, fieldset, blockquote) { margin: 0 }
-.rv h2 { font-size: 17px; font-weight: 660; letter-spacing: -.25px }
-.rv h3 { font-size: 15px; font-weight: 650 }
-.rv h4 { font-size: 14px; font-weight: 640 }
+.rv :where(h2, h3, h4, p, ul, dl, dd, pre, fieldset, blockquote) { margin: 0 }
+.rv h2 { font-size: 21px; line-height: 1.4; font-weight: 700; letter-spacing: -.35px }
+.rv h3 { font-size: 18px; line-height: 1.45; font-weight: 660 }
+.rv h4 { font-size: var(--body); font-weight: 650 }
 .rv :where(a, button, summary, input, textarea, select, pre):focus-visible {
   outline: 3px solid #7462dc;
   outline-offset: 3px;
@@ -31,16 +44,16 @@
 .rv button { white-space: normal; overflow-wrap: anywhere }
 .rv svg { flex-shrink: 0 }
 .rv .button, .rv select, .rv input:not([type="checkbox"]), .rv textarea {
-  font-size: 14px;
-  color: #353b55;
+  font-size: var(--body);
+  color: #30374e;
   background: white;
   border: 1px solid #d7dbe8;
   border-radius: 8px;
   padding: 8px 12px;
-  min-height: 39px;
+  min-height: 44px;
   line-height: 1.45;
 }
-.rv .button { font-size: 13px; font-weight: 590; padding-inline: 14px }
+.rv .button { font-weight: 590; padding-inline: 16px }
 .rv .button:hover:not(:disabled) { border-color: #adabdb; color: var(--accent); background: #f8f8ff }
 .rv .button.primary { background: #6451ce; border-color: #6451ce; color: #fff }
 .rv .button.primary:hover:not(:disabled) { background: #4f3db7; border-color: #4f3db7; color: #fff }
@@ -58,7 +71,7 @@
   padding: 5px 1px;
   min-height: 32px;
   color: var(--accent);
-  font-size: 13px;
+  font-size: var(--support);
   font-weight: 570;
   line-height: 1.4;
   text-align: start;
@@ -70,12 +83,12 @@
 .rv fieldset { border: none; padding: 0 }
 .rv label { color: #374059 }
 .rv input::placeholder, .rv textarea::placeholder { opacity: 1; color: #697188 }
-.rv label:not(.rv-check) { display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-weight: 580 }
+.rv label:not(.rv-check) { display: flex; flex-direction: column; gap: 6px; font-size: var(--support); font-weight: 580 }
 .rv input:not([type="checkbox"]), .rv textarea { width: 100%; font-weight: 400 }
 .rv select { font-weight: 450; text-overflow: ellipsis }
 .rv textarea { resize: vertical }
 .rv input[type="checkbox"] { accent-color: var(--accent); width: 17px; height: 17px; flex-shrink: 0; margin: 2px 0 0; cursor: pointer }
-.rv .rv-check { display: flex; flex-direction: row; align-items: flex-start; gap: 10px; cursor: pointer; font-size: 14px }
+.rv .rv-check { display: flex; flex-direction: row; align-items: flex-start; gap: 10px; cursor: pointer; font-size: var(--body) }
 .rv .rv-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: end }
 .rv .rv-stack { display: flex; flex-direction: column; gap: 18px }
 .rv .rv-stack.tight { gap: 8px }
@@ -83,15 +96,27 @@
   display: flex; align-items: center; gap: 8px 14px; flex-wrap: wrap;
 }
 .rv .rv-between, .rv-pager { justify-content: space-between }
-.rv .rv-muted, .rv-time, .rv-pager { color: var(--muted); font-size: 13px; line-height: 1.55 }
-.rv .rv-warning { color: var(--risk); font-size: 13px }
+.rv .rv-muted, .rv .rv-time, .rv .rv-pager { color: var(--muted); font-size: var(--support); line-height: 1.55 }
+.rv .rv-time { font-size: var(--meta); font-variant-numeric: tabular-nums }
+.rv .rv-warning { color: var(--risk); font-size: var(--support) }
 .rv .rv-path, .rv code {
   font-family: ui-monospace, "SFMono-Regular", Consolas, monospace;
-  font-size: 12.5px;
+  font-size: var(--meta);
   overflow-wrap: anywhere;
   color: #4d5771;
   line-height: 1.6;
   white-space: pre-wrap;
+}
+.rv .rv-location summary { color: var(--muted); font-weight: 500; padding: 3px 0 }
+.rv .rv-location summary svg { vertical-align: -.14em; margin-inline-end: 3px }
+.rv .rv-location .rv-path { display: block; margin-top: 3px }
+.rv .rv-facts { display: grid; gap: 12px; container-type: inline-size }
+.rv .rv-facts > div { display: grid; grid-template-columns: min(30%, 142px) minmax(0, 1fr); gap: 3px 14px }
+.rv .rv-facts dt { color: var(--muted); font-size: var(--support); font-weight: 570; line-height: 1.68 }
+.rv .rv-facts dd { font-size: var(--body); color: var(--ink) }
+.rv .rv-facts dd > * + * { margin-top: 5px }
+@container (width < 400px) {
+  .rv .rv-facts > div { grid-template-columns: minmax(0, 1fr) }
 }
 .rv .rv-files { padding: 0; list-style: none; display: flex; gap: 6px; flex-wrap: wrap }
 .rv .rv-files li { border: 1px solid var(--line); border-radius: 5px; padding: 2px 8px; background: white }
@@ -108,7 +133,7 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  font-size: 12px;
+  font-size: var(--meta);
   font-weight: 600;
   background: #eef0f5;
   color: #4c5366;
@@ -126,24 +151,24 @@
   border-radius: 9px;
   padding: 12px 15px;
   line-height: 1.6;
-  font-size: 14px;
+  font-size: var(--support);
 }
 .rv .rv-note > * + * { margin-top: 6px }
 .rv .rv-note.rv-between > * { margin: 0 }
 .rv .rv-note.success { border-color: #cde9db; color: #185b41; background: #edf9f2 }
 .rv .rv-note.warn, .rv .rv-inset.direct { border-color: #efdbb4; background: #fffbf2; color: #77400c }
 .rv .rv-note.danger { border-color: #efcaca; color: #8b2f33; background: #fff5f5 }
-.rv .rv-loading, .rv-safety { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px }
+.rv .rv-loading, .rv-safety { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: var(--support) }
 .rv-loading > span { height: 15px; width: 15px; border-radius: 50%; border: 2px solid #dfdaf9; border-top-color: var(--accent); flex-shrink: 0 }
 @media (prefers-reduced-motion: no-preference) {
   .rv-loading > span { animation: rv-spin .85s linear infinite }
 }
 @keyframes rv-spin { to { transform: rotate(360deg) } }
 .rv details { color: var(--ink) }
-.rv summary { cursor: pointer; font-weight: 550; color: #4d4b72; font-size: 13px; padding: 5px 0; line-height: 1.5 }
+.rv summary { cursor: pointer; font-weight: 550; color: #4d4b72; font-size: var(--support); padding: 6px 0; line-height: 1.5 }
 .rv details[open] > * + * { margin-top: 9px }
 .rv summary::marker { color: #79799b }
-.rv details > p { font-size: 13px; color: var(--muted) }
+.rv details > p { font-size: var(--support); color: var(--muted) }
 .rv blockquote, .rv pre {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -154,15 +179,15 @@
   color: #343d55;
 }
 .rv blockquote { border-left: 3px solid #c1c3d8; margin-block: 5px; max-height: 26em; overflow: auto }
-.rv pre { font-size: 12px; max-height: 40vh; overflow: auto; border: 1px solid var(--line); background: white }
+.rv pre { font-size: var(--meta); max-height: 40vh; overflow: auto; border: 1px solid var(--line); background: white }
 .rv .rv-empty, .rv-start { display: flex; flex-direction: column; gap: 10px; align-items: center; text-align: center; padding: 28px 16px }
 .rv .rv-empty p, .rv-start p { max-width: 460px; color: var(--muted) }
 .rv .rv-icon { background: #f0eeff; color: var(--accent); border-radius: 13px; width: 48px; height: 48px; display: inline-grid; place-items: center }
-.rv-bar { border-bottom: 1px solid #dfe2ec; margin: 0 0 20px; display: flex; justify-content: space-between; gap: 8px; align-items: center }
+.rv-bar { border-bottom: 1px solid #d9ddea; margin: 0 0 24px }
 .rv-tabs { display: flex; align-items: stretch; gap: clamp(12px, 2.1vw, 35px) }
 .rv .rv-tabs button {
   color: #565f77;
-  font-size: 14px;
+  font-size: 17px;
   font-weight: 560;
   padding: 14px 2px;
   margin-bottom: -1px;
@@ -171,12 +196,13 @@
 }
 .rv .rv-tabs button[aria-selected="true"], .rv .rv-tabs button:hover { color: var(--accent) }
 .rv .rv-tabs button[aria-selected="true"] { border-bottom-color: #6e58d7; font-weight: 670 }
-.rv .rv-folders { background: transparent; margin-bottom: 6px }
+.rv .improvements-header .button, .rv .improvements-header select { font-size: var(--support); min-height: 41px }
 .rv .rv-shortcuts { border: 1px solid #e0ddf0; background: #fff; padding: 8px 18px; gap: 6px 22px; border-radius: 9px }
-.rv .rv-shortcuts strong { font-size: 13px }
-.rv .rv-picker { display: grid; grid-template-columns: minmax(300px, .95fr) minmax(350px, 1.45fr); padding: 0 }
-.rv .rv-session-list { border-right: 1px solid var(--line); padding: 19px 20px; gap: 12px }
-.rv .rv-session-actions { scroll-margin-top: 14px; padding: clamp(20px, 2vw, 34px); gap: 16px; align-self: start }
+.rv .rv-shortcuts strong { font-size: var(--support) }
+.rv .rv-picker { display: grid; grid-template-columns: minmax(345px, 46fr) minmax(370px, 54fr); padding: 0; overflow: clip }
+.rv .rv-session-list { border-right: 1px solid var(--line); padding: 24px 26px 18px; gap: 16px }
+.rv .rv-mobile-intro { display: none }
+.rv .rv-session-actions { scroll-margin-top: 16px; padding: clamp(24px, 2.9vw, 44px); gap: 20px; align-self: start }
 .rv .rv-search { position: relative; flex: 1 1 210px; display: flex; align-items: center; max-width: 100% }
 .rv .rv-stack > .rv-search { flex: none }
 .rv .rv-search svg { position: absolute; left: 12px; color: #77809a; pointer-events: none }
@@ -184,40 +210,49 @@
 .rv .rv-search input:placeholder-shown { padding-right: 10px }
 .rv .rv-search input::-webkit-search-cancel-button { display: none }
 .rv .rv-search .rv-link { position: absolute; right: 10px }
-.rv-sessions { padding: 4px; margin: -4px }
+.rv-sessions { display: grid; gap: 3px; margin: 0 -8px }
 .rv .rv-session {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 17px;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  gap: 2px 10px;
+  gap: 4px 14px;
   width: 100%;
-  padding: 13px 12px;
+  padding: 12px;
   border: 1px solid transparent;
-  border-bottom-color: #eceef4;
-  background: white;
+  border-radius: 10px;
+  background: transparent;
   text-align: start;
 }
-.rv .rv-session:last-child { border-bottom-color: transparent }
-.rv-session .rv-session-title { font-size: 14px; font-weight: 600; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden }
-.rv-session .rv-time { color: var(--muted); font-size: 12px }
-.rv .rv-session-project { font-size: 13px; color: #4e5774; overflow-wrap: anywhere; line-height: 1.5 }
-.rv-session svg { grid-area: 1 / 2 / 4 / 3; color: #9ca2b8 }
-.rv .rv-session:hover, .rv .rv-template:hover { background: #f8f8ff; border-color: #dcd8f7; border-radius: 9px }
-.rv .rv-session[aria-pressed="true"] { background: #f3f1ff; border-color: #b6acef; border-radius: 9px }
+.rv-session .rv-session-title { font-size: 17px; font-weight: 620; line-height: 1.4; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden }
+.rv-session .rv-time { grid-area: 2 / 2; text-align: end }
+.rv .rv-session-project { grid-area: 2 / 1; display: flex; gap: 7px; align-items: center; color: var(--muted); font-size: var(--meta); line-height: 1.55 }
+.rv-session > svg { grid-area: 1 / 2; justify-self: end }
+.rv .rv-session:hover:not(:disabled), .rv .rv-template:hover { background: #f7f6ff; border-color: #dcd8f7 }
+.rv .rv-session[aria-pressed="true"] { background: #f1efff; border-color: #bfb6f5 }
 .rv-session[aria-pressed="true"] :is(.rv-session-title, svg) { color: var(--accent) }
-.rv .rv-start { padding: 8px 8px 6px }
-.rv .rv-start h2 { font-size: 19px }
-.rv .rv-identity { display: flex; flex-direction: column; gap: 3px; align-items: flex-start }
-.rv .rv-session-actions .rv-identity h3 { font-size: 19px; line-height: 1.45 }
-.rv .rv-action-options { display: grid; gap: 12px }
-.rv .rv-action-option { display: grid; grid-template-columns: 32px 1fr; gap: 12px; align-items: start; padding: 17px; border-radius: 11px; background: #f8fafc; border: 1px solid #e6e9f1 }
-.rv .rv-action-option.ai { background: #f8f7ff; border-color: #e5e2fa }
-.rv .rv-action-option p { font-size: 13px; color: #525b74 }
-.rv-action-symbol { display: grid; place-items: center; background: #e5f4ef; color: var(--green); width: 32px; height: 32px; border-radius: 9px }
-.rv-action-option.ai .rv-action-symbol { color: var(--accent); background: #eae7ff }
-.rv .rv-safety { color: #326c5a }
-.rv .rv-pager { font-size: 12px; gap: 7px; padding-top: 6px }
-.rv .rv-pager .button { min-height: 34px; padding: 6px 10px; font-size: 12px }
+.rv .rv-start { background: #fafaff; justify-content: center; padding: 44px 8%; gap: 14px }
+.rv .rv-example { width: min(200px, 56%); margin-bottom: 12px }
+.rv .rv-start p { font-size: var(--body); max-width: 26em; text-wrap: pretty }
+.rv .rv-start .rv-safety { margin-top: 8px; font-size: var(--support) }
+.rv .rv-identity { display: flex; flex-direction: column; gap: 4px; align-items: flex-start }
+.rv .rv-identity .rv-row { gap: 3px 16px }
+.rv .rv-session-actions .rv-identity { gap: 8px }
+.rv .rv-session-actions .rv-identity h3 { font-size: clamp(22px, 1.85vw, 28px); font-weight: 700; line-height: 1.35 }
+.rv .rv-session-actions h2 { font-size: var(--body); color: var(--muted); font-weight: 550 }
+.rv .rv-action-options { display: grid; gap: 16px; margin-top: 8px }
+.rv .rv-action-option { display: grid; grid-template-columns: auto 1fr auto; gap: 16px; align-items: center; text-align: left; padding: 20px; border-radius: 12px; background: white; border: 1px solid #cdd0e4; color: #373364 }
+.rv .rv-action-option.local { color: white; border-color: #5946c3; background: #5946c3; box-shadow: 0 4px 9px #4836a51c }
+.rv .rv-action-option strong { font-size: 18px; font-weight: 650 }
+.rv .rv-action-option span > span { display: block; font-size: var(--support); line-height: 1.5; margin-top: 4px; color: var(--muted) }
+.rv .rv-action-option.local span > span { color: #f2efff }
+.rv .rv-action-option.ai svg { color: var(--accent) }
+.rv .rv-action-option.local:hover:not(:disabled) { background: #4935ae }
+.rv .rv-action-option.ai:hover:not(:disabled) { background: #f7f6ff; border-color: var(--accent) }
+.rv .rv-action-option[aria-disabled="true"] { opacity: .63; cursor: not-allowed }
+.rv .rv-safety { color: #21674e }
+.rv .rv-summary-help { border-top: 1px solid var(--line); padding-top: 10px }
+.rv .rv-pager { gap: 8px; font-size: var(--meta) }
+.rv .rv-pager .button { min-height: 38px; padding: 7px 12px; font-size: var(--support) }
 
 .rv .rv-record { padding-top: 16px; border-top: 1px solid var(--line); gap: 10px }
 .rv .rv-record.expanded { border: none; padding: 0 }
@@ -225,26 +260,26 @@
 .rv .rv-document { padding: 0 10px }
 .rv .rv-heading { justify-content: flex-start }
 .rv .rv-suggestion { gap: 15px }
-.rv .rv-suggestion h3 { font-size: 17px }
+.rv .rv-suggestion h3 { font-size: 21px }
 .rv .rv-suggestion.chosen { border-color: #9f93e4; box-shadow: 0 0 0 1px #cec9f0 }
 .rv .rv-suggestion .rv-file-block { display: flex; gap: 6px 12px; align-items: center; flex-wrap: wrap }
 .rv .rv-reason p, .rv .rv-wording p, .rv-edit-item p { white-space: pre-wrap }
 .rv .rv-wording { background: #f7f6ff; border-left: 3px solid #9585e8; padding: 13px 16px; border-radius: 5px }
 .rv .rv-wording p, .rv .rv-reason p { margin-top: 5px }
-.rv .rv-evidence { font-size: 13px; color: #474f6a }
-.rv .rv-evidence blockquote { font-size: 14px }
+.rv .rv-evidence { font-size: var(--support); color: #474f6a }
+.rv .rv-evidence blockquote { font-size: var(--body) }
 .rv .rv-review-actions { border-top: 1px solid var(--line); padding-top: 14px }
 .rv .rv-batch { position: sticky; top: 8px; z-index: 3; padding-block: 12px; box-shadow: 0 4px 18px #25224716 }
 .rv .rv-filters { gap: 10px }
 .rv .rv-filters details { position: relative }
 .rv .rv-filters details > .rv-row { background: white; border: 1px solid var(--line); border-radius: 8px; padding: 12px; gap: 8px }
 .rv .rv-filters details[open] { flex: 1 0 100% }
-.rv .rv-rule-summary { font-size: 14px }
+.rv .rv-rule-summary { font-size: var(--body) }
 .rv .rv-templates { display: grid; gap: 14px; grid-template-columns: repeat(2, minmax(0, 1fr)) }
 .rv .rv-template { display: flex; flex-direction: column; align-items: flex-start; padding: 19px; border: 1px solid var(--line); text-align: left; border-radius: 9px; gap: 6px; background: white }
-.rv .rv-template strong { font-size: 15px }
-.rv .rv-template p { color: var(--muted); font-size: 14px }
-.rv .rv-template span { color: var(--accent); margin-top: auto; padding-top: 8px; font-size: 13px; font-weight: 550 }
+.rv .rv-template strong { font-size: 18px }
+.rv .rv-template p { color: var(--muted); font-size: var(--support) }
+.rv .rv-template span { color: var(--accent); margin-top: auto; padding-top: 8px; font-size: var(--support); font-weight: 550 }
 .rv .rv-diff { border: 1px solid var(--line); border-radius: 9px; overflow: hidden }
 .rv .rv-diff summary { padding: 11px 13px; background: #f5f6fa }
 .rv .rv-diff pre {
@@ -254,7 +289,7 @@
   border-radius: 0;
   background: #fff;
   line-height: 1.6;
-  font-size: 13px;
+  font-size: var(--meta);
   max-height: 50vh;
 }
 .rv .rv-diff pre:focus-visible { outline-offset: -3px }
@@ -271,7 +306,7 @@
 .rv .rv-choices .rv-link { justify-content: flex-start }
 body:has(.rv-dialog[open]) { overflow: hidden }
 .rv .rv-dialog {
-  width: min(700px, 94vw);
+  width: min(760px, 94vw);
   height: fit-content;
   max-height: min(94dvh, 1040px);
   max-width: calc(100vw - 24px);
@@ -284,78 +319,91 @@ body:has(.rv-dialog[open]) { overflow: hidden }
   color: var(--ink);
   box-shadow: 0 24px 80px #141b483b;
 }
-.rv .rv-dialog.wide { width: min(850px, 94vw) }
+.rv .rv-dialog.wide { width: min(900px, 94vw) }
 .rv .rv-dialog[open] { display: flex; flex-direction: column }
 .rv-dialog::backdrop { background: #17182e66 }
 .rv .rv-dialog-top, .rv .rv-dialog-actions { display: flex; align-items: center; flex-shrink: 0; gap: 12px; padding: 16px 23px }
 .rv .rv-dialog-top { border-bottom: 1px solid var(--line) }
 .rv .rv-dialog-top .rv-link { flex-shrink: 0 }
-.rv .rv-dialog-top h2 { margin-right: auto; font-size: 18px }
+.rv .rv-dialog-top h2 { margin-right: auto; font-size: 22px }
 .rv .rv-dialog-actions { border-top: 1px solid var(--line); flex-wrap: wrap; justify-content: flex-end }
 .rv .rv-confirm-meta .rv-link { align-self: flex-start; min-height: 24px }
-.rv .rv-confirm-meta { order: -1; margin-right: auto; flex: 1; display: flex; flex-direction: column; line-height: 1.45; font-size: 13px; color: #4d5771 }
+.rv .rv-confirm-meta { order: -1; margin-right: auto; flex: 1; display: flex; flex-direction: column; line-height: 1.45; font-size: var(--support); color: #4d5771 }
 .rv .rv-dialog-body { overflow-y: auto; overscroll-behavior: contain; padding: 20px 24px; display: flex; flex-direction: column; gap: 18px; scroll-padding: 15px }
 .rv .rv-dialog-body > * { flex-shrink: 0 }
 .rv .rv-dialog-body .rv-link { align-self: flex-start }
 .rv .rv-dialog-body .rv-between .rv-link { align-self: center }
 @media (max-width: 1050px) {
-  .rv-bar { flex-wrap: wrap }
-  .rv-tabs { gap: 12px }
-  .rv .rv-picker { grid-template-columns: minmax(285px, .93fr) minmax(315px, 1.3fr) }
-  .rv .rv-session-list { padding: 16px }
+  .rv .rv-picker { grid-template-columns: minmax(300px, .94fr) minmax(332px, 1.1fr) }
+  .rv .rv-session-list { padding: 18px }
+  .rv .rv-session-actions { padding: 24px 20px }
+  .rv .rv-action-option { padding: 16px; gap: 12px }
+  .rv .rv-tabs { gap: 18px }
+  .rv .rv-tabs button { font-size: var(--body) }
 }
-@media (max-width: 900px) {
-  .rv .rv-bar { align-items: flex-end; flex-direction: column-reverse; gap: 0 }
-  .rv .rv-tabs { width: 100%; gap: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)) }
-  .rv .rv-tabs button { font-size: 13px; padding: 10px 5px }
-  .rv .rv-folders { align-self: flex-end; margin-bottom: 0; min-height: 33px; padding: 5px 12px }
-}
-@media (max-width: 790px) {
+@media (max-width: 835px) {
+  .rv .rv-tabs { width: 100%; gap: 4px; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)) }
+  .rv .rv-tabs button { padding: 11px 3px }
   .rv .rv-picker { display: block }
-  .rv .rv-session-list { border-right: none; border-bottom: 1px solid var(--line) }
+  .rv .rv-session-list { border-right: none }
+  .rv .rv-mobile-intro { display: block; color: var(--muted) }
   .rv .rv-picker.has-session .rv-session-list { display: none }
-  .rv .rv-session-actions { padding: 17px }
+  .rv .rv-session-actions { padding: 22px }
   .rv .rv-start { display: none }
-  .rv .rv-panel { padding: 16px }
-  .rv .rv-action-option { padding: 14px }
-  .rv .rv-fields { grid-template-columns: minmax(0, 1fr) }
+  .rv .rv-panel { padding: 20px }
   .rv .rv-templates { grid-template-columns: minmax(0, 1fr) }
-  .rv .rv-bar { margin-bottom: 14px }
-  .rv .rv-stack { gap: 14px }
-  .rv .rv-batch { padding: 9px 12px; top: 0 }
+  .rv .rv-bar { margin-bottom: 16px }
+  .rv .rv-stack { gap: 16px }
+  .rv .rv-batch { padding: 10px 14px; top: 0 }
 }
-@media (max-width: 570px) {
-  .improvements-header { margin-bottom: 6px }
-  .improvements-header p { font-size: 13px }
-  .improvements-header h1 { font-size: 22px; line-height: 1.28 }
-  .rv .rv-confirm-meta { font-size: 12px }
+@media (max-width: 660px) {
+  .improvements-active .sidebar.expanded { padding-top: 16px }
+  .improvements-active .sidebar.expanded .nav-toggle { order: -1; margin-left: 5px; width: 44px; height: 44px; color: #454d68 }
+  .improvements-active .sidebar:not(.expanded) {
+    position: absolute; inset: 16px auto auto 12px; width: 44px; background: transparent;
+    border: 0; padding: 0; overflow: visible; transition: none;
+  }
+  .improvements-active .sidebar:not(.expanded) > :not(.nav-toggle) { display: none }
+  .improvements-active .sidebar:not(.expanded) .nav-toggle { margin: 0; height: 44px; width: 44px; color: #454d68 }
+  .improvements-active main { margin: 0; width: 100%; padding: 16px 16px 32px }
+  .improvements-header { gap: 12px; margin-bottom: 12px }
+  .improvements-header h1 { display: flex; align-items: center; padding-left: 46px; min-height: 44px; font-size: 25px }
+  .improvements-header .header-actions { margin: 0; justify-content: space-between; width: 100% }
+  .rv .rv-heading { gap: 6px 12px }
+  .rv .rv-fields { grid-template-columns: minmax(0, 1fr) }
+  .rv .rv-confirm-meta { font-size: var(--meta) }
   .rv .rv-dialog[open] { width: 100vw; max-width: 100vw; margin: 0; height: 100dvh; max-height: 100dvh; border: none; border-radius: 0 }
-  .rv .rv-dialog-top, .rv .rv-dialog-actions { gap: 8px; padding: 12px 14px }
-  .rv .rv-dialog-body { padding: 16px; flex: 1; gap: 16px }
+  .rv .rv-dialog-top, .rv .rv-dialog-actions { gap: 8px; padding: 11px 16px }
+  .rv .rv-dialog-body { padding: 18px 16px; flex: 1; gap: 16px }
   .rv .rv-dialog-actions { padding-bottom: max(14px, env(safe-area-inset-bottom)) }
-  .rv .rv-dialog-top h2 { font-size: 16px }
+  .rv .rv-dialog-top h2 { font-size: 19px }
   .rv .rv-dialog-actions .button { flex: 1 1 auto; min-height: 44px }
   .rv .rv-dialog-actions .rv-confirm-meta { order: -1; flex-basis: 100% }
   .rv .rv-suggestion .rv-row { gap: 9px }
-  .rv .rv-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); background: #edeef5; border-radius: 10px; padding: 4px }
-  .rv .rv-tabs button { padding: 8px 3px; margin: 0; border: none; min-height: 40px; border-radius: 7px }
+  .rv .rv-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); background: #e9eaf3; border-radius: 12px; padding: 4px }
+  .rv .rv-tabs button { padding: 9px 5px; margin: 0; border: none; min-height: 42px; border-radius: 8px }
   .rv .rv-tabs button[aria-selected="true"] { background: white; box-shadow: 0 1px 4px #27244418 }
-  .rv .rv-bar { border: none; gap: 4px }
-  .rv .rv-folders { border-color: transparent; padding-inline: 4px; color: var(--accent) }
-  .rv .rv-picker .rv-session-list, .rv .rv-session-actions { padding: 14px }
-  .rv .rv-action-option { display: flex; padding: 12px }
-  .rv .rv-action-symbol { display: none }
-  .rv .rv-template, .rv .rv-inset { padding: 13px }
+  .rv .rv-bar { border: none }
+  .rv .rv-picker .rv-session-list, .rv .rv-session-actions { padding: 18px }
+  .rv .rv-action-option { padding: 17px 14px; gap: 12px }
+  .rv .rv-template, .rv .rv-inset { padding: 16px }
   .rv .rv-link { min-height: 36px }
-  .rv .rv-panel { padding: 14px }
+  .rv .rv-panel { padding: 16px }
   .rv .rv-filters { align-items: stretch }
   .rv .rv-filters > .rv-search, .rv .rv-filters > select { flex: 1 1 100% }
   .rv .rv-pager { justify-content: center }
   .rv .rv-pager span { order: -1; flex-basis: 100%; text-align: center }
   .rv .rv-pager .button { flex: 1 }
-  .rv .rv-folder { padding: 9px }
-  .rv .rv-diff pre { font-size: 12px }
-  .rv input:not([type="checkbox"]), .rv textarea, .rv select { font-size: 16px }
+  .rv .rv-folder { padding: 12px }
+  .rv .rv-session-title { font-size: var(--body) }
+}
+@media (max-width: 400px) {
+  .improvements-active main { padding-inline: 10px }
+  .rv .rv-picker .rv-session-list, .rv .rv-session-actions { padding: 15px }
+  .rv .rv-session-list h2, .rv .rv-suggestion h3 { font-size: 19px }
+  .rv .rv-action-option { grid-template-columns: 1fr auto }
+  .rv .rv-action-option svg:first-child { display: none }
+  .rv .rv-tabs button { font-size: var(--support) }
 }
 @media (max-height: 510px) {
   .rv .rv-dialog[open] { display: block; overflow-y: auto; overscroll-behavior: contain }

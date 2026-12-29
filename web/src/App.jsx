@@ -42,10 +42,10 @@ import { SessionsPage } from "./components/SessionsPage.jsx";
 function ImprovementsUnavailable({ active }) {
   const { t } = useLocale();
   if (!active) return null;
-  return <div className="error review-load-error" role="alert">
+  return <><PageHeader page="insights" /><div className="error review-load-error" role="alert">
     <span>{t("This page could not load. Check that Relay is running and reload the panel. Submitted tasks will continue.")}</span>
     <button type="button" className="button" onClick={() => window.location.reload()}>{t("Reload panel")}</button>
-  </div>;
+  </div></>;
 }
 
 // An interrupted download or a panel left open across a runtime update
@@ -307,11 +307,12 @@ export default function App() {
   );
 
   return (
-    <div className="app">
+    <div className={page === "insights" ? "app improvements-active" : "app"}>
       <aside
         className={`sidebar ${navOpen ? "expanded" : ""}`}
         aria-label={t("Workspace navigation")}
         onPointerEnter={(e) => {
+          if (page === "insights" && window.matchMedia("(max-width: 660px)").matches) return;
           if (e.pointerType === "mouse") setNavHovered(true);
         }}
         onPointerLeave={() => setNavHovered(false)}
@@ -433,11 +434,11 @@ export default function App() {
       )}
 
       <main>
-        <PageHeader
+        {(page !== "insights" || !token) && <PageHeader
           page={page}
           overview={overview}
           connection={page === "sessions" ? sessionsConnection : connection}
-        />
+        />}
         <StorageNotice capacity={overview?.health?.capacity} />
         {(error || connectionError) && (
           <div className="error" role="alert">
@@ -651,10 +652,10 @@ export default function App() {
             </div>
           </>
         )}
-        <div className="bottom-note">
+        {page !== "insights" && <div className="bottom-note">
           <Icon name="shield" size={14} />
           <span>{t("Local access only · Status and rules are saved · Tasks continue when this panel closes")}</span>
-        </div>
+        </div>}
       </main>
     </div>
   );

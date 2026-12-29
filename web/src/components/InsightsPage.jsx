@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useLocale } from "../LocaleProvider.jsx";
 import { Icon } from "./Icons.jsx";
+import { PageHeader } from "./PageHeader.jsx";
 import { Back, Desk, Loading, Problem, send } from "./improvements/Shared.jsx";
 import { Analyze } from "./improvements/Analyze.jsx";
 import { Suggestions } from "./improvements/Suggestions.jsx";
@@ -52,7 +53,7 @@ function useWorkspace(token, active) {
   return { workspace, revision, refresh, error };
 }
 
-function Tabs({ tab, go, onFolders }) {
+function Tabs({ tab, go }) {
   const { t } = useLocale();
   function move(event, index) {
     const last = sections.length - 1;
@@ -69,7 +70,6 @@ function Tabs({ tab, go, onFolders }) {
           aria-selected={tab === id} tabIndex={tab === id ? 0 : -1}
           onClick={() => go(id)} onKeyDown={event => move(event, i)}>{t(label)}</button>)}
     </div>
-    <button type="button" className="button rv-folders" onClick={onFolders}><Icon name="folder" size={17} />{t("Manage folders")}</button>
   </div>;
 }
 
@@ -125,7 +125,12 @@ export default function InsightsPage({ token, active, openPage, openJob }) {
   if (!active && !workspace) return null;
   return <Desk.Provider value={context}>
     <div className="rv" hidden={!active}>
-      <Tabs tab={tab} go={go} onFolders={() => show(Directories)} />
+      <PageHeader page="insights">
+        <button type="button" className="button rv-folders" onClick={() => show(Directories)} disabled={!workspace}>
+          <Icon name="folder" size={19} />{t("Manage folders")}
+        </button>
+      </PageHeader>
+      <Tabs tab={tab} go={go} />
       <div className="rv-stack" ref={top} tabIndex={-1}>
         {!!trail.length && <Back onClick={back}>{t("Back to “{section}”", { section: t(trail.at(-1).view.tab === "analyze" && trail.at(-1).view.analyze.historyOnly
           ? "Analysis history" : sections.find(([id]) => id === trail.at(-1).view.tab)[1]) })}</Back>}
