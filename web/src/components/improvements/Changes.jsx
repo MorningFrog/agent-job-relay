@@ -1,7 +1,8 @@
 import React, { useState } from "react";
 import { useLocale } from "../../LocaleProvider.jsx";
 import { toolName, permissionName } from "../../ai.js";
-import { Badge, Dialog, Empty, Fact, FolderPath, Loading, Pager, Path, Paths, Problem, QueryState, Time, useAction, useData, useDesk, usePage, visibleText } from "./Shared.jsx";
+import { Badge, Dialog, Empty, Fact, FolderPath, Loading, Pager, Path, Paths, Problem, QueryState, Time, useAction, useData, useDesk, usePage } from "./Shared.jsx";
+import { FileDiff } from "./FileDiff.jsx";
 import { Icon } from "../Icons.jsx";
 import { EditReview } from "./EditReview.jsx";
 
@@ -14,51 +15,6 @@ const states = {
   past_failure: "Earlier failure",
   closed: "Closed",
 };
-
-export function FileDiff({ file }) {
-  const { t } = useLocale();
-  let added = 0, removed = 0, hunk = false;
-  const lines = [];
-  for (const line of file.diff.split("\n")) {
-    if (!line) continue;
-    if (line.startsWith("@@")) hunk = true;
-    if (!hunk && !/^(old|new|deleted) (file )?mode /.test(line)) continue;
-    let tone = "";
-    if (line[0] === "+") { tone = "added"; added++; }
-    else if (line[0] === "-") { tone = "removed"; removed++; }
-    else if (line.startsWith("@@")) tone = "hunk";
-    let display = line;
-    const range = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(line);
-    const mode = /^(old|new|deleted) (?:file )?mode (\d+)$/.exec(line);
-    if (range) {
-      const [, before, after] = range;
-      display = before === "0" || after === "0" || before === after
-        ? t("From line {line}", { line: before === "0" ? after : before })
-        : t("Original line {before} → Updated line {after}", { before, after });
-    } else if (mode) {
-      const [, kind, code] = mode;
-      const permission = code === "100755" ? t("Executable") : code === "100644" ? t("Regular file") : code;
-      display = kind === "new" ? t("New permissions · {permission}", { permission })
-        : t("Original permissions · {permission}", { permission });
-    } else if (line === "\\ No newline at end of file") {
-      display = t("No newline at the end of this file");
-    }
-    // Keep the patch marker separate from Markdown bullets in the text.
-    if (hunk && /^[+ -]/.test(line)) display = line[0] + "  " + line.slice(1);
-    const text = visibleText(display) + "\n";
-    // Group contiguous lines to keep long changes usable with a keyboard.
-    if (lines.at(-1)?.tone === tone) lines.at(-1).text += text;
-    else lines.push({ tone, text });
-  }
-  return <details className="rv-diff" open>
-    <summary><Path path={file.path} /> {file.new_file || file.diff.includes("\nnew file mode ") ? t("New file") : file.diff.includes("\ndeleted file mode ") ? t("Deleted file") : ""}
-      {" · "} <strong className="positive">+{added}</strong> <strong className="negative">−{removed}</strong>
-    </summary>
-    <pre dir="ltr" tabIndex={0} aria-label={t("Changes in {file}", { file: visibleText(file.path) })}>
-      {lines.map(({ tone, text }, i) => <span className={tone} key={i}>{text}</span>)}
-    </pre>
-  </details>;
-}
 
 function MergeReceipt({ result }) {
   const { t } = useLocale();
@@ -99,13 +55,18 @@ function Merge({ item }) {
       </button>
     </>}>
     <div className="rv-stack tight">
-      <h3>{t("Write all changes to the original project")}</h3>
+      <h3>{t("Original project")}</h3>
       <Path path={item.target_root} />
       <div className="rv-row rv-safety"><Icon name="shield" size={18} />
         <span>{t("Merging does not use AI")}</span><span>{t("No Git commit or push")}</span>
       </div>
     </div>
-    <QueryState query={query}>{t("Checking both folders and reading the changes…")}</QueryState>
+    {query.loading && <Loading>{t("Checking both folders and reading the changes…")}</Loading>}
+    <Problem error={query.error} title={t("No preview available. Merging is blocked.")} retry={query.retry} />
+    {query.error && item.worktree_path && <dl className="rv-facts">
+      <Fact label={t("Independent copy")}><Path path={item.worktree_path} /></Fact>
+      {item.changed_files?.length > 0 && <Fact label={t("Recorded files")}><Paths paths={item.changed_files} /></Fact>}
+    </dl>}
     {review?.blocking_error && <div className="rv-stack tight">
       <strong>{t("You can inspect this copy now. Merging is blocked.")}</strong>
       <Problem error={review.blocking_error}>

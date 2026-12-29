@@ -695,14 +695,14 @@ test("mixed edits label the location of each suggestion and render untrusted tex
 });
 
 test("merge preview counts patch content separately from file headers and displays dangerous characters", async () => {
-  const { FileDiff } = await server.ssrLoadModule("/src/components/improvements/Changes.jsx");
+  const { FileDiff } = await server.ssrLoadModule("/src/components/improvements/FileDiff.jsx");
   const file = { path: "测试.md", diff: "diff --git a/one b/one\n--- a/one\n+++ b/one\n@@ -1 +1 @@\n---cut\n+++<img>\u202e\n" };
   const html = renderToStaticMarkup(React.createElement(FileDiff, { file }));
   assert.match(html, /测试.md 的改动/);
   assert.match(html, /\+1<\/strong>/);
   assert.match(html, /−1<\/strong>/);
-  assert.match(html, /- +--cut\n/);
-  assert.match(html, /\+ +\+\+&lt;img&gt;\\u202e/);
+  assert.match(html, /--cut/);
+  assert.match(html, /\+\+&lt;img&gt;\\u202e/);
   assert.doesNotMatch(html, /<img>|\u202e/);
   const addition = renderToStaticMarkup(React.createElement(FileDiff, { file: {
     path: "references/test\u202emd", new_file: true, diff: "new file mode 100755\n@@ -0,0 +1,2 @@\n+first\n+second\n",
@@ -710,7 +710,7 @@ test("merge preview counts patch content separately from file headers and displa
   assert.match(addition, /New file.*\+2/);
   assert.match(addition, /executable/i);
   assert.doesNotMatch(addition, /@@ -0|\u202e/);
-  assert.match(addition, /\+ +first\n\+ +second/);
+  assert.match(addition, /first.*second/s);
 });
 
 test("saved automation shows the real AI scope and distinguishes legacy defaults from an explicit selection", async () => {
@@ -774,4 +774,26 @@ test("an automatic input failure shows the affected path and rules without claim
   const after = render("submitted");
   assert.match(after, /View AI task/);
   assert.doesNotMatch(after, /Nothing was sent|Refresh preview/);
+});
+
+test("merge lines retain Markdown content and the correct source or destination line across hunks", async () => {
+  const { diffRows } = await server.ssrLoadModule("/src/components/improvements/FileDiff.jsx");
+  const patch = [
+    "diff --git a/a.md b/a.md", "--- a/a.md", "+++ b/a.md",
+    "@@ -5,3 +5,4 @@", " A", "-- old list", "+- new list", "+", "   indented",
+    "@@ -42 +43 @@", "-old", "+new", "\\ No newline at end of file", "",
+  ].join("\n");
+  const { added, removed, rows } = diffRows(patch, translator("en"));
+  assert.equal(added, 3);
+  assert.equal(removed, 2);
+  assert.deepEqual(rows.filter(row => row.line).map(({ line, mark, text }) => [line, mark, text]), [
+    [5, "", "A"], [6, "−", "- old list"], [6, "+", "- new list"], [7, "+", ""],
+    [8, "", "  indented"], [42, "−", "old"], [43, "+", "new"],
+  ]);
+  assert.match(rows.at(-1).text, /No newline/);
+  const empty = diffRows("new file mode 100644\n", translator("en"));
+  assert.match(empty.rows[0].text, /empty file/);
+  const large = diffRows("@@ -0,0 +1,8000 @@\n" + "+long\n".repeat(8000), translator("en"));
+  assert.equal(large.added, 8000);
+  assert.equal(large.rows.map(r => r.text).join("\n").match(/long/g).length, 8000);
 });

@@ -92,8 +92,10 @@ function reason(error, t, action) {
     return t("The original files changed, but the merge could not be recorded. Check the project before any further action.");
   if (/git apply|patch does not apply|existing untracked file/i.test(raw))
     return t("These changes conflict with files in the original project. Compare both folders and resolve the conflict before reviewing again.");
-  if (/exceed.*review limit|non-UTF-8|binary or special/i.test(raw))
-    return t("This preview supports up to 512 KiB of text changes. Check large or non-text files in the copy before continuing.");
+  if (/exceed.*review limit/i.test(raw))
+    return t("The changes exceed the 512 KiB preview limit. Reduce the changes in the copy and try again.");
+  if (/non-UTF-8|binary or special/i.test(raw))
+    return t("Only UTF-8 text can be merged here. Check the file type and encoding in the copy.");
   if (/dirty|must be clean|uncommitted|not clean|working tree has/i.test(raw))
     return t("Commit or stash the unfinished changes in the original project, then check again.");
   if (/beyond|out.of.scope|unauthorized|outside|symbolic link|symlink|traversal|unsafe path|relative path/i.test(raw))

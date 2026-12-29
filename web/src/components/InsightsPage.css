@@ -374,6 +374,8 @@
 .rv .rv-diff summary { padding: 11px 13px; background: #f5f6fa; font-size: var(--body) }
 .rv .rv-diff summary .rv-path { font-size: inherit; font-weight: 640; color: var(--ink) }
 .rv .rv-diff pre {
+  display: grid;
+  grid-template-columns: minmax(3.8ch, max-content) 3.2ch minmax(0, 1fr);
   padding: 0;
   margin: 0;
   border: none;
@@ -385,7 +387,15 @@
   max-height: 50vh;
 }
 .rv .rv-diff pre:focus-visible { outline-offset: -3px }
-.rv .rv-diff pre > span { display: block; padding: 0 12px }
+.rv .rv-diff pre > span { grid-column: 1 / -1; padding: 2px 12px }
+.rv .rv-diff pre > .rv-diff-line { display: grid; grid-template-columns: subgrid; padding: 0 10px 0 0 }
+.rv .rv-line-number, .rv .rv-line-mark { user-select: none; font-variant-numeric: tabular-nums }
+.rv .rv-line-number { text-align: end; padding: 1px 7px 0; font-size: var(--meta); color: #525f74; border-right: 1px solid #27384e20 }
+.rv .rv-line-mark { text-align: center; font-weight: 700; background: #26396307 }
+.rv .rv-diff-line > :last-child { padding-inline-start: 9px }
+.rv .rv-diff .metadata { background: #f8f9fc; color: var(--muted) }
+.rv .rv-diff .added .rv-line-mark { background: #c5efd6 }
+.rv .rv-diff .removed .rv-line-mark { background: #ffd8da }
 .rv .rv-diff .added { background: #e5f9ed; color: #11492c }
 .rv .rv-diff .removed { background: #ffebec; color: #792327 }
 .rv .rv-diff .hunk { background: #eef4ff; color: #415782 }
