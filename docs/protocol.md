@@ -212,7 +212,8 @@ The `ajr insights` CLI retains its IPC v1 operations, including explicit batch s
 | `edit_proposal`, `set_proposal_status` | Require the version from the displayed suggestion. Saving an edit or decision cannot launch an editing job. |
 | `preview_dispatch` → `dispatch_reviewed` | Bind the reviewed suggestions, files and folder types. Require explicit `user_authorized`, a model and an edit location. Admit each directory atomically with its job. |
 | `preview_merge` → `merge_reviewed` | Show the complete worktree patch. A blocked destination returns `blocking_error` without a confirmation fingerprint. Recompute and verify the checked patch before applying it. |
-| `save_rule`, `set_rule_enabled` | Save disabled, compare revisions on edits and activation, and require separate automatic AI authorization. Web activation starts a new activity window. |
-| `add_target`, `set_target_enabled`, `remove_target` | Adding a duplicate canonical directory in the browser cannot replace it. The authenticated `POST /api/insights/pick-directory` returns a path or `null` on cancellation. |
+| `preview_rule_scope` | Read-only. Apply `scope_mode` and `scope_paths` to the worker’s recent session window. Return only the matching session names and folders in `sessions`. Do not read messages, advance activity or start an analysis. |
+| `save_rule`, `set_rule_enabled`, `delete_policy` | Save disabled. Edits, toggles and deletion require the displayed `updated_at`. Automatic AI use needs separate authorization. Activation starts a new activity window. |
+| `add_target`, `set_target_enabled`, `remove_target` | Adding a duplicate canonical directory cannot replace it. Toggles and removal require the displayed `updated_at`. The authenticated `POST /api/insights/pick-directory` returns a path or `null` on cancellation. |
 
 The review fingerprints detect stale input. Authentication, explicit authorization and server-side checks remain required. See the [guide](insights.md) and [storage design](architecture.md#doc-and-skill-improvements).

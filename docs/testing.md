@@ -161,7 +161,13 @@ Use only an isolated profile under .tmp/, run ui --no-open, then open its return
 
 Run `cargo test --lib insights::`, `cargo test --test insights`, `cargo test --test monitor improvements_web`, `cargo test --test mcp_tasks doc_and_skill` and `npm test --prefix web`. Expect one selected session, independent rule activity, migration and restore without replay, three read-only MCP tools that reject mutations, rejected stale decisions, scoped analysis, per-directory admission and a rechecked merge. The native integration suite uses simulated AI tools and real temporary Git and ordinary folders on Linux.
 
-Use the [browser scenarios](insights-redesign.md#验收场景) with a separate Relay profile, isolated Codex home and disposable projects. Verify both languages and keyboard operation before reading the guide. Compare the material preview with the tool's actual input, check quota-sensitive request counts, inspect the original files after each decision and compare the patch with the result. Keep simulated provider, real CLI, hosted inference and first-time user evidence separate in [live verification](live-e2e.md#doc-and-skill-improvements).
+Use the [browser scenarios](insights-redesign.md#验收场景) with a separate Relay profile, isolated Codex home and disposable projects.
+
+- Try both languages with the keyboard at desktop and narrow widths. A long session title should expand on request and leave both actions reachable. Check recovery after a disconnected request and an unavailable model.
+- Compare the material preview with the tool's input. Count quota-sensitive requests, inspect original files after each decision and compare the patch with the merged result.
+- Change a draft rule’s scope. The preview should list only matching recent sessions without reading messages. Change the same rule or folder in a second window and verify the first window cannot delete the newer version.
+
+Keep simulated provider, real CLI, hosted inference and first-time user evidence separate in [live verification](live-e2e.md#doc-and-skill-improvements).
 
 ## External-task verification (0.1.12+)
 
