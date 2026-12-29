@@ -48,7 +48,7 @@ function Merge({ item }) {
   const id = item.ready_id || item.proposal_ids[0];
   const query = useData({ op: "preview_merge", id }, { live: false });
   const review = query.data;
-  const ready = review && !query.updating && !action.busy && !action.error;
+  const ready = !!review?.review && !review.blocking_error && !query.updating && !action.busy && !action.error;
   function submit() {
     if (ready) action.run({ op: "merge_reviewed", id, review: review.review, keep_worktree: keep }, result => {
       close();
@@ -69,19 +69,27 @@ function Merge({ item }) {
       <h3>{t("Independent Git copy")}</h3><Path path={item.worktree_path} />
     </div>
     <QueryState query={query}>{t("Checking both folders and reading the changes…")}</QueryState>
-    {query.error && <button className="rv-link" type="button" onClick={() => openPage("sessions")}>{t("Check Codex sessions")}</button>}
+    {review?.blocking_error && <div className="rv-stack tight">
+      <strong>{t("You can inspect this copy now. Merging is blocked.")}</strong>
+      <Problem error={review.blocking_error}>
+        <button className="button" type="button" onClick={query.retry}>{t("Check again")}</button>
+        {/active Codex/i.test(review.blocking_error) &&
+          <button className="rv-link" type="button" onClick={() => openPage("sessions")}>{t("Check Codex sessions")}</button>}
+      </Problem>
+    </div>}
     {review && <>
+      {review.target_head !== review.base && <p className="rv-note warn">{t("The original project has changed since this copy was made. These lines show the changes from the copy’s starting point. Git will check that they still apply.")}</p>}
       <div className="rv-stack tight">
         <h3>{t("Suggestions merged together ({count})", { count: review.suggestions.length })}</h3>
         {review.suggestions.map(s => <div key={s.id}><strong>{s.title}</strong><Paths paths={s.paths} /></div>)}
       </div>
       <p>{t("Lines starting with + are added. Lines starting with − are removed. If anything changes, you will need to review again.")}</p>
       {review.files.map(file => <FileDiff key={file.path} file={file} />)}
-      <label className="rv-check">
+      {review.review && <label className="rv-check">
         <input type="checkbox" disabled={action.busy} checked={keep} onChange={e => setKeep(e.target.checked)} />
         {t("Keep the independent copy after merging")}
-      </label>
-      {!keep && <p className="rv-muted">{t("Relay removes the copy after merging only if it can verify that it is safe to do so.")}</p>}
+      </label>}
+      {review.review && !keep && <p className="rv-muted">{t("Relay removes the copy after merging only if it can verify that it is safe to do so.")}</p>}
     </>}
     <Problem action error={action.error}>
       <button type="button" className="button" onClick={() => { action.clear(); query.retry(); }}>{t("Refresh preview")}</button>

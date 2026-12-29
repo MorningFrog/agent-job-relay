@@ -83,8 +83,14 @@ function reason(error, t, action) {
     return t("Could not read this session. Check the Codex connection, refresh the session list and try again.");
   if (/active Codex|active session|busy session|in progress in|active job/i.test(raw))
     return t("This project is in use. Wait for active tasks and Codex sessions to finish, then review again.");
+  if (/files applied but recording/i.test(raw))
+    return t("The original files changed, but the merge could not be recorded. Check the project before any further action.");
+  if (/git apply|patch does not apply|existing untracked file/i.test(raw))
+    return t("These changes conflict with files in the original project. Compare both folders and resolve the conflict before reviewing again.");
+  if (/exceed.*review limit|non-UTF-8|binary or special/i.test(raw))
+    return t("This preview supports up to 512 KiB of text changes. Check large or non-text files in the copy before continuing.");
   if (/dirty|must be clean|uncommitted|not clean|working tree has/i.test(raw))
-    return t("Save or commit your unfinished work in the original project, then review again.");
+    return t("Commit or stash the unfinished changes in the original project, then check again.");
   if (/beyond|out.of.scope|unauthorized|outside|symbolic link|symlink|traversal|unsafe path|relative path/i.test(raw))
     return t("A file is outside the selected scope or goes through a link. Check the folder and file names before continuing.");
   if (/no files changed|no changes|no edits/i.test(raw))

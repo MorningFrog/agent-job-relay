@@ -130,6 +130,7 @@ struct Worktree {
     target_root: String,
     worktree_path: String,
     base: String,
+    completed_head: String,
     apply_job_id: String,
     suggestions: Vec<Value>,
     allowed_paths: Vec<String>,
@@ -204,6 +205,7 @@ fn lookup(db: &rusqlite::Connection, id: &str) -> Result<Worktree> {
         target_root: prop.target_root,
         worktree_path,
         apply_job_id,
+        completed_head: ai["result"]["head"].as_str().unwrap_or(&base).to_owned(),
         base,
         suggestions,
         allowed_paths,
@@ -225,7 +227,7 @@ async fn changed_paths(dir: &Path, args: &[&str]) -> Result<Vec<String>> {
         .collect())
 }
 
-async fn collect_files(scope: &Worktree, applied: bool) -> Result<Vec<FileDiff>> {
+async fn collect_files(scope: &Worktree) -> Result<Vec<FileDiff>> {
     let wt = Path::new(&scope.worktree_path);
     let root = Path::new(&scope.target_root);
     let mut paths = changed_paths(
@@ -270,10 +272,6 @@ async fn collect_files(scope: &Worktree, applied: bool) -> Result<Vec<FileDiff>>
             "--full-index",
         ];
         if new_file {
-            ensure!(
-                applied || !root.join(&path).try_exists()?,
-                "refusing to overwrite existing untracked file: {path}"
-            );
             args.extend(["--no-index", "--", "/dev/null", &path]);
         } else {
             args.extend([&scope.base, "--", &path]);
@@ -344,9 +342,24 @@ async fn inspect(store: &Store, id: &str) -> Result<Review> {
         run_git(&root, &common, None).await?.trim() == run_git(&wt, &common, None).await?.trim(),
         "worktree does not belong to target repository"
     );
+    let files = collect_files(&scope).await?;
+    let review = Review {
+        scope,
+        files,
+        target_head: head(&root).await?,
+        worktree_head: head(&wt).await?,
+    };
+    Ok(review)
+}
+
+// Reviewing an authorized patch is safe even while the destination is busy.
+// Only issue a confirmation token for a clean, applicable patch.
+async fn check_destination(store: &Store, review: &Review) -> Result<()> {
+    let root = Path::new(&review.scope.target_root);
+    let wt = Path::new(&review.scope.worktree_path);
     ensure!(
         run_git(
-            &root,
+            root,
             &["status", "--porcelain", "--untracked-files=all"],
             None
         )
@@ -354,28 +367,33 @@ async fn inspect(store: &Store, id: &str) -> Result<Review> {
         .is_empty(),
         "refusing merge: target repository has uncommitted changes"
     );
-    ensure_no_active_codex_turn(store, &root).await?;
-    ensure_no_active_codex_turn(store, &wt).await?;
-    let files = collect_files(&scope, false).await?;
-    let review = Review {
-        scope,
-        files,
-        target_head: head(&root).await?,
-        worktree_head: head(&wt).await?,
-    };
+    ensure_no_active_codex_turn(store, root).await?;
+    ensure_no_active_codex_turn(store, wt).await?;
+    for file in &review.files {
+        if file.new_file {
+            ensure!(
+                !root.join(&file.path).try_exists()?,
+                "refusing to overwrite existing untracked file: {}",
+                file.path
+            );
+        }
+    }
     run_git(
-        &root,
+        root,
         &["apply", "--check", "--whitespace=nowarn"],
         Some(review.patch().as_bytes()),
     )
     .await?;
-    Ok(review)
+    Ok(())
 }
 
 pub(super) async fn preview(store: &Store, id: &str) -> Result<Value> {
     let review = inspect(store, id).await?;
     let mut value = serde_json::to_value(&review)?;
-    value["review"] = json!(review.stamp()?);
+    match check_destination(store, &review).await {
+        Ok(()) => value["review"] = json!(review.stamp()?),
+        Err(error) => value["blocking_error"] = json!(format!("{error:#}")),
+    }
     Ok(value)
 }
 
@@ -387,7 +405,12 @@ async fn removable(review: &Review) -> Result<bool> {
     let wt = Path::new(&review.scope.worktree_path);
     // A user may have staged other work or created ignored files in the copy.
     // Keep it if there is anything the displayed patch does not describe.
-    if head(wt).await? != review.worktree_head
+    if review.worktree_head != review.scope.completed_head
+        || head(wt).await? != review.worktree_head
+        || run_git(wt, &["rev-parse", "--abbrev-ref", "HEAD"], None)
+            .await?
+            .trim()
+            != "HEAD"
         || !run_git(
             wt,
             &[
@@ -419,7 +442,7 @@ async fn removable(review: &Review) -> Result<bool> {
     {
         return Ok(false);
     }
-    Ok(collect_files(&review.scope, true).await? == review.files)
+    Ok(collect_files(&review.scope).await? == review.files)
 }
 
 pub(super) async fn apply(
@@ -436,8 +459,13 @@ pub(super) async fn apply(
             "changes differ from the preview; review again"
         );
     }
+    check_destination(store, &review).await?;
     let scope = &review.scope;
     let root = Path::new(&scope.target_root);
+    ensure!(
+        head(root).await? == review.target_head,
+        "project changed; review again"
+    );
     ensure_no_active_codex_turn(store, root).await?;
     // New files and edits are one checked patch. Never copy an untracked
     // file after applying the other changes.
@@ -626,6 +654,20 @@ mod tests {
 
         // 1. Dirty tree must be refused.
         std::fs::write(repo.join("AGENTS.md"), "# Dirty\n").unwrap();
+        let blocked = preview(&store, &prop_id).await.unwrap();
+        assert!(blocked["review"].is_null());
+        assert!(
+            blocked["blocking_error"]
+                .as_str()
+                .unwrap()
+                .contains("uncommitted")
+        );
+        assert!(
+            blocked["files"][0]["diff"]
+                .as_str()
+                .unwrap()
+                .contains("Commit each verifiable stage.")
+        );
         let err = merge_from_worktree(&store, &prop_id, false)
             .await
             .unwrap_err();
@@ -651,6 +693,14 @@ mod tests {
             .await
             .unwrap_err();
         assert!(err.to_string().contains("active Codex session"));
+        let blocked = preview(&store, &prop_id).await.unwrap();
+        assert!(blocked["review"].is_null());
+        assert!(
+            blocked["blocking_error"]
+                .as_str()
+                .unwrap()
+                .contains("active Codex session")
+        );
 
         store.call(|db| {
             db.execute("UPDATE codex_sessions SET state='running', last_turn_status=NULL WHERE thread_id='th-busy'", [])?;
