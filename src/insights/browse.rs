@@ -53,8 +53,15 @@ pub fn workspace(db: &Connection, connected: bool) -> Result<Value> {
         COUNT(*) FILTER (WHERE state='failed'), COUNT(*) FILTER (WHERE state='running') FROM ({CHANGES})"),
         [], |r| Ok((r.get::<_,u32>(0)?, r.get::<_,u32>(1)?, r.get::<_,u32>(2)?)))?;
     let mut rules = Vec::new();
+    let sessions = worker::recent_sessions(db)?;
     for rule in store::list_policies(db, false)? {
         let mut view = serde_json::to_value(&rule)?;
+        view["matching_sessions"] = json!(
+            sessions
+                .iter()
+                .filter(|(_, cwd)| matches_policy_scope(&rule, cwd))
+                .count()
+        );
         let settings = db
             .query_row(
                 "SELECT include_project,eligible_from FROM insight_rule_settings WHERE policy_id=?",
@@ -212,6 +219,15 @@ fn analysis(db: &Connection, id: &str) -> Result<Value> {
     item["session_name"] = json!(name(db, &d.thread_id)?);
     if let Some(pid) = &d.policy_id {
         item["rule_name"] = json!(store::get_policy(db, pid)?.map(|r| r.name));
+        if d.status == DigestStatus::Created
+            && let Some(next) = worker::pending_analysis(db, Some(id))?
+        {
+            item["automatic_pending"] = json!(true);
+            if let Some(dt) = next.rule.distill_target {
+                item["distill_tool"] = json!(dt.target.tool);
+                item["distill_model"] = json!(dt.target.model);
+            }
+        }
     }
     if let Some(jid) = &d.distill_job_id {
         let mut attempts = Vec::new();

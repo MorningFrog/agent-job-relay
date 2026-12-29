@@ -123,7 +123,9 @@ pub async fn manual_scan(
         if delta.new_items == 0 {
             if single {
                 previous = store.read(move |db| Ok(db.query_row(
-                    "SELECT id FROM insight_digests WHERE thread_id=? ORDER BY created_at DESC,rowid DESC LIMIT 1",
+                    "SELECT id FROM insight_digests WHERE thread_id=? AND policy_id IS NULL
+                        AND EXISTS(SELECT 1 FROM json_each(trigger_reasons_json) WHERE value='manual_scan')
+                        ORDER BY created_at DESC,rowid DESC LIMIT 1",
                     [tid], |r| r.get::<_, String>(0),
                 ).optional()?)).await?;
             }
@@ -229,14 +231,16 @@ fn accumulate(
     mut latest: extractor::ExtractionDelta,
     prior: extractor::ExtractionDelta,
 ) -> extractor::ExtractionDelta {
-    fn recent(mut old: Vec<Value>, new: &mut Vec<Value>) {
+    fn recent(mut old: Vec<Value>, new: &mut Vec<Value>) -> bool {
         old.append(new);
+        let truncated = old.len() > 12;
         old.drain(..old.len().saturating_sub(12));
         *new = old;
+        truncated
     }
-    recent(prior.user_messages, &mut latest.user_messages);
-    recent(prior.agent_messages, &mut latest.agent_messages);
-    recent(prior.steering_matches, &mut latest.steering_matches);
+    latest.truncated |= recent(prior.user_messages, &mut latest.user_messages);
+    latest.truncated |= recent(prior.agent_messages, &mut latest.agent_messages);
+    latest.truncated |= recent(prior.steering_matches, &mut latest.steering_matches);
     for previous in prior.failure_clusters {
         if let Some(c) = latest
             .failure_clusters
@@ -251,6 +255,7 @@ fn accumulate(
     latest
         .failure_clusters
         .sort_by_key(|c| std::cmp::Reverse(c.count));
+    latest.truncated |= latest.failure_clusters.len() > 10;
     latest.failure_clusters.truncate(10);
     for (path, n) in prior.top_file_churn {
         if let Some((_, count)) = latest.top_file_churn.iter_mut().find(|(p, _)| p == &path) {
@@ -262,11 +267,14 @@ fn accumulate(
     latest
         .top_file_churn
         .sort_by_key(|(_, n)| std::cmp::Reverse(*n));
+    latest.truncated |= latest.top_file_churn.len() > 15;
     latest.top_file_churn.truncate(15);
     for (key, n) in prior.mcp_counts {
         if latest.mcp_counts.len() < 64 || latest.mcp_counts.contains_key(&key) {
             let count = latest.mcp_counts.entry(key).or_default();
             *count = count.saturating_add(n);
+        } else {
+            latest.truncated = true;
         }
     }
     latest.truncated |= prior.truncated;
@@ -282,6 +290,127 @@ fn accumulate(
     latest
 }
 
+pub(super) fn recent_sessions(db: &rusqlite::Connection) -> Result<Vec<(String, String)>> {
+    let cutoff = now().saturating_sub(7 * 86_400_000);
+    let mut stmt = db.prepare(
+        "SELECT thread_id,cwd FROM codex_sessions WHERE cwd<>'' AND updated_at>=?
+         ORDER BY updated_at DESC,thread_id LIMIT 25",
+    )?;
+    Ok(stmt
+        .query_map([cutoff], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<rusqlite::Result<Vec<_>>>()?)
+}
+
+fn rule_progress(
+    db: &rusqlite::Connection,
+    pid: &str,
+    tid: String,
+    cwd: String,
+) -> Result<extractor::ExtractionDelta> {
+    let raw = db
+        .query_row(
+            "SELECT watermark_json FROM insight_rule_progress WHERE policy_id=? AND thread_id=?",
+            [pid, &tid],
+            |r| r.get::<_, String>(0),
+        )
+        .optional()?;
+    if let Some(raw) = raw {
+        let saved: extractor::ExtractionDelta = serde_json::from_str(&raw)?;
+        if saved.watermark.cwd == cwd {
+            return Ok(saved);
+        }
+    }
+    let since = db
+        .query_row(
+            "SELECT eligible_from FROM insight_rule_settings WHERE policy_id=?",
+            [pid],
+            |r| r.get::<_, i64>(0),
+        )
+        .optional()?;
+    let watermark = if let Some(since) = since {
+        InsightWatermark {
+            last_item_at_ms: since,
+            last_scanned_at: since,
+            ..Default::default()
+        }
+    } else {
+        // Preserve pre-migration cursors for already configured rules.
+        store::get_watermark(db, &tid)?.unwrap_or_default()
+    };
+    Ok(extractor::ExtractionDelta {
+        watermark: InsightWatermark {
+            thread_id: tid,
+            cwd,
+            ..watermark
+        },
+        ..Default::default()
+    })
+}
+
+// Recheck the rule in the same transaction as the summary and its cursor.
+// A scan in flight cannot outlive a scope change.
+fn record_activity(
+    db: &mut rusqlite::Connection,
+    pid: &str,
+    revision: i64,
+    since: i64,
+    mut delta: extractor::ExtractionDelta,
+) -> Result<bool> {
+    let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    let Some(current) = store::get_policy(&tx, pid)? else {
+        return Ok(false);
+    };
+    let tid = delta.watermark.thread_id.clone();
+    let cwd = delta.watermark.cwd.clone();
+    if !current.enabled || current.updated_at != revision || !matches_policy_scope(&current, &cwd) {
+        return Ok(false);
+    }
+    let at = now();
+    let reasons = extractor::evaluate_policy(&current, &delta, at);
+    let ready = current
+        .last_triggered_at
+        .is_none_or(|t| at.saturating_sub(t) >= current.cooldown_sec * 1000);
+    if !reasons.is_empty() && ready {
+        store::ensure_discovered_project_target(&tx, Path::new(&cwd))?;
+        let mut metrics = delta.metrics_json();
+        metrics["since"] = json!(since);
+        store::insert_digest(
+            &tx,
+            Some(pid),
+            &tid,
+            &cwd,
+            &reasons,
+            &metrics,
+            &delta.digest_json(),
+            DigestStatus::Created,
+            None,
+        )?;
+        let wm = delta.watermark;
+        delta = extractor::ExtractionDelta {
+            watermark: InsightWatermark {
+                thread_id: tid.clone(),
+                cwd,
+                last_turn_id: wm.last_turn_id,
+                last_item_id: wm.last_item_id,
+                last_item_at_ms: wm.last_item_at_ms,
+                last_scanned_at: wm.last_scanned_at,
+                updated_at: at,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+    } else {
+        delta.watermark.last_scanned_at = since;
+    }
+    tx.execute(
+        "INSERT INTO insight_rule_progress(policy_id,thread_id,watermark_json) VALUES(?,?,?)
+         ON CONFLICT(policy_id,thread_id) DO UPDATE SET watermark_json=excluded.watermark_json",
+        rusqlite::params![pid, tid, serde_json::to_string(&delta)?],
+    )?;
+    tx.commit()?;
+    Ok(true)
+}
+
 async fn evaluate_enabled_policies(store: &Store) -> Result<()> {
     let Some(rpc) = store.codex_rpc.lock().ok().and_then(|g| g.clone()) else {
         return Ok(());
@@ -290,50 +419,20 @@ async fn evaluate_enabled_policies(store: &Store) -> Result<()> {
     if policies.is_empty() {
         return Ok(());
     }
-    let threads = store
-        .read(|db| {
-            let cutoff = now().saturating_sub(7 * 86_400_000);
-            let mut stmt = db.prepare(
-                "SELECT thread_id,cwd FROM codex_sessions WHERE cwd<>'' AND updated_at>=?
-            ORDER BY updated_at DESC,thread_id LIMIT 25",
-            )?;
-            Ok(stmt
-                .query_map([cutoff], |r| {
-                    Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
-                })?
-                .collect::<rusqlite::Result<Vec<_>>>()?)
-        })
-        .await?;
+    let threads = store.read(|db| recent_sessions(db)).await?;
     for policy in policies {
         for (tid, cwd) in threads
             .iter()
             .filter(|(_, cwd)| matches_policy_scope(&policy, cwd))
         {
             let pid = policy.id.clone();
-            let prior=store.read({
-                let tid=tid.clone();
-                let cwd=cwd.clone();
-                move |db|->Result<extractor::ExtractionDelta>{
-                    let raw=db.query_row("SELECT watermark_json FROM insight_rule_progress WHERE policy_id=? AND thread_id=?",
-                        rusqlite::params![pid,tid],|r|r.get::<_,String>(0)).optional()?;
-                    if let Some(raw)=raw {
-                        let saved:extractor::ExtractionDelta=serde_json::from_str(&raw)?;
-                        if saved.watermark.cwd==cwd {return Ok(saved);}
-                    }
-                    let since=db.query_row("SELECT eligible_from FROM insight_rule_settings WHERE policy_id=?", [&pid],
-                        |r|r.get::<_,i64>(0)).optional()?;
-                    let watermark=if let Some(since)=since {
-                        InsightWatermark{last_item_at_ms:since,last_scanned_at:since,..Default::default()}
-                    } else {
-                        // Preserve pre-migration cursors for already configured rules.
-                        store::get_watermark(db,&tid)?.unwrap_or_default()
-                    };
-                    Ok(extractor::ExtractionDelta {
-                        watermark:InsightWatermark {thread_id:tid,cwd,..watermark},
-                        ..Default::default()
-                    })
-                }
-            }).await?;
+            let prior = store
+                .read({
+                    let tid = tid.clone();
+                    let cwd = cwd.clone();
+                    move |db| rule_progress(db, &pid, tid, cwd)
+                })
+                .await?;
             let delta = match extractor::scan_thread(
                 &rpc,
                 store,
@@ -346,7 +445,7 @@ async fn evaluate_enabled_policies(store: &Store) -> Result<()> {
             {
                 Ok(v) => v,
                 Err(e) => {
-                    tracing::debug!(error=%e,"automatic review deferred");
+                    tracing::debug!(error = %e, "automatic review deferred");
                     continue;
                 }
             };
@@ -354,43 +453,13 @@ async fn evaluate_enabled_policies(store: &Store) -> Result<()> {
                 continue;
             }
             let since = prior.watermark.last_scanned_at;
-            let mut delta = accumulate(delta, prior);
-            // Recheck the rule in the same transaction as the summary and its
-            // cursor. An in-progress scan cannot outlive a scope change.
+            let delta = accumulate(delta, prior);
             let pid = policy.id.clone();
             let revision = policy.updated_at;
-            let stop=store.call(move |db|{
-                let tx=db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-                let Some(current)=store::get_policy(&tx,&pid)? else {return Ok(true)};
-                let tid=delta.watermark.thread_id.clone();
-                let cwd=delta.watermark.cwd.clone();
-                if !current.enabled || current.updated_at!=revision || !matches_policy_scope(&current,&cwd) {return Ok(true);}
-                let at=now();
-                let reasons=extractor::evaluate_policy(&current,&delta,at);
-                if !reasons.is_empty() && current.last_triggered_at.is_none_or(|t|at.saturating_sub(t)>=current.cooldown_sec*1000) {
-                    store::ensure_discovered_project_target(&tx,Path::new(&cwd))?;
-                    let mut metrics=delta.metrics_json();
-                    metrics["since"]=json!(since);
-                    store::insert_digest(&tx,Some(&pid),&tid,&cwd,&reasons,&metrics,&delta.digest_json(),DigestStatus::Created,None)?;
-                    let wm=delta.watermark;
-                    delta=extractor::ExtractionDelta {
-                        watermark:InsightWatermark{
-                            thread_id:tid.clone(),cwd,last_turn_id:wm.last_turn_id,last_item_id:wm.last_item_id,
-                            last_item_at_ms:wm.last_item_at_ms,last_scanned_at:wm.last_scanned_at,updated_at:at,
-                            ..Default::default()
-                        },
-                        ..Default::default()
-                    };
-                } else {
-                    delta.watermark.last_scanned_at=since;
-                }
-                tx.execute("INSERT INTO insight_rule_progress(policy_id,thread_id,watermark_json) VALUES(?,?,?)
-                    ON CONFLICT(policy_id,thread_id) DO UPDATE SET watermark_json=excluded.watermark_json",
-                    rusqlite::params![pid,tid,serde_json::to_string(&delta)?])?;
-                tx.commit()?;
-                Ok(false)
-            }).await?;
-            if stop {
+            if !store
+                .call(move |db| record_activity(db, &pid, revision, since, delta))
+                .await?
+            {
                 break;
             }
         }
@@ -398,26 +467,54 @@ async fn evaluate_enabled_policies(store: &Store) -> Result<()> {
     Ok(())
 }
 
-async fn process_pending_auto_distill(store: &Store) -> Result<()> {
-    let next=store.read(|db|{
-        if store::count_active_distillations(db)? > 0 {return Ok(None);}
-        let mut stmt=db.prepare("SELECT d.id,p.id,s.include_project
-            FROM insight_digests d JOIN insight_policies p ON d.policy_id=p.id
-            LEFT JOIN insight_rule_settings s ON p.id=s.policy_id
-            WHERE d.status='created' AND p.enabled=1 AND p.action_mode='auto_distill'
-            AND p.policy_authorized_at IS NOT NULL AND (s.eligible_from IS NULL OR d.created_at>=s.eligible_from)
-            ORDER BY d.created_at,d.rowid")?;
-        let mut rows=stmt.query([])?;
-        while let Some(row)=rows.next()? {
-            let policy=store::get_policy(db,&row.get::<_,String>(1)?)?.context("missing rule")?;
-            let digest=store::get_digest(db,&row.get::<_,String>(0)?)?.context("missing summary")?;
-            if matches_policy_scope(&policy,&digest.cwd) {
-                let runs=store::count_policy_runs_last_24h(db,&policy.id,now())?;
-                return Ok(Some((policy,digest,row.get::<_,Option<bool>>(2)?,runs)));
-            }
+pub(super) struct PendingAnalysis {
+    pub rule: InsightPolicy,
+    id: String,
+    include_project: Option<bool>,
+}
+
+// A created summary may still be waiting for the automatic AI slot. Use the
+// same eligibility test for the queue and the user's review of that summary.
+pub(super) fn pending_analysis(
+    db: &rusqlite::Connection,
+    id: Option<&str>,
+) -> Result<Option<PendingAnalysis>> {
+    let mut stmt = db.prepare(
+        "SELECT d.id,p.id,s.include_project,d.cwd
+         FROM insight_digests d JOIN insight_policies p ON d.policy_id=p.id
+         LEFT JOIN insight_rule_settings s ON p.id=s.policy_id
+         WHERE d.status='created' AND p.enabled=1 AND p.action_mode='auto_distill'
+           AND p.policy_authorized_at IS NOT NULL AND (s.eligible_from IS NULL OR d.created_at>=s.eligible_from)
+           AND (?1 IS NULL OR d.id=?1)
+         ORDER BY d.created_at,d.rowid")?;
+    let mut rows = stmt.query([id])?;
+    while let Some(row) = rows.next()? {
+        let rule = store::get_policy(db, &row.get::<_, String>(1)?)?.context("missing rule")?;
+        if matches_policy_scope(&rule, &row.get::<_, String>(3)?) {
+            return Ok(Some(PendingAnalysis {
+                rule,
+                id: row.get(0)?,
+                include_project: row.get(2)?,
+            }));
         }
-        Ok(None)
-    }).await?;
+    }
+    Ok(None)
+}
+
+async fn process_pending_auto_distill(store: &Store) -> Result<()> {
+    let next = store
+        .read(|db| {
+            if store::count_active_distillations(db)? > 0 {
+                return Ok(None);
+            }
+            let Some(next) = pending_analysis(db, None)? else {
+                return Ok(None);
+            };
+            let runs = store::count_policy_runs_last_24h(db, &next.rule.id, now())?;
+            let digest = store::get_digest(db, &next.id)?.context("missing summary")?;
+            Ok(Some((next.rule, digest, next.include_project, runs)))
+        })
+        .await?;
     let Some((rule, digest, project, runs)) = next else {
         return Ok(());
     };
@@ -450,8 +547,9 @@ async fn process_pending_auto_distill(store: &Store) -> Result<()> {
             Err(error) => (DigestStatus::DistillFailed, format!("{error:#}")),
         }
     };
-    store.call(move |db|{
-        db.execute("UPDATE insight_digests SET status=?,error=?,updated_at=? WHERE id=? AND status='created'
+    store.call(move |db| {
+        db.execute(
+            "UPDATE insight_digests SET status=?,error=?,updated_at=? WHERE id=? AND status='created'
             AND EXISTS(SELECT 1 FROM insight_policies WHERE id=? AND enabled=1 AND updated_at=?)",
             rusqlite::params![status.as_str(),message,now(),digest.id,rule.id,rule.updated_at])?;
         Ok(())
@@ -544,11 +642,13 @@ mod tests {
         let first = manual_scan(&store, Some("one".into()), None).await.unwrap();
         assert_eq!(first["scanned"], 1);
         count.store(2, Ordering::SeqCst);
+        let manual = manual_scan(&store, Some("one".into()), None).await.unwrap();
+        assert_eq!(manual["scanned"], 1);
         tick(&store).await.unwrap();
         tick(&store).await.unwrap();
         let overview = api::handle(&store, api::Operation::Overview).await.unwrap();
         let history = overview["digests"].as_array().unwrap();
-        assert_eq!(history.len(), 2);
+        assert_eq!(history.len(), 3);
         let generated = history
             .iter()
             .find(|d| d["policy_id"] == matching["policy"]["id"])
@@ -557,9 +657,21 @@ mod tests {
         assert_eq!(messages.len(), 2);
         assert_eq!(messages[0]["excerpt"], "Reminder 1: run tests");
         assert_eq!(messages[1]["excerpt"], "Reminder 2: run tests");
+        let unchanged = manual_scan(&store, Some("one".into()), None).await.unwrap();
+        assert_eq!(unchanged["outcome"], "no_new_activity");
         assert_eq!(
-            manual_scan(&store, Some("one".into()), None).await.unwrap()["scanned"],
-            1
+            unchanged["previous_digest_id"],
+            manual["digests"][0]["digest_id"]
+        );
+        count.store(18, Ordering::SeqCst);
+        manual_scan(&store, Some("one".into()), None).await.unwrap();
+        let overview = api::handle(&store, api::Operation::Overview).await.unwrap();
+        let latest = &overview["digests"][0];
+        assert_eq!(latest["metrics"]["truncated"], true);
+        assert_eq!(latest["metrics"]["new_items"], 16);
+        assert_eq!(
+            latest["digest"]["user_messages"][11]["excerpt"],
+            "Reminder 18: run tests"
         );
         assert!(store.list(0, 10).await.unwrap().is_empty());
         client.close().await;

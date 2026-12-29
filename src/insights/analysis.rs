@@ -29,7 +29,13 @@ impl Scope {
 
 pub(super) async fn load(store: &Store, id: String) -> Result<InsightDigest> {
     let digest = store
-        .read(move |db| store::get_digest(db, &id))
+        .read(move |db| {
+            ensure!(
+                worker::pending_analysis(db, Some(&id))?.is_none(),
+                "automatic analysis already pending"
+            );
+            store::get_digest(db, &id)
+        })
         .await?
         .context("summary not found")?;
     ensure!(

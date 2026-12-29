@@ -426,6 +426,12 @@ pub fn set_policy_enabled(
             existing.distill_target.is_some() && existing.policy_authorized_at.is_some(),
             "auto_distill policy must be explicitly authorized with a pinned target before enabling"
         );
+        for id in &existing.target_ids {
+            ensure!(
+                get_target(tx, id)?.is_some_and(|t| t.enabled),
+                "selected directory unavailable; review directories"
+            );
+        }
     }
     if existing.enabled == enabled {
         return Ok(existing);
@@ -1486,6 +1492,26 @@ mod tests {
                     DigestStatus::Created,
                     None,
                 )?;
+                // An automatic summary may wait behind another AI job. The
+                // reader must not present it as a manual-only result.
+                let history = browse::browse(
+                    db,
+                    browse::Page::Analyses {
+                        id: None,
+                        thread_id: None,
+                        status: None,
+                    },
+                    0,
+                    10,
+                )?;
+                let waiting: Vec<_> = history["items"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .filter(|r| r["automatic_pending"] == true)
+                    .map(|r| &r["id"])
+                    .collect();
+                assert_eq!(waiting, vec![&json!(queued.id)]);
                 restore_fence(db)?;
                 assert_eq!(
                     get_digest(db, &queued.id)?.unwrap().status,

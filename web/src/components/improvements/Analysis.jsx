@@ -190,7 +190,8 @@ function Outcome({ outcome = {}, label }) {
 
 export function AnalysisCard({ row, expanded = false, onStart, previous = false }) {
   const { t, date } = useLocale();
-  const { show, openJob, openPage } = useDesk();
+  const { show, openJob, openPage, jump } = useDesk();
+  const pending = row.automatic_pending;
   const running = row.status === "distilling";
   const finished = row.status === "distilled";
   const failed = row.status === "distill_failed";
@@ -202,14 +203,21 @@ export function AnalysisCard({ row, expanded = false, onStart, previous = false 
       <SessionIdentity row={row} />
       <div className="rv-row">
         {row.rule_name && <Badge>{t("Rule · {name}", { name: row.rule_name })}</Badge>}
-        <Badge tone={failed ? "negative" : finished ? "positive" : running ? "accent" : skipped ? "warning" : ""}>
-          {digestStatusLabel(row.status, t)}
+        <Badge tone={failed ? "negative" : finished ? "positive" : running || pending ? "accent" : skipped ? "warning" : ""}>
+          {pending ? t("Waiting for automatic AI analysis") : digestStatusLabel(row.status, t)}
         </Badge>
       </div>
     </div>
     {previous && <p className="rv-note">{t("No new activity. Showing your latest summary.")}</p>}
     {running && <Loading>{row.job_status === "queued" ? t("Waiting for an AI task slot. You can leave and return later.")
       : t("AI is checking the summary and documents. Results will appear here automatically.")}</Loading>}
+    {pending && <div className="rv-note">
+      <p>{t("The local summary is saved. This rule may use quota for AI suggestions when a slot is available. Turn it off to prevent new requests.")}</p>
+      <div className="rv-row">
+        <span>{[toolName(row.distill_tool, t), row.distill_model].filter(Boolean).join(" · ")}</span>
+        <button type="button" className="rv-link" onClick={() => jump("automation")}>{t("Review rules")}</button>
+      </div>
+    </div>}
     {row.distill_job_id && <div className="rv-row rv-muted">
       <span>{[toolName(row.distill_tool, t), row.distill_model].filter(Boolean).join(" · ")}</span>
       <button className="rv-link" type="button" onClick={() => openJob(row.distill_job_id)}>{t("View AI task")}</button>
@@ -221,7 +229,7 @@ export function AnalysisCard({ row, expanded = false, onStart, previous = false 
     {skipped && <p className="rv-note warn">{t("Your summary is saved. Wait for quota to recover or review a manual analysis when ready.")}
       {" "}<button className="rv-link" type="button" onClick={() => openPage("quota")}>{t("Quota")}</button>
     </p>}
-    {!row.distill_job_id && !skipped && !failed && <p className="rv-muted">
+    {!pending && !row.distill_job_id && !skipped && !failed && <p className="rv-muted">
       {t("Saved locally. No AI used and no project files changed.")}
     </p>}
     {expanded ? <Summary row={row} /> : <details>
@@ -239,7 +247,7 @@ export function AnalysisCard({ row, expanded = false, onStart, previous = false 
         <Problem action error={item.error} />
       </div>)}
     </details>}
-    {!running && <div className="rv-row">
+    {!running && !pending && <div className="rv-row">
       <button type="button" className={finished ? "rv-link" : "button"} onClick={() => show(AnalysisReview, { row, previous, onStart })}>
         {finished ? t("Analyze again…") : failed || skipped ? t("Review and try AI analysis…") : expanded ? t("Generate suggestions with AI…") : t("Analyze this summary…")}
       </button>

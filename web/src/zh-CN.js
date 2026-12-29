@@ -1306,4 +1306,10 @@ export default {
   "Select a single skill or a folder of skills. AI can read SKILL.md and Markdown files under references.": "可选择单个技能目录或包含多个技能的目录。AI 可读取 SKILL.md 和 references 下的 Markdown 文件。",
   "When you select this folder for analysis, AI can read Markdown files here and directly under docs. Hidden files are skipped.": "为分析选中此目录后，AI 可读取该目录和下一级 docs 中的 Markdown 文件，跳过隐藏文件。",
   "Shared docs include Markdown here and in docs. Skills include SKILL.md and Markdown references.": "共享文档包括所选目录及下一级 docs 中的 Markdown 文件。技能包括 SKILL.md 和 references 中的 Markdown 文件。",
+  "Waiting for automatic AI analysis": "等待自动 AI 分析",
+  "The local summary is saved. This rule may use quota for AI suggestions when a slot is available. Turn it off to prevent new requests.": "本地摘要已保存。有空位后，规则可能消耗额度请求 AI 建议。停用规则可阻止尚未提交的请求。",
+  "Review rules": "查看规则",
+  "Recent sessions in scope · {count}": "当前符合范围的近期会话 · {count} 条",
+  "No recent sessions in scope. This rule will wait for a matching session.": "当前没有符合范围的近期会话。规则会等待匹配的会话。",
+  "Automatic analysis is pending. Check analysis history before starting a new request.": "正在等待自动分析。请先查看分析记录，再决定是否发起新请求。",
 };

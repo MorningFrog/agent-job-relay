@@ -77,6 +77,7 @@ export function useAction() {
 function reason(error, t, action) {
   const raw = error.message || String(error);
   if (error.status === 401) return t("Access credentials expired. Run ui in your terminal to reopen the panel.");
+  if (/automatic analysis already pending/i.test(raw)) return t("Automatic analysis is pending. Check analysis history before starting a new request.");
   if (/folder already listed/i.test(raw)) return t("This folder is already listed. Check whether it is enabled below.");
   if (/not connected|could not read the selected|session not found|thread not found|app-server/i.test(raw))
     return t("Could not read this session. Check the Codex connection, refresh the session list and try again.");

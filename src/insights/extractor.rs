@@ -193,13 +193,19 @@ fn inspect_workspace_docs(cwd: &Path) -> (u64, u32, u32, u32, u64) {
     {
         let mut stack = vec![(docs_dir, 0usize)];
         while let Some((dir, depth)) = stack.pop() {
-            if depth > 3 || docs_file_count >= 256 {
+            if docs_file_count >= 256 {
                 break;
+            }
+            if depth > 3 {
+                continue;
             }
             let Ok(rd) = std::fs::read_dir(&dir) else {
                 continue;
             };
             for entry in rd.flatten() {
+                if docs_file_count >= 256 {
+                    break;
+                }
                 let p = entry.path();
                 let Ok(m) = std::fs::symlink_metadata(&p) else {
                     continue;
@@ -430,7 +436,11 @@ pub async fn scan_thread(
                     let excerpt = redact_excerpt(&raw, 500);
                     if !excerpt.is_empty() {
                         let hits = match_steering(&raw, steering_patterns);
-                        if !hits.is_empty() && delta.steering_matches.len() < 12 {
+                        if !hits.is_empty() {
+                            if delta.steering_matches.len() == 12 {
+                                delta.truncated = true;
+                                delta.steering_matches.remove(0);
+                            }
                             delta.steering_matches.push(json!({
                                 "turn_id": turn_id,
                                 "item_id": item_id,
@@ -439,14 +449,16 @@ pub async fn scan_thread(
                                 "at_ms": at,
                             }));
                         }
-                        if delta.user_messages.len() < 12 {
-                            delta.user_messages.push(json!({
-                                "turn_id": turn_id,
-                                "item_id": item_id,
-                                "excerpt": excerpt,
-                                "at_ms": at,
-                            }));
+                        if delta.user_messages.len() == 12 {
+                            delta.truncated = true;
+                            delta.user_messages.remove(0);
                         }
+                        delta.user_messages.push(json!({
+                            "turn_id": turn_id,
+                            "item_id": item_id,
+                            "excerpt": excerpt,
+                            "at_ms": at,
+                        }));
                     }
                 }
                 "agentMessage" => {
@@ -454,6 +466,7 @@ pub async fn scan_thread(
                     let excerpt = redact_excerpt(raw, 400);
                     if !excerpt.is_empty() {
                         if delta.agent_messages.len() >= 12 {
+                            delta.truncated = true;
                             delta.agent_messages.remove(0);
                         }
                         delta.agent_messages.push(json!({
@@ -490,7 +503,11 @@ pub async fn scan_thread(
                     let server = item["server"].as_str().unwrap_or("unknown");
                     let tool = item["tool"].as_str().unwrap_or("unknown");
                     let key = format!("{server}/{tool}");
-                    *delta.mcp_counts.entry(key).or_insert(0) += 1;
+                    if delta.mcp_counts.len() < 64 || delta.mcp_counts.contains_key(&key) {
+                        *delta.mcp_counts.entry(key).or_insert(0) += 1;
+                    } else {
+                        delta.truncated = true;
+                    }
                     if matches!(
                         tool,
                         "job_list" | "job_search" | "job_status" | "job_inspect"
@@ -521,11 +538,13 @@ pub async fn scan_thread(
     let mut cluster_list: Vec<FailureCluster> = failures.into_values().collect();
     cluster_list.sort_by_key(|a| std::cmp::Reverse(a.count));
     delta.repeated_failures_max = cluster_list.first().map_or(0, |c| c.count);
+    delta.truncated |= cluster_list.len() > 10;
     cluster_list.truncate(10);
     delta.failure_clusters = cluster_list;
 
     let mut churn_list: Vec<(String, u32)> = file_churn.into_iter().collect();
     churn_list.sort_by_key(|a| std::cmp::Reverse(a.1));
+    delta.truncated |= churn_list.len() > 15;
     churn_list.truncate(15);
     delta.top_file_churn = churn_list;
 

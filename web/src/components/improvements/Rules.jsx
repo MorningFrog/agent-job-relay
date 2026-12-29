@@ -78,6 +78,9 @@ export function RuleSummary({ rule, targets }) {
   return <div className="rv-rule-summary rv-stack tight">
     <strong>{scope}</strong>
     {!global && <Paths paths={rule.scope_paths} />}
+    {rule.matching_sessions != null && <p className={rule.matching_sessions ? "rv-muted" : "rv-warning"}>{rule.matching_sessions
+      ? t("Recent sessions in scope · {count}", { count: rule.matching_sessions })
+      : t("No recent sessions in scope. This rule will wait for a matching session.")}</p>}
     {daily ? <p>{ai
       ? t("When a session has a new turn, this rule can save a summary and request AI suggestions at most once every {time} across all selected sessions.", { time })
       : t("When a session has a new turn, this rule can save one local summary every {time} across all selected sessions. No AI or quota used.", { time })}</p> : <>
