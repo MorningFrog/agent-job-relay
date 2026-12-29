@@ -6,7 +6,7 @@ Examples below use `ajr` (the online ChatGPT/Codex profile). Substitute your nat
 
 ## Schema upgrades
 
-Current source uses SQLite schema **v18** (0.1.34–0.4.1 use v17, 0.1.30–0.1.33 use v16, 0.1.29 uses v15, 0.1.20–0.1.28 use v14, 0.1.17–0.1.19 use v12, 0.1.12–0.1.16 use v11, 0.1.11 uses v9). Always let active jobs finish before a schema upgrade. Migration refuses active old daemons or running jobs, older binaries refuse newer schemas, and used databases are never downgraded.
+Current source uses SQLite schema **v20** (0.6.0 and 0.7.0 use v19, 0.5.0 uses v18, 0.1.34–0.4.1 use v17, 0.1.30–0.1.33 use v16, 0.1.29 uses v15, 0.1.20–0.1.28 use v14, 0.1.17–0.1.19 use v12, 0.1.12–0.1.16 use v11, 0.1.11 uses v9). Always let active jobs finish before a schema upgrade. Migration refuses active old daemons or running jobs, older binaries refuse newer schemas, and used databases are never downgraded.
 
 ## Automatic archival and rolling backups
 
@@ -59,7 +59,7 @@ ajr data restore --from "<absolute-backup-dir>" --to "<absolute-new-state-dir>"
 ajr --state-dir "<absolute-new-state-dir>" data check
 ```
 
-Expected: checksums, manifest inventory, schema, and SQLite integrity/foreign keys are verified before publishing the new profile. Existing profiles are never overwritten. Restoring marks any previously unfinished jobs as `orphaned`, invalidates sessions and Goal consent, fences outstanding delivery claims and Goal controls, and never replays commands or resends accepted notifications.
+Expected: checksums, manifest inventory, schema, and SQLite integrity/foreign keys are verified before publishing the new profile. Existing profiles are never overwritten. Restoring marks any previously unfinished jobs as `orphaned`, invalidates sessions and Goal consent, fences outstanding delivery claims and Goal controls, and never replays commands or resends accepted notifications. [Doc and skill improvements](insights.md) retains saved suggestions and rules. Restore stops unfinished analysis and edit requests and excludes previously queued summaries from automatic AI submission.
 
 ## Interrupted operations and integrity checks
 

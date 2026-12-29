@@ -23,7 +23,7 @@ AgentJobRelay 让耗时命令和常驻后台服务独立于 AI 聊天连接运�
 - **[额度管理](docs/usage.md#weekly-quota-reminders)（需 0.2.0 或更高版本）：** 对比 Codex 和 Antigravity 各周期的剩余额度，按距离周重置的时间和剩余百分比设置多条提醒。
 - **Codex 会话恢复（实验性）：** 账户额度恢复后自动续接已启用的聊天，或在额度耗尽时预先排队新的普通／Goal 聊天文本与图片。见 [Codex 会话管理](docs/codex-sessions.md)。
 - **[本地 AI 任务委托](docs/ai-delegation.md)（需 0.1.34 或更高版本）：** 查询 Codex、Antigravity、Claude Code 提供的模型。经用户授权，可将任务交给独立 CLI 会话并检查结果。Claude 模型发现需要可选的 Agent SDK。Git 变更在执行后核查。
-- **[文档与技能改进](docs/insights.zh-CN.md)（需 Relay 0.6.0 或更高版本）** — 无需调用 AI 即可在本地生成 Codex 会话摘要。也可以请 AI 提出修改建议，查看依据后再决定授权哪些改动。
+- **[文档与技能改进](docs/insights.zh-CN.md)** — 选一条 Codex 会话生成本地摘要，或先核对发送内容，再请 AI 给出建议。仅采纳不会改文件，实际修改需另外核对并授权。新网页流程见当前源码构建，`ajr insights` 命令需要 Relay 0.6.0 或更高版本。
 - **自动数据维护：** 自动归档已完成历史、滚动保留校验备份并监控磁盘余量，同时保护活动任务与既有记录。见[数据维护](docs/data-maintenance.md)。
 
 ## 快速开始

@@ -4,6 +4,16 @@
 
 Keep only current applicable acceptance and its limits here. Raw reports/private identifiers stay in ignored repository-local storage; historical runs remain in Git. Automated totals and candidate state belong in [implementation status](IMPLEMENTATION_STATUS.md).
 
+## Doc and skill improvements
+
+Linux Chromium exercised the embedded UI through both the native release build and an isolated npm installation of the development package. The installed Codex CLI 0.180.0 and its app-server discovered a new session and applied a change to `AGENTS.md` in a real temporary Git worktree. A local simulated Responses provider supplied model replies and the edit instruction. File checks confirmed that the original stayed unchanged until a separate, reviewed merge.
+
+Upgrading an isolated 0.7.0 profile from SQLite v19 to v20 preserved its rules, folders, summaries, suggestions and edit records. The browser opened the earlier records, created a manual summary independently of a prior rule and merged a previously created worktree after review. Database integrity and foreign-key checks passed.
+
+Separate English and Simplified Chinese runs used simulated Codex sessions and AI tools with actual Relay, SQLite, Git and ordinary folders. Checks covered 320–1440 px layouts, keyboard-only navigation through merge, unavailable models and sessions, denied file and folder access, edited inputs, a lost response without resubmission, concurrent drafts, mixed edit locations, a failed folder retry, new skill reference files, blocked merges and automatic rules. A real Zenity picker in a private virtual display verified folder selection and cancellation.
+
+These are browser self-tests. Independent first-time users, hosted inference, existing user projects and native Windows/macOS pickers remain unverified for this flow.
+
 ## Independent queues
 
 In an isolated Linux profile, the Web UI showed 106 active tasks, applied a higher limit immediately and preserved running tasks after a reduction. Selecting more than 100 runs preserved the prior selection. Shared MCP read capacity and queue positions and refused a settings change. A separate 257-job CLI check filled one execution slot and 256 waiting slots. A further admission failed. Restart preserved all Job/Run pairs and positions. Reducing waiting capacity to zero retained every accepted job.

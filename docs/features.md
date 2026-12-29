@@ -31,6 +31,7 @@ CLI, MCP, and the embedded React + Vite Web UI share the same inspection, rule, 
 - **Search & diagnostics:** Full-history search across hot and archived jobs (`ajr search`), literal byte-offset log search (`ajr search-logs`), task-level notification status, and read-only recovery plans.
 - **[Quota](usage.md#weekly-quota-reminders) (requires 0.2.0 or later):** Codex and Antigravity windows, configurable weekly surplus reminders, local history and optional desktop notifications.
 - **Codex session manager (experimental):** Auto-discovered Codex session registry (11 states), shared account quota monitoring, opt-in per-session auto-resume after quota resets, and a durable new-chat prompt/image queue. See [Codex sessions](codex-sessions.md).
+- **[Doc and skill improvements](insights.md)** — In the source build, summarize one Codex session, review what an AI tool would receive and accept or adjust suggestions. Editing files and merging Git changes each require explicit approval.
 
 ## Session-bound notifications
 

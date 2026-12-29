@@ -4,6 +4,15 @@ All notable changes to AgentJobRelay are documented in this file. The format fol
 
 ## [Unreleased]
 
+### Changed
+
+- **Doc and skill improvements** replaces Workflow insights. Choose one Codex session, preview AI input, review suggestions and authorize edits by folder. Check line changes before merging an independent Git copy.
+- Automatic analysis starts off for new users. Saved rules and history carry forward. Finish older jobs before upgrading to SQLite schema v20. Older runtimes cannot reopen the upgraded database.
+
+### Fixed
+
+- A completed plugin installation or repair now releases its lock immediately even when another process is starting.
+
 ## 0.7.0 (2026-12-29)
 
 ### Added

@@ -200,6 +200,19 @@ An IMMEDIATE transaction reserves the oldest eligible job in each queue. Remote 
 - All admissions pass through `queued`, including those about to launch. Doctor counts all unfinished jobs in `active_jobs` and all queued records in `queued_jobs`. Reclaiming a started observer counts against its original parallel slot.
 - MCP can only read budgets. CLI and authenticated Web requests use `op="budgets"`. Omit `edit` to read. Writes require `edit.expected_revision` and either `reset_all=true` or `changes` mapping each scope to `{"parallel":8,"waiting":16}` or null to reset. A stale revision rejects the entire edit.
 
-## Workflow insights and proposal ledger
+## Doc and skill improvements
 
-Relay 0.6.0+ uses schema v19, adding `insight_targets`, `insight_policies`, `insight_watermarks`, `insight_digests`, `insight_proposals`, and `insight_dispatches` (covered by verified rolling backups and restore-time fencing). CLI (`ajr insights`) and authenticated Web requests (`POST /api/insights`) share the `insights::api::Operation` contract, while MCP exposes strictly read-only `insights_proposals`, `insights_digests`, and `insights_policies` queries. Stage-2 distillation and non-Git doc-root apply runs opt into SHA-256 `snapshot_audit` on `ai::Task`; reconciled proposals and digests record resolved `distill_tool` and `distill_model` provenance. See [Workflow insights](insights.md) and [ADR 0027](adr/0027-workflow-insights-proposal-ledger.md).
+The `ajr insights` CLI retains its IPC v1 operations, including explicit batch scanning and dispatch. `insights_proposals`, `insights_digests` and `insights_policies` remain strictly read-only MCP queries. Web actions use authenticated `POST /api/insights`. The Web handler rejects unreviewed CLI launches and scans without a single selected thread.
+
+| Web request | Contract |
+|---|---|
+| `workspace`, `browse` | Current attention counts, rules and folders. Paged `sessions`, `analyses`, `suggestions` and `changes` filter before counting and paging. A change row represents one folder task. |
+| `scan` | Pass only `thread_id`. A read failure is an error. `no_new_activity` may return `previous_digest_id`. No AI task starts. |
+| `preview_analysis` → `start_analysis` | Review the summary, directory manifest, file copies and scoped suggestion index. If an input is unreadable, the preview returns selected targets, `blocked_path` and `blocking_error` without any partial material or fingerprint. Submit the reviewed directory IDs, model and fingerprint. Changed inputs require a new preview. Attempts retain job, tool, model, scope and linked results. |
+| `edit_proposal`, `set_proposal_status` | Require the version from the displayed suggestion. Saving an edit or decision cannot launch an editing job. |
+| `preview_dispatch` → `dispatch_reviewed` | Bind the reviewed suggestions, files and folder types. Require explicit `user_authorized`, a model and an edit location. Admit each directory atomically with its job. |
+| `preview_merge` → `merge_reviewed` | Show the complete worktree patch. A blocked destination returns `blocking_error` without a confirmation fingerprint. Recompute and verify the checked patch before applying it. |
+| `save_rule`, `set_rule_enabled` | Save disabled, compare revisions on edits and activation, and require separate automatic AI authorization. Web activation starts a new activity window. |
+| `add_target`, `set_target_enabled`, `remove_target` | Adding a duplicate canonical directory in the browser cannot replace it. The authenticated `POST /api/insights/pick-directory` returns a path or `null` on cancellation. |
+
+The review fingerprints detect stale input. Authentication, explicit authorization and server-side checks remain required. See the [guide](insights.md) and [storage design](architecture.md#doc-and-skill-improvements).

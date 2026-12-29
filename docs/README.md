@@ -34,7 +34,7 @@ Choose a guide by task below. Version-specific verification records and the proj
 | Pause an active Desktop Goal while background jobs run / 后台任务期间暂停 Goal | [Goal waiting](goal-waiting.md) |
 | Check Codex and Antigravity quota and set weekly reminders / 额度管理和周重置提醒 | [Quota](usage.md#weekly-quota-reminders) |
 | Auto-resume quota-limited chats or queue new text/image prompts / 恢复原会话或预排图文消息 | [Codex sessions](codex-sessions.md) (experimental) |
-| Turn Codex chat summaries into suggested edits to docs and skills / 从 Codex 会话摘要生成文档与技能改进建议 | [Improve docs and skills](insights.md) · [中文指南](insights.zh-CN.md) |
+| Turn Codex chat summaries into suggested edits to docs and skills / 从 Codex 会话摘要生成文档与技能改进建议 | [Doc and skill improvements](insights.md) · [文档与技能改进](insights.zh-CN.md) |
 | Launch/attach remote commands or observe GitHub Actions attempts / 远程任务与 CI 观察 | [Remote execution](remote-execution.md) |
 | Inspect/watch jobs, manage monitor rules, search logs, or use Web UI / 监控、搜索与 Web UI | [Monitoring & Web UI](runtime-monitoring.md) |
 | Emit structured progress and configure repeated mid-run alerts / 阶段与指标中途反馈 | [Mid-run feedback](progress.md) |

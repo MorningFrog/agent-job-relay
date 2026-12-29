@@ -20,8 +20,7 @@ This is the sole project backlog. Current functionality, completed acceptance an
 
 ## Doc and skill improvements / 文档与技能改进
 
-- [ ] **Web redesign** — Implement and verify the [approved single-session flow](insights-redesign.md) in English and Simplified Chinese.
-- [ ] **Live verification** — Qualify Git worktree edits and merge in a real repository with permission, and the Windows and macOS folder pickers. See [current evidence](IMPLEMENTATION_STATUS.md#current-verification).
+- [ ] **Live verification** — With permission, try the new flow with first-time users, a hosted model and an existing project. Check Windows and macOS folder pickers. See [current evidence](live-e2e.md#doc-and-skill-improvements).
 - [ ] **Deferred** — Consider opt-in messages to an existing Codex session (`codex_session_message`) separately from this redesign. See [ADR 0027](adr/0027-workflow-insights-proposal-ledger.md).
 
 ## CI/CD

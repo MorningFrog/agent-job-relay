@@ -1,64 +1,85 @@
-# Improve docs and skills from Codex chats
+# Doc and skill improvements
 
 English · [简体中文](insights.zh-CN.md) · [Documentation index](README.md) · [AI delegation](ai-delegation.md)
 
-If you keep correcting the test command in a Codex chat, Relay can ask an AI tool to suggest a rule for `AGENTS.md`. You can review the reason and wording before deciding whether to change any files.
+If you keep reminding Codex to run frontend tests from the repository root, try turning that conversation into a suggested rule for `AGENTS.md`. You can stop at a local summary, save a suggestion or authorize edits after reviewing the files. This guide describes the current source build. On earlier versions, use the [single-session command](#scan-one-chat).
 
 ## Try it without changing files
 
-Run `ajr ui` and open **Workflow insights**. You can start without adding a trigger policy or registering a folder. **The page scans up to 10 recent chats with a working directory.** To read just one, use the [single-chat command](#scan-one-chat).
+Run `ajr ui`. If your installed version lacks this interface, start a [source build](source-install.md) from the repository root with a separate Relay profile to preserve your current database.
 
-1. **Collect local summaries.** Open **Targets & digests**, scroll past the folder form and leave **Digest only (no AI)** selected. Click **Scan Codex now**. Use the workspace, time and thread ID to find new activity. You can stop here.
-2. **Check what AI can see.** If you want suggestions, review the folders first. The model may receive chat excerpts, command failures, related Relay tasks, an index of existing suggestions and limited file copies. By default these can come from related projects and all enabled shared document and skill folders. Your tool may send this material to its provider and consume quota.
-3. **Analyze one summary.** Choose an installed AI tool and model above the list. Click **Distill now** on the entry you want to start a read-only task. Clicking **Scan Codex now** with a tool selected can start an AI task for each new summary.
-4. **Review suggestions.** Use **Open distillation job** to check progress. Once it finishes, return to this page, click **Refresh status** and open **Proposals**. Check the files, proposed change, evidence and model. Use **Edit & re-route** to adjust the text or destination. **Approve** records your decision and leaves files unchanged.
+```bash
+./target/release/agent-job-relay --state-dir "$PWD/.tmp/docs-preview" ui
+```
+
+The separate profile can still read local Codex sessions. Authorized edits still affect the folders you choose. If using your existing profile, finish older jobs first. Earlier versions cannot reopen the database after the upgrade to schema v20.
+
+Open **Doc and skill improvements → Analyze a session**. Search by title or project. Use the folder and update time to distinguish sessions with the same name. On a small screen, **Change session** returns to the list. You can start without IDs, rules or registering a recognized project.
+
+| Goal | Choose | What happens |
+|---|---|---|
+| Check recent problems | Create local summary | Relay saves activity in the chosen session since the last manual scan. If nothing changed, you can read the previous manual summary. No model or quota required. |
+| Go straight to suggestions | Generate suggestions with AI… | Relay prepares a local summary and opens a preview. Review the tool, model, folders and material. Cancelling keeps the local summary. |
+| Confirm sending | Send to AI for suggestions | The selected tool starts a read-only analysis. It may send the material to its provider and use quota. You can leave and return to **Analysis history** to see progress, results and linked suggestions. |
+| Keep a useful suggestion | Accept only · no edits | Relay records your decision. Filter by accepted suggestions in **Review suggestions** when you are ready to review edits. |
+
+**Check for private information.** Each scan reads new activity from up to the latest eight turns. A summary can include excerpts from you and Codex, failed commands, file names, tool and document counts, and recent Relay tasks in the session folder and its subfolders. Excerpts are limited in size and number but can still contain sensitive information. Choose **Inspect what will be sent** to check the summary, folder and session identifiers, document copies and earlier suggestions including reasons for ignoring them. Folder choices control document copies and suggestion destinations. The session and task information in the summary is still included. Relay keeps summaries and task records locally.
+
+**Add folders when needed.** Manual analysis starts with only the detected project selected. In **Manage folders**, enable a project or add shared docs or skills. Choose a folder or paste a full path. Cancelling the system picker keeps your input. The picker runs on the Relay computer and requires a graphical desktop with Zenity on Linux, Windows Forms via Windows PowerShell on Windows or `osascript` on macOS. Registering a folder grants no edit permission. Check for existing rules using all enabled shared folders before adding one.
+
+- Relay looks for `.git`, `AGENTS.md`, `README.md`, `TODO.md`, `SKILL.md` or `docs/`. If the session folder has none of these, Relay looks for a parent Git repository.
+- Projects contribute the four named Markdown files and Markdown directly under `docs/`. Selecting a shared docs folder also includes Markdown at its top level. Choose a single skill or a folder of skills to include `SKILL.md` and Markdown under `references/`.
+- Relay reads up to 16 KiB per document and 384 KiB of document content in total. Check the actual file list and truncation warnings. If material changes after preview, review it again.
+
+## From suggestions to real files
+
+In **Review suggestions**, check the reason, proposed text, paths and source. Use **View source summary** to verify the evidence. Look for the label distinguishing a session excerpt from an AI interpretation. Choose **Adjust** to change the text, file or destination. You can also **Defer**, **Ignore…** for a chosen period or **Reopen** an earlier decision. Once the ignore period ends, similar suggestions can appear again and future analysis inputs omit the reason. Starting an edit requires separate confirmation.
+
+1. Choose **Review edits** on one suggestion or select several and choose **Review selected edits**. Check the files and edit location for each folder, the model and its permissions. Skip any folder you want to exclude. Cancelling leaves pending suggestions and files unchanged.
+2. **Confirming accepts the suggestions and starts one AI task per folder. Each may use quota.** The tool may read project content. Mixed batches require an extra check of which folders will change immediately. Wider command permissions may allow access outside those folders. Checks after execution cannot prevent or undo every write.
+3. Open **Edit history** to check each result. After a failure, inspect the files for partial changes before reviewing a retry for that folder. Other submitted tasks continue.
+
+| Where edits go | Next step |
+|---|---|
+| Independent Git copy (worktree), the default for Git repositories | Original project files stay unchanged. Choose **View changes** to review added and removed lines in each file and all suggestions that will merge together. You can **Leave unmerged**. |
+| Original Git project by choice, or a folder with no `.git` of its own | Changes take effect directly. Back up important files first. Relay checks hashes of authorized paths in ordinary folders. There is no merge step. |
+
+**Merging applies all reviewed changes from the copy together.** It uses no AI, creates no commit and does not push. The original project must be clean and Codex sessions in overlapping folders must be idle. Relay rechecks the file scope, conflicts and versions. The preview supports up to 512 KiB of text changes in total. Choose to keep the copy or let Relay remove it only when safe.
+
+## Turn on automatic analysis if needed
+
+**Automatic analysis** starts off. Choose **Daily summary**, **Repeated command failures**, **Repeated reminders** or **Custom rule**. Set the sessions, conditions and output. **Preview this rule**, then **Save as disabled**. Enable it separately to begin counting new activity. See **Why this rule ran** in **Analysis history**. Editing and saving turns the rule off. Tasks already submitted continue.
+
+With Relay running and Codex connected, Relay takes up to the 25 most recent local sessions with folders and activity in the last seven days, then filters by project and subfolders. Each rule tracks its own activity. Its interval is shared across all matching sessions. For example, the daily template summarizes a session with a new turn at most once every 24 hours across the rule.
+
+Rules default to local summaries. Automatic AI suggestions require a model, review of the material and quota limits, and explicit authorization. Background analysis starts one task at a time and waits if an analysis is running. The quota floor only applies to fresh readings. A low reading or the rolling 24-hour limit leaves the summary available. Rules cannot accept suggestions, edit files or merge.
+
+## If you can’t continue
+
+- For an empty session list, sign in to local Codex, start a chat and choose **Refresh sessions**. For a read error, check the [Codex sessions](codex-sessions.md) connection. You can create summaries without an AI model.
+- If the preview identifies an unreadable file or folder, check the location and read permissions and choose **Try again**, or deselect that folder. If a rule encounters this problem, Relay keeps the local summary and sends nothing to AI.
+- If a model is missing, check installation, sign-in and allowed models in **AI task delegation**, return and reload. If the connection drops when sending an analysis, choose **Check this analysis** before resubmitting to avoid duplicate quota use.
+- A local summary alone produces no suggestions. After AI analysis, check the result and clear filters. The model may find nothing new, add evidence to existing suggestions or match an ignored topic.
 
 ## Scan one chat
 
-Copy **Thread ID** from the chat details in [Codex sessions](codex-sessions.md). Replace the placeholders in these commands. Scanning requires no AI model.
+The CLI still uses `ajr insights`. Copy **Thread ID** from the session details in **Codex sessions** and substitute the placeholders below. When `scanned` is `1`, take `digest_id` from `digests`. Without `--thread`, the command scans up to ten recent chats with working directories.
 
 ```bash
 ajr insights scan --thread "<thread-id>"
+ajr insights digests
 ```
 
-If the scan returns `1` for `scanned`, copy `digest_id` from `digests`. Use `ajr insights digests` to see saved summaries. If it returns `0`, [check that Relay can read the chat](#if-the-list-is-empty).
-
-To request suggestions, check what AI can see as described above. Choose a model from `ajr ai models --tool agy` or substitute another installed tool and its model.
+The following analysis command calls AI. The CLI and existing rules that have not been resaved keep their original folder scope. Omitting explicit targets may include matching projects and all enabled shared folders. Use `--target-id` to limit the scope.
 
 ```bash
-ajr insights distill "<digest-id>" --tool agy --model "<model-id>"
-```
-
-Use the returned `distill_job_id` with `ajr inspect "<job-id>"` to check progress. Once the job finishes, refresh the results, list pending suggestions and use the `id` of the one you want to inspect.
-
-```bash
+ajr insights target list
+ajr ai models --tool agy
+ajr insights distill "<digest-id>" --tool agy --model "<model-id>" --target-id "<target-id>"
+ajr inspect "<job-id>"
 ajr insights overview
 ajr insights proposals --status pending
 ajr insights show "<proposal-id>"
 ```
 
-## Make changes only when ready
-
-Select one or more proposals and click **Approve & send unified message** to review the file list grouped by folder. Check the tool, model and permissions for this batch. Authorizing and clicking **Send unified message** starts one editing task per folder. It does not send a message to the original chat.
-
-| Where the task runs | What happens to the files |
-|---|---|
-| Git repository, default isolated mode | Review the changes in the separate worktree. **Merge from worktree** applies changes to all authorized files in that worktree together. Merge requires a clean repository and no active Codex turn in an overlapping workspace. |
-| Git repository, direct edit mode | The task edits the original workspace immediately. There is no later merge step. |
-| Folder without its own `.git` | The task edits files in place, even if isolated mode is selected for Git repositories. Relay checks hashes of the specified paths afterwards. This check cannot undo edits. |
-
-From the CLI, `ajr insights approve "<proposal-id>"` only records approval. Add `--dispatch --tool agy --model "<model-id>"` to authorize edits. Check `ajr insights dispatches` and review the files before using `ajr insights merge "<proposal-id>"` for an isolated worktree.
-
-## Optional settings
-
-- **Additional folders.** Relay recognizes a project when the chat's working directory contains `.git`, `AGENTS.md`, `TODO.md` or a `docs/` folder. Under **Targets & digests**, register a missing project, a shared documentation folder or the parent of your skill folders. Type the absolute path or use **Browse…** if available, then click **Register target**. Cancelling the picker keeps the previous path. The picker runs on the Relay machine and needs a desktop with Zenity on Linux, Windows Forms via Windows PowerShell on Windows, or `osascript` on macOS.
-- **Automatic summaries.** Open **Trigger policies** and add a preset for daily activity, repeated problems or user corrections. Each copy starts disabled and collects summaries only. Review the workspace scope and conditions before enabling it. Changing languages leaves saved rules unchanged.
-- **Automatic suggestions.** Choose **Auto read-only AI distillation**, check the tool, model, cooldown, daily limit and remaining quota floor, then authorize the rule. Existing summaries from that rule may also be processed. Automatic analysis uses at most one background slot and cannot approve edits. The floor applies when fresh quota data is available.
-
-## If the list is empty
-
-- **No new summaries** — The chat list can still be loading just after Codex connects. Wait for the chat to appear in [Codex sessions](codex-sessions.md) and check the thread ID and connection. A `scanned` count of `0` means no summary was created. The chat may still have new activity. Check the previous result before trying again, as scans are incremental.
-- **Summary ready, no suggestions** — A local summary alone does not generate suggestions. If you requested AI analysis, check its job, refresh the page data and clear proposal filters. The model can return no new suggestions. Duplicates may update existing evidence, and rejected topics can stay hidden.
-- **Model unavailable** — Check the installed tool in **AI task delegation**. Leaving the model blank requires a configured default. You can still collect local summaries.
-
-Use `ajr insights policy presets` to list presets, `ajr insights policy create --help` for custom rules and `ajr insights target add --help` for folder types. The [MCP queries](commands.md#mcp-tools-by-purpose) are read-only. [ADR 0027](adr/0027-workflow-insights-proposal-ledger.md) describes how Relay collects evidence and checks changes.
+Use the returned `distill_job_id` for inspection. `ajr insights approve "<proposal-id>"` records acceptance. Adding `--dispatch --tool agy --model "<model-id>"` authorizes edits. Check `ajr insights dispatches` and inspect the worktree before running `ajr insights merge "<proposal-id>"`. [MCP queries](commands.md#mcp-tools-by-purpose) are read-only.

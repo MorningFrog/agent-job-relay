@@ -6,6 +6,10 @@
 
 Use a trusted committed Git root. Model catalogs can contain aliases or cached entries. Effort, usage, cost and model receipts depend on each tool. Claude discovery requires an optional SDK. Tools may require authentication or interactive approval and can fail in unattended mode. Review paths and Git permissions are audited after execution. CLI termination cannot prove that a provider stopped inference. Running a CLI as a target does not extend its host wake capabilities. See [delegation](ai-delegation.md) and [live verification](live-e2e.md#local-ai-delegation).
 
+## Doc and skill improvements
+
+[Local summaries](insights.md) cover a bounded number of recent turns and may contain sensitive excerpts. Review the materials before sending them. File checks cannot undo a tool's writes, including partial changes after a failed direct edit. Use trusted tools and inspect affected files before retrying. The Web merge preview supports text patches up to 512 KiB.
+
 ## Platforms and hosts
 
 - **Published runtimes:** Linux x86_64 (glibc ≥ 2.34) and Windows x86_64. macOS ARM64 is experimental (development builds only; task continuation user-verified on 0.1.28, but installation, containment of escaped descendants, and notarization remain unverified). Intel macOS and other ARM platforms are unsupported.

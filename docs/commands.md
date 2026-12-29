@@ -25,7 +25,7 @@ Commands are grouped below by task: [tasks](#start-and-read-tasks), [search](#se
 | `start-spec --file <json\|->` | Submit one JSON `StartSpec` (including remote launch/attach or GitHub Actions observation) |
 | `ai list` / `ai models` / `ai refresh` / `ai doctor` | Discover tools and compatible model/effort pairs, optionally filter by `--tool` or `--instance` |
 | `ai configure` / `ai delegate` / `ai continue` | Set policy, delegate authorized tasks or continue a pinned session. See [AI delegation](ai-delegation.md) |
-| `insights ...` | Relay 0.6.0+ manages [Workflow insights](insights.md): `overview`, `proposals`, `show`, `edit`, `approve`, `reject`, `snooze`, `reopen`, `dispatches`, `merge`, `policy`, `target`, `digests`, `scan`, `distill` |
+| `insights ...` | Relay 0.6.0+ supports [Doc and skill improvements](insights.md) through `overview`, `proposals`, `show`, `edit`, `approve`, `reject`, `snooze`, `reopen`, `dispatches`, `merge`, `policy`, `target`, `digests`, `scan`, `distill` |
 | `remote init` / `remote serve` | Provision a remote profile UUID / handle one authenticated stdio remote request |
 | `budgets [scope]` | Relay 0.5.0+ shows [limits and usage](usage.md#execution-slots-and-fifo-queue). Set a scope with `--parallel` or `--waiting`. Use `--reset` for the named scope or omit the scope to reset all. |
 | `list` | List job history (`--after`, `--limit`) with optional [session filter](runtime-monitoring.md#find-a-chats-tasks) (`--session <key>`, `--same-chat`) |
@@ -135,4 +135,4 @@ For [foreground observation](protocol.md#foreground-observation-with-mcp-tasks),
 | Sessions & inbox | `job_connect_session`, `job_register_session`, `job_sessions`, `job_probe_session`, `job_recover_session`, `job_invalidate_session`, `job_inbox` |
 | Targets & deliveries | `job_add_wake_target`, `job_rebind_target`, `job_deliveries`, `job_retry_delivery`, `job_delivery_attempts` |
 | Codex sessions (experimental) | `job_codex_sessions`, `job_codex_session`, `job_codex_session_policy`, `job_codex_sessions_bulk_policy`, `job_codex_session_settings`, `job_codex_session_refresh`, `job_codex_resume_cancel`, `job_codex_resume_retry` |
-| Workflow insights (read-only, Relay 0.6.0+) | `insights_proposals`, `insights_digests`, `insights_policies` |
+| Doc and skill improvements (read-only, Relay 0.6.0+) | `insights_proposals`, `insights_digests`, `insights_policies` |
