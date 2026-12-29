@@ -83,7 +83,7 @@ function reason(error, t, action) {
   if (/suggestion changed since review/i.test(raw)) return t("This suggestion changed in another review. Your last action was not applied. Check the latest version first.");
   if (/automatic analysis already pending/i.test(raw)) return t("Automatic analysis is pending. Check analysis history before starting a new request.");
   if (/scope_paths must contain absolute paths/i.test(raw)) return t("Choose a project folder or enter a full path.");
-  if (/folder already listed/i.test(raw)) return t("This folder is already listed. Check whether it is enabled below.");
+  if (/folder already listed/i.test(raw)) return t("This folder is already listed. Cancel and find it in Manage folders.");
   if (/not connected|could not read the selected|session not found|thread not found|app-server/i.test(raw))
     return t("Could not read this session. Check the Codex connection, refresh the session list and try again.");
   if (/active Codex|active session|busy session|in progress in|active job/i.test(raw))
@@ -241,7 +241,7 @@ export function Back({ children, onClick }) {
   </button>;
 }
 
-export function Dialog({ title, busy = false, wide = false, children, footer, cancelLabel }) {
+export function Dialog({ title, busy = false, wide = false, compact = false, children, footer, cancelLabel }) {
   const { t, locale, selectLocale } = useLocale();
   const { active, close } = useDesk();
   const ref = useRef(null);
@@ -257,7 +257,7 @@ export function Dialog({ title, busy = false, wide = false, children, footer, ca
       if (previous?.isConnected) previous.focus({ preventScroll: true });
     };
   }, [active]);
-  return <dialog className={"rv-dialog" + (wide ? " wide" : "")} ref={ref} aria-labelledby={titleId}
+  return <dialog className={"rv-dialog" + (wide ? " wide" : compact ? " compact" : "")} ref={ref} aria-labelledby={titleId}
     onCancel={e => { e.preventDefault(); if (!busy) close(); }}>
     <div className="rv-dialog-top">
       <h2 id={titleId} tabIndex={-1}>{title}</h2>

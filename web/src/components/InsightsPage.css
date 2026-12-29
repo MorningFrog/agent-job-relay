@@ -391,9 +391,15 @@
 .rv .rv-diff .hunk { background: #eef4ff; color: #415782 }
 .rv .rv-diff .positive { color: var(--green) }
 .rv .rv-diff .negative { color: var(--red) }
+.rv .rv-directory-list { border-top: 1px solid var(--line) }
+.rv .rv-directory { padding: 15px 2px }
+.rv .rv-directory + .rv-directory { border-top: 1px solid var(--line) }
+.rv .rv-directory .rv-folder-label strong { font-size: 17px }
+.rv .rv-directory .rv-folder-label { flex-basis: min(65%, 260px) }
 .rv .rv-folder { padding: 10px; background: #fbfbfe; border: 1px solid var(--line); border-radius: 8px }
 .rv .rv-folder:has(:checked) { border-color: #bbb2e9; background: #f8f7ff }
-.rv .rv-folder-label { flex: 1; display: grid; gap: 2px }
+.rv .rv-folder-label { display: grid; gap: 2px }
+.rv .rv-folder .rv-folder-label { flex: 1 }
 .rv .rv-choices { display: grid; padding: 5px; gap: 7px; overflow-y: auto; max-height: min(35vh, 320px) }
 .rv .rv-choices .rv-link { justify-content: flex-start }
 .rv .rv-disclosure[aria-expanded="true"] svg { transform: rotate(90deg) }
@@ -471,6 +477,8 @@ body:has(.rv-dialog[open]) { overflow: hidden }
   .rv .rv-fields { grid-template-columns: minmax(0, 1fr) }
   .rv .rv-confirm-meta { font-size: var(--meta) }
   .rv .rv-dialog[open] { width: 100vw; max-width: 100vw; margin: 0; height: 100dvh; max-height: 100dvh; border: none; border-radius: 0 }
+  .rv .rv-dialog.compact[open] { height: fit-content; margin: auto 0 0; border-radius: 16px 16px 0 0 }
+  .rv .rv-dialog.compact .rv-dialog-body { flex: 0 1 auto }
   .rv .rv-dialog-top, .rv .rv-dialog-actions { gap: 8px; padding: 11px 16px }
   .rv .rv-dialog-body { padding: 18px 16px; flex: 1; gap: 16px }
   .rv .rv-dialog-actions { padding-bottom: max(14px, env(safe-area-inset-bottom)) }
@@ -515,6 +523,6 @@ body:has(.rv-dialog[open]) { overflow: hidden }
   .rv .rv-tabs button { font-size: var(--support) }
 }
 @media (max-height: 510px) {
-  .rv .rv-dialog[open] { display: block; overflow-y: auto; overscroll-behavior: contain }
+  .rv .rv-dialog[open] { display: block; overflow-y: auto; overscroll-behavior: contain; scroll-padding: 16px }
   .rv .rv-dialog-body { overflow-y: visible }
 }

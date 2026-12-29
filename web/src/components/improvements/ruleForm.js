@@ -1,4 +1,4 @@
-import { buildPolicyPayload, emptyPolicyForm } from "../../insights.js";
+import { buildPolicyPayload, emptyPolicyForm, looksLikeFolderPath } from "../../insights.js";
 
 export const conditions = {
   schedule_interval_min: ["Interval in minutes", 5, 10080],
@@ -59,7 +59,7 @@ export function prepareRule(form, simple, model, targets, t) {
 function inputIssue(policy, invalid, t) {
   if (policy.scope_mode !== "global" && !policy.scope_paths.length) return t("Select at least one project folder.");
   if (policy.scope_paths.length > 64) return t("Choose up to 64 project folders.");
-  if (policy.scope_paths.some(path => !/^(\/|[a-z]:[\\/]|\\\\)/i.test(path))) {
+  if (policy.scope_paths.some(path => !looksLikeFolderPath(path))) {
     return t("Choose a project folder or enter a full path.");
   }
   if (invalid) return t("Check the value for “{field}”.", { field: t((conditions[invalid] || limits[invalid])[0]) });

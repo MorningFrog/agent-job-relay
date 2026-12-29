@@ -137,7 +137,7 @@ function Ignore({ item }) {
     setSelection(ids => ids.filter(id => id !== item.id));
     notify("Suggestion ignored. Find it under Ignored to reopen it.", null, item.id);
   });
-  return <Dialog title={t("Ignore suggestion")} busy={action.busy}
+  return <Dialog compact title={t("Ignore suggestion")} busy={action.busy}
     footer={<>
       <div className="rv-confirm-meta"><span className="rv-safety"><Icon name="shield" size={17} />{t("No file edits")}</span></div>
       <button type="button" className="button primary" onClick={submit} disabled={action.busy}>{t("Ignore suggestion")}</button>

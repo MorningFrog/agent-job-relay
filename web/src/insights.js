@@ -331,3 +331,9 @@ export function sessionFolderLabels(paths) {
     return path || "";
   });
 }
+
+// The service checks existence and native path rules. The panel can flag an
+// obviously relative path even when the browser runs on another platform.
+export function looksLikeFolderPath(path) {
+  return /^(\/|[a-z]:[\\/]|\\\\)/i.test(path.trim());
+}

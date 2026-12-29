@@ -17,7 +17,7 @@ function RuleAction({ rule, remove }) {
     close();
     notify(remove ? "Rule deleted. Previous results are still available." : "Rule enabled. Look for results in Analysis history.");
   });
-  return <Dialog title={label} busy={action.busy} footer={<button className="button primary" type="button" disabled={action.busy || changed} onClick={submit}>{label}</button>}>
+  return <Dialog compact title={label} busy={action.busy} footer={<button className="button primary" type="button" disabled={action.busy || changed} onClick={submit}>{label}</button>}>
     <h3>{rule.name}</h3>
     {remove ? <>
       <p className="rv-warning">{t("This rule will be permanently deleted.")}</p>
@@ -49,7 +49,7 @@ function Rule({ rule }) {
   return <article className="rv-panel rv-stack">
     <div className="rv-between">
       <h3>{rule.name}</h3>
-      <Badge tone={rule.enabled ? "positive" : ""}>{rule.enabled ? t("Enabled") : t("Disabled")}</Badge>
+      <Badge tone={rule.enabled ? "positive" : ""}>{rule.enabled ? t("Enabled") : t("Off")}</Badge>
     </div>
     <RuleSummary rule={rule} targets={workspace.targets} compact />
     <div className="rv-row">
