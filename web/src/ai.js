@@ -73,3 +73,7 @@ export function taskChoices(row, draft) {
   const mode = draft.isolated ? (readOnly ? "isolated-read-only" : "isolated") : (readOnly ? "read-only" : "workspace-edit");
   return { model, permission, effort, readOnly, mode, elevated: ["full-access", "turbo"].includes(permission) };
 }
+
+export function toolName(tool, t) {
+  return { agy: "Antigravity CLI", claude: "Claude Code", codex: "Codex", custom: t("Custom CLI") }[tool] ?? tool;
+}

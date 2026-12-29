@@ -86,3 +86,8 @@ nav button .nav-label{background:none;margin:0;min-width:0;font:inherit;text-ali
 .session-selection,.session-scope{display:flex;flex-direction:row;align-items:center;gap:6px;min-width:0;color:#555e76;font-size:11px}
 .session-selection{background:#f1eefb;color:#5d50aa;padding:2px 4px 2px 9px;border-radius:6px}
 .session-scope input{width:auto;margin:0;accent-color:#7464d6}
+
+.sidebar nav .nav-improvements .nav-label{white-space:normal;line-height:1.3}
+.sidebar nav .nav-improvements svg{flex-shrink:0}
+.review-return{margin-bottom:16px}
+.review-return svg{transform:rotate(180deg)}

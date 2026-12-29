@@ -75,27 +75,27 @@ export function groupProposalsByRoot(proposals) {
 export function proposalStatusLabel(status, t) {
   const labels = {
     pending: "Pending review",
-    snoozed: "Snoozed",
-    approved: "Approved",
-    dispatched: "Dispatched",
-    applied_in_worktree: "Applied in worktree",
-    applied: "Applied",
+    snoozed: "Deferred",
+    approved: "Accepted · files unchanged",
+    dispatched: "Editing",
+    applied_in_worktree: "Ready to merge",
+    applied: "Originals edited",
     merged: "Merged",
-    rejected: "Rejected",
-    superseded: "Superseded",
-    apply_failed: "Apply failed",
+    rejected: "Ignored",
+    superseded: "Closed",
+    apply_failed: "Edit failed",
   };
   return t(labels[status] || status);
 }
 
 export function digestStatusLabel(status, t) {
   const labels = {
-    created: "Digest ready",
-    distilling: "Distilling",
-    distilled: "Distilled",
-    distill_failed: "Distill failed",
-    skipped_quota: "Skipped (quota floor)",
-    skipped_budget: "Skipped (daily cap)",
+    created: "Local summary",
+    distilling: "Analyzing with AI",
+    distilled: "AI analysis complete",
+    distill_failed: "AI analysis failed",
+    skipped_quota: "AI skipped · quota low",
+    skipped_budget: "AI skipped · daily limit reached",
   };
   return t(labels[status] || status);
 }
@@ -103,13 +103,18 @@ export function digestStatusLabel(status, t) {
 export function targetKindLabel(kind, t) {
   const labels = {
     skill: "Skill",
-    project_doc: "Project doc",
-    workspace_doc: "Workspace doc",
-    skill_root: "Skill root",
-    doc_root: "Doc root",
-    project: "Project",
+    project_doc: "Project document",
+    workspace_doc: "Shared document",
+    skill_root: "Skills folder",
+    doc_root: "Shared docs folder",
+    project: "Project folder",
   };
   return t(labels[kind] || kind);
+}
+
+export function editImpact(groups, mode) {
+  const copies = groups.filter(g => mode === "isolated" && g.is_git_repo).length;
+  return { direct: groups.length - copies, copies };
 }
 
 export function categoryLabel(category, t) {
@@ -157,14 +162,14 @@ export function scopeModeLabel(mode, paths, t) {
 
 export function proposalCountLabel(count, t) {
   return count === 1
-    ? t("1 proposal")
-    : t("{count} proposals", { count });
+    ? t("1 suggestion")
+    : t("{count} suggestions", { count });
 }
 
 export function selectedCountLabel(count, t) {
   return count === 1
-    ? t("1 proposal selected")
-    : t("{count} proposals selected", { count });
+    ? t("1 suggestion selected")
+    : t("{count} suggestions selected", { count });
 }
 
 export function formatDurationCompact(seconds, t) {
@@ -238,7 +243,7 @@ export function describePolicyTriggers(triggers, t) {
     items.push({
       key: "todo_bytes",
       label: "TODO.md",
-      value: `> ${formatBytesCompact(tr.todo_max_bytes)}`,
+      value: `≥ ${formatBytesCompact(tr.todo_max_bytes)}`,
     });
   }
   if (tr.todo_max_checked != null) {
@@ -323,7 +328,11 @@ export function buildPolicyPayload(form) {
   if (poll != null) triggers.sleep_poll_threshold = poll;
   if (todoBytes != null) triggers.todo_max_bytes = todoBytes;
   if (todoChecked != null) triggers.todo_max_checked = todoChecked;
-  if (steering.length) triggers.steering_patterns = steering;
+  if (steering.length) {
+    triggers.steering_patterns = steering;
+    const matches = optionalInt(form.min_steering_matches);
+    if (matches) triggers.min_steering_matches = matches;
+  }
 
   const autoDistill = form.action_mode === "auto_distill";
   return {
@@ -338,8 +347,8 @@ export function buildPolicyPayload(form) {
     distill_target: autoDistill
       ? {
           target: {
-            tool: String(form.distill_tool || "agy").trim(),
-            instance: null,
+            tool: String(form.distill_tool || "").trim(),
+            instance: form.distill_instance || null,
             model: String(form.distill_model || "").trim(),
             effort: String(form.distill_effort || "").trim() || null,
           },
@@ -363,16 +372,18 @@ export function emptyPolicyForm() {
     scope_paths: "",
     target_ids: [],
     schedule_interval_min: "",
-    min_new_turns: "1",
+    min_new_turns: "",
     min_idle_sec: "",
     compaction_threshold: "",
-    steering_patterns: "AGENTS.md\nSKILL.md",
+    steering_patterns: "",
     repeated_failure_threshold: "",
     sleep_poll_threshold: "",
     todo_max_bytes: "",
     todo_max_checked: "",
     action_mode: "digest_only",
-    distill_tool: "agy",
+    distill_tool: "",
+    distill_instance: null,
+    min_steering_matches: "",
     distill_model: "",
     distill_effort: "",
     distill_preference: "",
@@ -405,7 +416,9 @@ export function policyToForm(p) {
     todo_max_bytes: tr.todo_max_bytes != null ? String(tr.todo_max_bytes) : "",
     todo_max_checked: tr.todo_max_checked != null ? String(tr.todo_max_checked) : "",
     action_mode: p.action_mode || "digest_only",
-    distill_tool: dt?.target?.tool || "agy",
+    distill_tool: dt?.target?.tool || "",
+    distill_instance: dt?.target?.instance || null,
+    min_steering_matches: String(tr.min_steering_matches ?? ""),
     distill_model: dt?.target?.model || "",
     distill_effort: dt?.target?.effort || "",
     distill_preference: dt?.preference || "",

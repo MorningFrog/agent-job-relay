@@ -1,0 +1,152 @@
+import React, { useState } from "react";
+import { useLocale } from "../../LocaleProvider.jsx";
+import { targetKindLabel } from "../../insights.js";
+import { Badge, Dialog, FolderButton, Path, Problem, Search, useAction, useDesk } from "./Shared.jsx";
+import { Icon } from "../Icons.jsx";
+
+function FolderLabel({ item }) {
+  const { t } = useLocale();
+  return <div className="rv-folder-label">
+    <strong>{item.name}</strong>
+    <span className="rv-muted">{targetKindLabel(item.kind, t)}{item.auto_discovered && " · " + t("Detected automatically")}</span>
+    <Path path={item.root_path} />
+  </div>;
+}
+
+function filter(rows, search) {
+  const text = search.trim().toLowerCase();
+  return rows.filter(r => (r.name + " " + r.root_path).toLowerCase().includes(text));
+}
+
+export function DirectoryChoices({ values, onChange, skip = [], items = [], expanded = false, onRefresh }) {
+  const { t } = useLocale();
+  const { workspace, show } = useDesk();
+  const [search, setSearch] = useState("");
+  const enabled = [...new Map([...items, ...workspace.targets].map(item => [item.id, item])).values()]
+    .filter(item => item.enabled !== false && !skip.includes(item.id));
+  const available = enabled.filter(row => !values.includes(row.id));
+  const choices = filter(available, search);
+  function checkbox(item, checked) {
+    return <label className="rv-check rv-folder" key={item.id}>
+      <input type="checkbox" checked={checked}
+        disabled={!checked && values.length >= 64}
+        onChange={() => onChange(checked ? values.filter(id => item.id !== id) : [...values, item.id])} />
+      <FolderLabel item={item} />
+    </label>;
+  }
+  return <div className="rv-stack tight">
+    {values.map(id => {
+      const current = enabled.find(item => item.id === id);
+      if (current) return checkbox(current, true);
+      const disabled = workspace.targets.find(item => item.id === id);
+      return <div className="rv-between rv-note warn" key={id}>
+        <span>{disabled?.name} {t("Folder unavailable")}</span>
+        <button className="button" type="button" onClick={() => onChange(values.filter(key => key !== id))}>{t("Remove from selection")}</button>
+      </div>;
+    })}
+    <div className="rv-between">
+      <span className="rv-muted">{t("Other folders are optional. Only checked folders are included.")}</span>
+      <button type="button" className="rv-link" onClick={() => show(Directories, { onRefresh })}>{t("Manage folders")}</button>
+    </div>
+    {available.length > 0 && <details open={expanded || undefined}>
+      <summary>{t("Choose other folders ({count})", { count: available.length })}</summary>
+      {available.length > 5 && <Search value={search} onChange={setSearch} label={t("Find a folder")} />}
+      <div className="rv-choices">
+        {choices.map(item => checkbox(item, false))}
+        {!choices.length && <p>{t("No matching folders. Try a shorter name or clear the search.")}</p>}
+      </div>
+    </details>}
+  </div>;
+}
+
+export function Directories({ onRefresh }) {
+  const { t } = useLocale();
+  const { workspace, session } = useDesk();
+  const action = useAction();
+  const [search, setSearch] = useState("");
+  const [form, setForm] = useState(null);
+  const [removing, setRemoving] = useState("");
+  const [notice, setNotice] = useState("");
+  const targets = filter(workspace.targets, search);
+  const dynamic = workspace.policies.filter(r => r.enabled && r.action_mode === "auto_distill"
+    && r.include_project == null && !r.target_ids.length);
+  const exists = form && workspace.targets.find(tg => tg.root_path === form.root_path.trim());
+  function run(body, success) {
+    setNotice("");
+    action.run(body, () => {
+      setForm(null);
+      setRemoving("");
+      setSearch("");
+      setNotice(success);
+      onRefresh?.();
+    });
+  }
+  return <Dialog busy={action.busy} title={t("Manage folders")}>
+    <p>{t("Projects are detected when a summary is created. Add shared documents or skills here if you want AI to consider them. Adding a folder does not start a task or grant permission to edit.")}</p>
+    {!!dynamic.length && <p className="rv-note warn">{t("Existing rules that include all enabled shared folders will also use newly enabled ones. Review these rules first: {names}", { names: dynamic.map(r => r.name).join(" · ") })}</p>}
+    <fieldset disabled={action.busy} className="rv-stack">
+      {form ? <form className="rv-inset rv-stack" onSubmit={e => {
+        e.preventDefault();
+        if (!exists && form.root_path.trim()) run({ op: "add_target", target: { ...form, root_path: form.root_path.trim(), name: form.name.trim() || null } },
+          "Folder added. Select it when reviewing the material.");
+      }}>
+        <label>{t("Folder type")}
+          <select value={form.kind} onChange={e => setForm({ ...form, kind: e.target.value })}>
+            {["doc_root", "skill_root", "project"].map(kind => <option key={kind} value={kind}>{targetKindLabel(kind, t)}</option>)}
+          </select>
+        </label>
+        <p className="rv-muted">{form.kind === "skill_root"
+          ? t("Select the folder containing individual skill folders. AI can read their SKILL.md and Markdown references.")
+          : t("AI can review AGENTS.md, README.md, TODO.md, SKILL.md and Markdown files directly under docs.")}</p>
+        <label>{t("Full folder path")}
+          <input value={form.root_path} required onChange={e => setForm({ ...form, root_path: e.target.value })} />
+        </label>
+        <div className="rv-row">
+          <FolderButton onPick={root_path => setForm({ ...form, root_path })} />
+          {session?.cwd && <button className="rv-link" type="button" onClick={() => setForm({ ...form, root_path: session.cwd, kind: "project" })}>{t("Use the selected session’s folder")}</button>}
+        </div>
+        {exists && <span className="rv-warning">{t("This folder is already listed. Check whether it is enabled below.")}</span>}
+        <label>{t("Display name (optional)")}
+          <input value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} />
+        </label>
+        <div className="rv-row">
+          <button className="button primary" disabled={!form.root_path.trim() || !!exists}>{t("Add folder")}</button>
+          <button className="button" type="button" onClick={() => { setForm(null); action.clear(); }}>{t("Cancel")}</button>
+        </div>
+      </form> : <div className="rv-row">
+        <button type="button" className="button" onClick={() => {
+          setForm({ kind: "doc_root", name: "", root_path: "" });
+          setNotice("");
+          action.clear();
+        }}><Icon name="plus" size={16} />{t("Add folder")}</button>
+        {workspace.targets.length > 4 && <Search label={t("Find a folder")} value={search} onChange={setSearch} />}
+      </div>}
+      <Problem error={action.error} action />
+      {notice && <p role="status" className="rv-note success">{t(notice)}</p>}
+      {!targets.length && <p className="rv-muted">{search
+        ? t("No matching folders. Try a shorter name or clear the search.")
+        : t("No folders yet. Select a session and create a summary to detect its project.")}</p>}
+      {targets.map(item => <div key={item.id} className="rv-inset rv-stack tight">
+        <div className="rv-between">
+          <FolderLabel item={item} />
+          <Badge tone={item.enabled ? "positive" : ""}>{item.enabled ? t("Enabled") : t("Disabled")}</Badge>
+        </div>
+        <p className="rv-muted">{item.is_git_repo
+          ? t("Git project · edits default to an independent copy.")
+          : t("No Git repository at this level · approved edits write to the original files.")}</p>
+        <div className="rv-row">
+          <button type="button" className="rv-link" onClick={() => run({ op: "set_target_enabled", id: item.id, enabled: !item.enabled },
+            item.enabled ? "Folder disabled. Check rules that use it." : "Folder enabled.")}>{item.enabled ? t("Disable") : t("Enable")}</button>
+          <button type="button" className="rv-link" onClick={() => setRemoving(item.id)}>{t("Remove folder…")}</button>
+        </div>
+        {removing === item.id && <div className="rv-note warn">
+          <p>{t("Only the listing will be removed. Files and history remain. Rules using this folder may need updating. A project may be detected again. Disable it to keep it excluded.")}</p>
+          <div className="rv-row">
+            <button className="button" type="button" onClick={() => setRemoving("")}>{t("Cancel")}</button>
+            <button className="button" type="button" onClick={() => run({ op: "remove_target", id: item.id }, "Folder removed. Files are unchanged.")}>{t("Remove listing")}</button>
+          </div>
+        </div>}
+      </div>)}
+    </fieldset>
+  </Dialog>;
+}

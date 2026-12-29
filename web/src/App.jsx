@@ -36,8 +36,9 @@ import { PageHeader } from "./components/PageHeader.jsx";
 import { RuntimeStatus, StorageNotice } from "./components/RuntimeStatus.jsx";
 import { QuotaPage, useQuotaCount } from "./components/QuotaPage.jsx";
 import { AiPage } from "./components/AiPage.jsx";
-import { InsightsPage, useInsightsCount } from "./components/InsightsPage.jsx";
+import { useInsightsCount } from "./useInsightsCount.js";
 import { SessionsPage } from "./components/SessionsPage.jsx";
+const InsightsPage = React.lazy(() => import("./components/InsightsPage.jsx"));
 const initialNavigation = consumePanelNavigation();
 const compactLayout = matchMedia("(max-width: 1250px)");
 const subscribeLayout = (listener) => {
@@ -55,7 +56,11 @@ export default function App() {
   const [navExpanded, setNavExpanded] = useState(false),
     [navHovered, setNavHovered] = useState(false);
   const navOpen = navExpanded || navHovered;
-  function navigate(next) {
+  const [reviewVisited, setReviewVisited] = useState(false);
+  const [reviewReturn, setReviewReturn] = useState(false);
+  function navigate(next, fromReview = false) {
+    if (next === "insights") setReviewVisited(true);
+    setReviewReturn(fromReview);
     setPage(next);
     setNavExpanded(false);
     setNavHovered(false);
@@ -374,9 +379,9 @@ export default function App() {
             className={page === "ai" ? "selected" : ""} onClick={() => navigate("ai")}>
             <Icon name="terminal" /><span className="nav-label">{t("AI task delegation")}</span>
           </button>
-          <button aria-label={t("Workflow insights")} aria-current={page === "insights" ? "page" : undefined}
-            className={page === "insights" ? "selected" : ""} onClick={() => navigate("insights")}>
-            <Icon name="spark" /><span className="nav-label">{t("Workflow insights")}</span>
+          <button aria-label={t("Doc and skill improvements")} aria-current={page === "insights" ? "page" : undefined}
+            className={page === "insights" ? "nav-improvements selected" : "nav-improvements"} onClick={() => navigate("insights")}>
+            <Icon name="spark" /><span className="nav-label">{t("Doc and skill improvements")}</span>
             {page !== "insights" && insightsCount > 0 && <span className="nav-count">{insightsCount}</span>}
           </button>
           <button
@@ -443,16 +448,21 @@ export default function App() {
           {t("{count} weekly quota reminders", { count: quotaCount })}
           <button className="button" onClick={() => navigate("quota")}>{t("Quota")}</button>
         </div>}
+        {reviewReturn && page !== "insights" && <button className="button review-return" onClick={() => navigate("insights")}>
+          <Icon name="arrow" size={16}/>{t("Back to doc and skill improvements")}
+        </button>}
+        {token && reviewVisited && <React.Suspense fallback={page === "insights" && <p role="status">{t("Loading…")}</p>}>
+          <InsightsPage key={token} token={token} active={page === "insights"}
+            openPage={next => { navigate(next, true); window.scrollTo(0, 0); }}
+            openJob={id => { navigate("tasks", true); choose(id); clearFilters(); window.scrollTo(0, 0); }} />
+        </React.Suspense>}
         {page === "quota" ? (
           <QuotaPage key={token} token={token} navigate={navigate} />
         ) : page === "ai" ? (
           <AiPage openQuota={() => navigate("quota")} key={token} token={token} draft={aiDraft} setDraft={setAiDraft} idempotencyKey={aiKeyRef}
             recentWorkspaces={recentWorkspaces} jobs={jobs}
             openJob={id => { navigate("tasks"); choose(id); clearFilters(); window.scrollTo(0, 0); }} />
-        ) : page === "insights" ? (
-          <InsightsPage key={token} token={token}
-            openJob={id => { navigate("tasks"); choose(id); clearFilters(); window.scrollTo(0, 0); }} />
-        ) : page === "sessions" ? (
+        ) : page === "insights" ? null : page === "sessions" ? (
           <SessionsPage openQuota={() => navigate("quota")} token={token} onConnection={setSessionsConnection} />
         ) : page === "runtime" ? (
           <RuntimeStatus connection={connection} overview={overview} />

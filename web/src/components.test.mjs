@@ -673,3 +673,49 @@ test("selecting too many active runs refuses the whole change without losing a r
   assert.equal(toggleRuns(hundred, [runs[100]]), null);
   assert.equal(toggleRuns(hundred, hundred).size, 0);
 });
+
+test("mixed edits label the location of each suggestion and render untrusted text literally", async () => {
+  const { EditLocations } = await server.ssrLoadModule("/src/components/improvements/EditReview.jsx");
+  const group = (root, git) => ({
+    target_root: root, is_git_repo: git, proposal_ids: [root],
+    suggestions: [{ id: root, title: root, paths: ["AGENTS.md"], change: "<script>bad()</script>" }],
+  });
+  const groups = [group("project", true), group("shared", false)];
+  const render = mode => renderToStaticMarkup(React.createElement(EditLocations, { groups, mode }), "en");
+  const mixed = render("isolated");
+  const [first, second] = mixed.split("</article>");
+  assert.match(first, /Independent Git copy/);
+  assert.match(second, /Edits original files/);
+  assert.match(second, /cannot undo/);
+  assert.doesNotMatch(mixed, /<script>/);
+  assert.equal(render("workspace-edit").match(/Edits original files/g).length, 2);
+});
+
+test("merge preview counts patch content separately from file headers and displays dangerous characters", async () => {
+  const { FileDiff } = await server.ssrLoadModule("/src/components/improvements/Changes.jsx");
+  const file = { path: "测试.md", diff: "diff --git a/one b/one\n--- a/one\n+++ b/one\n@@ -1 +1 @@\n---cut\n+++<img>\u202e\n" };
+  const html = renderToStaticMarkup(React.createElement(FileDiff, { file }));
+  assert.match(html, /测试.md 的改动/);
+  assert.match(html, /\+1<\/strong>/);
+  assert.match(html, /−1<\/strong>/);
+  assert.match(html, /&lt;img&gt;\\u202e/);
+  assert.doesNotMatch(html, /<img>|\u202e/);
+});
+
+test("saved automation shows the real AI scope and distinguishes legacy defaults from an explicit selection", async () => {
+  const { RuleSummary } = await server.ssrLoadModule("/src/components/improvements/Rules.jsx");
+  const targets = [{ id: "one", root_path: "shared-a", enabled: true }, { id: "two", root_path: "shared-b", enabled: true }];
+  const base = { scope_mode: "global", triggers: { min_steering_matches: 2, steering_patterns: ["remember"] },
+    action_mode: "auto_distill", distill_target: { target: { tool: "codex", model: "test-model" } },
+    min_quota_pct: 20, max_runs_per_day: 6, cooldown_sec: 3600, target_ids: [] };
+  const render = patch => renderToStaticMarkup(React.createElement(RuleSummary, { rule: { ...base, ...patch }, targets }));
+  assert.match(render({}), /所有已启用的共享文档/);
+  const optedIn = render({ include_project: false, target_ids: ["two"] });
+  assert.match(optedIn, /shared-b/);
+  assert.match(optedIn, /2 条用户消息/);
+  assert.match(optedIn, /20%/);
+  assert.doesNotMatch(optedIn, /shared-a|所有已启用的共享文档/);
+  const local = render({ action_mode: "digest_only" });
+  assert.doesNotMatch(local, /test-model|20%/);
+  assert.match(local, /不消耗额度/);
+});

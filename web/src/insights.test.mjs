@@ -96,7 +96,7 @@ test("policy payload builder round-trips auto-distill settings and enforces expl
   assert.equal(back.authorize_auto_distill, true);
   assert.equal(back.repeated_failure_threshold, "4");
 
-  assert.equal(proposalStatusLabel("applied_in_worktree", translator("zh-CN")), "已应用至工作树");
+  assert.equal(proposalStatusLabel("applied_in_worktree", translator("zh-CN")), "待合并");
 });
 
 test("trigger and digest formatters render concise localized summaries", () => {
@@ -107,9 +107,9 @@ test("trigger and digest formatters render concise localized summaries", () => {
   assert.equal(formatDurationCompact(43200, en), "12 h");
   assert.equal(formatDurationCompact(3600, zh), "1 小时");
   assert.equal(formatBytesCompact(32768), "32 KiB");
-  assert.equal(proposalCountLabel(1, en), "1 proposal");
-  assert.equal(proposalCountLabel(3, en), "3 proposals");
-  assert.equal(proposalCountLabel(1, zh), "1 条提案");
+  assert.equal(proposalCountLabel(1, en), "1 suggestion");
+  assert.equal(proposalCountLabel(3, en), "3 suggestions");
+  assert.equal(proposalCountLabel(1, zh), "1 条建议");
 
   const items = describePolicyTriggers(
     {
@@ -125,7 +125,7 @@ test("trigger and digest formatters render concise localized summaries", () => {
     [
       "Schedule: Every 24 h",
       "Repeated failures: ≥ 3",
-      "TODO.md: > 32 KiB",
+      "TODO.md: ≥ 32 KiB",
       "Keywords: AGENTS.md, SKILL.md, 写入, 记住 +1",
     ],
   );
@@ -154,4 +154,30 @@ test("trigger and digest formatters render concise localized summaries", () => {
     ).length,
     1,
   );
+});
+
+test("editing a saved rule preserves its model installation and counts separate corrections", () => {
+  const policy = {
+    name: "Remember", scope_mode: "allowlist", scope_paths: ["/repo/one", "/repo/two"],
+    action_mode: "auto_distill", target_ids: ["reference"],
+    triggers: { steering_patterns: ["do not", "请记住"], min_steering_matches: 2 },
+    distill_target: { target: { tool: "codex", instance: "installation", model: "local", effort: "low" }, timeout_seconds: 90 },
+    policy_authorized_at: 1, min_quota_pct: 0,
+  };
+  const roundTrip = buildPolicyPayload(policyToForm(policy));
+  assert.deepEqual(roundTrip.triggers, policy.triggers);
+  assert.deepEqual(roundTrip.distill_target.target, policy.distill_target.target);
+  assert.deepEqual(roundTrip.scope_paths, policy.scope_paths);
+  assert.equal(roundTrip.min_quota_pct, 0);
+  const local = buildPolicyPayload({ ...policyToForm(policy), action_mode: "digest_only" });
+  assert.equal(local.authorize_auto_distill, false);
+  assert.equal(local.distill_target, null);
+});
+
+test("edit review and change history agree on which groups write originals", async () => {
+  const { editImpact } = await import("./insights.js");
+  const groups = [{ is_git_repo: true }, { is_git_repo: false }];
+  assert.deepEqual(editImpact(groups, "isolated"), { direct: 1, copies: 1 });
+  assert.deepEqual(editImpact(groups, "workspace-edit"), { direct: 2, copies: 0 });
+  assert.deepEqual(editImpact(groups.slice(0, 1), "isolated"), { direct: 0, copies: 1 });
 });

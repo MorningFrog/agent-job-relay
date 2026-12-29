@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useLocale } from "../LocaleProvider.jsx";
-import { emptyAiDraft, filterModels, lines, parsePreferences, permissionName, taskChoices, taskInput } from "../ai.js";
+import { toolName, emptyAiDraft, filterModels, lines, parsePreferences, permissionName, taskChoices, taskInput } from "../ai.js";
 import { LocalizedError } from "../i18n.js";
 import { postJson } from "../transport.js";
 import { taskTitle } from "../view.js";
@@ -10,10 +10,6 @@ import "./AiPage.css";
 
 const send = (token, body, signal) => postJson("/api/ai", body, token, fetch, signal);
 const id = row => row.instance ?? row.tool;
-
-function toolName(tool, t) {
-  return { agy: "Antigravity CLI", claude: "Claude Code", codex: "Codex", custom: t("Custom CLI") }[tool] ?? tool;
-}
 
 function status(row, t) {
   return ({
