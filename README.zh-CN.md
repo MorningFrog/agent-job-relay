@@ -23,7 +23,7 @@ AgentJobRelay 让耗时命令和常驻后台服务独立于 AI 聊天连接运�
 - **[额度管理](docs/usage.md#weekly-quota-reminders)（需 0.2.0 或更高版本）：** 对比 Codex 和 Antigravity 各周期的剩余额度，按距离周重置的时间和剩余百分比设置多条提醒。
 - **Codex 会话恢复（实验性）：** 账户额度恢复后自动续接已启用的聊天，或在额度耗尽时预先排队新的普通／Goal 聊天文本与图片。见 [Codex 会话管理](docs/codex-sessions.md)。
 - **[本地 AI 任务委托](docs/ai-delegation.md)（需 0.1.34 或更高版本）：** 查询 Codex、Antigravity、Claude Code 提供的模型。经用户授权，可将任务交给独立 CLI 会话并检查结果。Claude 模型发现需要可选的 Agent SDK。Git 变更在执行后核查。
-- **[工作流洞察与提案台账](docs/insights.md)（需 Relay 0.6.0 或更高版本）：** 按可配置触发策略监控本地 Codex 工作流，通过只读 AI 委派提炼项目文档与技能改进提案并记录提炼模型来源，在统一面板或 CLI 中审阅批准并按目标根目录分组派发更新（Git 仓库默认独立工作树，非 Git 文档根使用 SHA-256 快照核验），空闲时可安全合并工作树。
+- **[文档与技能改进](docs/insights.zh-CN.md)（需 Relay 0.6.0 或更高版本）** — 无需调用 AI 即可在本地生成 Codex 会话摘要。也可以请 AI 提出修改建议，查看依据后再决定授权哪些改动。
 - **自动数据维护：** 自动归档已完成历史、滚动保留校验备份并监控磁盘余量，同时保护活动任务与既有记录。见[数据维护](docs/data-maintenance.md)。
 
 ## 快速开始
@@ -114,7 +114,8 @@ Intel macOS 与其他 ARM 平台暂不支持。具体能力与版本验证边界
 |---|---|
 | 安装、配置 Windows 或从源码构建 | [安装指南](docs/installation.md)、[Windows](docs/windows.md)、[源码安装](docs/source-install.zh-CN.md)（[English](docs/source-install.md)） |
 | 运行任务、批量提交、远程任务或 Goal 等待 | [使用指南](docs/usage.md)、[命令参考](docs/commands.md)、[Goal 等待](docs/goal-waiting.md)、[远程任务](docs/remote-execution.md) |
-| 监控输出、配置规则或管理 Codex 会话 | [监控与 Web UI](docs/runtime-monitoring.md)、[中途反馈](docs/progress.md)、[Codex 会话](docs/codex-sessions.md)、[工作流洞察](docs/insights.md) |
+| 监控输出、配置规则或管理 Codex 会话 | [监控与 Web UI](docs/runtime-monitoring.md)、[中途反馈](docs/progress.md)、[Codex 会话](docs/codex-sessions.md) |
+| 把 Codex 会话中的经验写入文档或技能 | [文档与技能改进](docs/insights.zh-CN.md)（[English](docs/insights.md)） |
 | 复制现成的测试提示词 | [简体中文提示词](docs/test-prompts.zh-CN.md) · [English prompts](docs/test-prompts.md) |
 | 更新、卸载、备份或排查故障 | [更新指南](docs/updating.md)、[卸载指南](docs/uninstalling.md)、[数据维护](docs/data-maintenance.md)、[故障排查](docs/troubleshooting.md) |
 | 查看支持边界、实施进度或变更记录 | [功能说明](docs/features.md)、[当前限制](docs/limitations.md)、[实施状态](docs/IMPLEMENTATION_STATUS.md)、[实测记录](docs/live-e2e.md)、[路线图](docs/TODO.md)、[变更记录](CHANGELOG.md) |
