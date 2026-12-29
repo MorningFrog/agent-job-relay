@@ -1326,4 +1326,5 @@ export default {
   "This folder is disabled or no longer listed. Adjust the destination or enable the folder before reviewing edits.": "此目录已停用或已移除。核对修改前，请调整目标目录，或在目录管理中启用它。",
   "This suggestion changed in another review. Your last action was not applied. Check the latest version first.": "这条建议已有更新，此次操作未生效。请先核对最新版本。",
   "A folder is no longer listed. Add it again or adjust the suggestion’s destination.": "有目录已被移除。请重新添加，或调整建议的目标目录。",
+  "{effort} (unavailable)": "{effort}（不可用）",
 };

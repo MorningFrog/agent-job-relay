@@ -194,7 +194,9 @@ function Conditions({ form, patch, simple }) {
 function initialForm(rule, template, session, targets, t) {
   if (rule) {
     const legacy = rule.include_project == null && !rule.target_ids.length;
-    return { ...policyToForm(rule), include_project: rule.include_project ?? legacy,
+    const saved = policyToForm(rule);
+    if (saved.steering_patterns && !saved.min_steering_matches) saved.min_steering_matches = "1";
+    return { ...saved, include_project: rule.include_project ?? legacy,
       target_ids: legacy ? targets.filter(item => item.enabled && item.kind !== "project").map(item => item.id) : rule.target_ids };
   }
   const form = { ...emptyPolicyForm(), name: t(template.title), ...template.fields, include_project: true };

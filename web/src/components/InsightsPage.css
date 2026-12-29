@@ -184,7 +184,7 @@
 .rv .rv-search input:placeholder-shown { padding-right: 10px }
 .rv .rv-search input::-webkit-search-cancel-button { display: none }
 .rv .rv-search .rv-link { position: absolute; right: 10px }
-.rv-sessions { max-height: min(54vh, 550px); overflow-y: auto; scrollbar-width: thin; padding: 4px; margin: -4px }
+.rv-sessions { padding: 4px; margin: -4px }
 .rv .rv-session {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 17px;
@@ -308,7 +308,7 @@ body:has(.rv-dialog[open]) { overflow: hidden }
   .rv .rv-bar { align-items: flex-end; flex-direction: column-reverse; gap: 0 }
   .rv .rv-tabs { width: 100%; gap: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)) }
   .rv .rv-tabs button { font-size: 13px; padding: 10px 5px }
-  .rv .rv-folders { margin-bottom: 0; min-height: 33px; padding: 5px 12px }
+  .rv .rv-folders { align-self: flex-end; margin-bottom: 0; min-height: 33px; padding: 5px 12px }
 }
 @media (max-width: 790px) {
   .rv .rv-picker { display: block }
@@ -323,7 +323,6 @@ body:has(.rv-dialog[open]) { overflow: hidden }
   .rv .rv-bar { margin-bottom: 14px }
   .rv .rv-stack { gap: 14px }
   .rv .rv-batch { padding: 9px 12px; top: 0 }
-  .rv .rv-sessions { max-height: min(43dvh, 410px) }
 }
 @media (max-width: 570px) {
   .improvements-header { margin-bottom: 6px }
@@ -341,7 +340,8 @@ body:has(.rv-dialog[open]) { overflow: hidden }
   .rv .rv-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); background: #edeef5; border-radius: 10px; padding: 4px }
   .rv .rv-tabs button { padding: 8px 3px; margin: 0; border: none; min-height: 40px; border-radius: 7px }
   .rv .rv-tabs button[aria-selected="true"] { background: white; box-shadow: 0 1px 4px #27244418 }
-  .rv .rv-bar { border: none; gap: 8px }
+  .rv .rv-bar { border: none; gap: 4px }
+  .rv .rv-folders { border-color: transparent; padding-inline: 4px; color: var(--accent) }
   .rv .rv-picker .rv-session-list, .rv .rv-session-actions { padding: 14px }
   .rv .rv-action-option { display: flex; padding: 12px }
   .rv .rv-action-symbol { display: none }
@@ -356,4 +356,8 @@ body:has(.rv-dialog[open]) { overflow: hidden }
   .rv .rv-folder { padding: 9px }
   .rv .rv-diff pre { font-size: 12px }
   .rv input:not([type="checkbox"]), .rv textarea, .rv select { font-size: 16px }
+}
+@media (max-height: 510px) {
+  .rv .rv-dialog[open] { display: block; overflow-y: auto; overscroll-behavior: contain }
+  .rv .rv-dialog-body { overflow-y: visible }
 }

@@ -122,7 +122,8 @@ export function ModelPicker({ model: m, onChange }) {
       <summary>{t("Model options")}{m.edit && " · " + permissionName(m.tool.tool, m.permission, t)}</summary>
       <div className="rv-fields">
         {(!!m.selected.efforts?.length || !m.effortOk) && <label>{t("Reasoning effort")}
-          <select value={m.effortOk ? m.effort : ""} onChange={e => choose("effort", e)}>
+          <select value={m.effort} onChange={e => choose("effort", e)}>
+            {!m.effortOk && <option value={m.effort} disabled>{t("{effort} (unavailable)", { effort: m.effort })}</option>}
             <option value="">{t("Model default")}</option>
             {m.selected.efforts?.map(e => <option key={e}>{e}</option>)}
           </select>

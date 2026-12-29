@@ -69,7 +69,7 @@ export function EditReview({ ids }) {
     ? t("Edit original files directly") : t("Edit in a separate worktree");
   return <Dialog title={t("Review edits")} wide busy={action.busy} footer={<>
     {review.data && <div className="rv-confirm-meta">
-      <strong>{model.ready ? model.target.model + " · " + permissionName(model.target.tool, model.permission, t) : t("Choose an available tool and model.")}</strong>
+      <strong>{model.ready ? toolName(model.target.tool, t) + " · " + model.target.model + " · " + permissionName(model.target.tool, model.permission, t) : t("Choose an available tool and model.")}</strong>
       <span>{t("Independent copies {copies} · Original folders {direct}", { direct, copies })} · {t("May use quota")}</span>
       {extra && model.ready && granted !== stamp && <JumpLink target={confirmation}>{t("Review and authorize these settings")}</JumpLink>}
     </div>}
@@ -77,7 +77,10 @@ export function EditReview({ ids }) {
       {action.busy ? t("Submitting…") : button}
     </button>
   </>}>
-    <p>{t("Confirming accepts these suggestions and starts one AI task per folder. Cancel to leave suggestions and files as they are.")}</p>
+    <div className="rv-note rv-stack tight">
+      <p>{t("Confirming accepts these suggestions and starts one AI task per folder. Cancel to leave suggestions and files as they are.")}</p>
+      <p>{t("AI receives the suggestions, reasons, file paths and your instructions. It may read project content and use quota for each task. File checks detect unexpected changes after editing and cannot prevent every write.")}</p>
+    </div>
     <QueryState query={review}>{t("Checking folders and files…")}</QueryState>
     {missing && <p role="alert" className="rv-note warn">{t("A folder is no longer listed. Add it again or adjust the suggestion’s destination.")}</p>}
     {(review.error || missing) && <button type="button" className="rv-link" onClick={() => show(Directories, { onRefresh: reload })}>{t("Manage folders")}</button>}
@@ -98,7 +101,6 @@ export function EditReview({ ids }) {
         setGranted(null);
         setChosen(chosen.filter(id => !removed.includes(id)));
       }} />
-      <p className="rv-muted">{t("AI receives the suggestions, reasons, file paths and your instructions. It may read project content and use quota for each task. File checks detect unexpected changes after editing and cannot prevent every write.")}</p>
       <details><summary>{t("Additional instructions, time limit and Git options")}</summary>
         <div className="rv-stack">
           <label>{t("Instructions for all folders (optional)")}

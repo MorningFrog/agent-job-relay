@@ -719,3 +719,56 @@ test("saved automation shows the real AI scope and distinguishes legacy defaults
   assert.doesNotMatch(local, /test-model|20%/);
   assert.match(local, /不消耗额度/);
 });
+
+test("a saved effort the tool no longer supports has an explicit way back to its default", async () => {
+  const { Desk } = await server.ssrLoadModule("/src/components/improvements/Shared.jsx");
+  const { ModelPicker } = await server.ssrLoadModule("/src/components/improvements/Model.jsx");
+  const tool = { instance: "on-device", tool: "codex" };
+  const selected = { id: "local-model", efforts: [] };
+  const model = { tool, selected, model: selected.id, installations: [tool], models: [selected], effortOk: false, effort: "unsupported" };
+  const html = renderToStaticMarkup(React.createElement(Desk.Provider, { value: {} }, React.createElement(ModelPicker, { model })), "en");
+  const effort = html.match(/Reasoning effort<select[^>]*>(.*?)<\/select>/)?.[1];
+  assert.ok(effort?.includes("unsupported"));
+  assert.match(effort, /<option[^>]*selected=""[^>]*>[^<]*unsupported/);
+  assert.match(effort, /<option value="">Model default<\/option>/);
+});
+
+test("review labels the actual write location of each folder in both edit modes", async () => {
+  const { EditLocations } = await server.ssrLoadModule("/src/components/improvements/EditReview.jsx");
+  const groups = [
+    { target_root: "/project", is_git_repo: true, suggestions: [{ id: "a", title: "Tests", paths: ["AGENTS.md"], change: "add <script>" }] },
+    { target_root: "/shared", is_git_repo: false, suggestions: [{ id: "b", title: "Setup", paths: ["SKILL.md"], change: "check output" }] },
+  ];
+  const render = (mode, lang) => renderToStaticMarkup(React.createElement(EditLocations, { groups, mode }), lang);
+  const [git, plain] = render("isolated", "en").split("</article>");
+  assert.match(git, /Independent Git copy.*\/project.*AGENTS\.md.*&lt;script&gt;/);
+  assert.match(plain, /Edits original files.*\/shared.*SKILL\.md/);
+  const both = render("workspace-edit", "zh-CN");
+  assert.equal(both.split(translator("zh-CN")("Edits original files")).length - 1, 2);
+  assert.ok(!both.includes("Git 独立副本"));
+});
+
+test("reviewed diffs distinguish real additions and deletions from headers, escape control characters and preserve text", async () => {
+  const { FileDiff } = await server.ssrLoadModule("/src/components/improvements/Changes.jsx");
+  const file = { path: "测试.md", diff: "--- a/测试.md\n+++ b/测试.md\n@@ -1 +1,2 @@\n--- old\n+++ new\n+<script>\u202eabc\n" };
+  const html = renderToStaticMarkup(React.createElement(FileDiff, { file }));
+  assert.match(html, /测试\.md.*\+2.*−1/);
+  assert.ok(html.includes("--- old") && html.includes("+++ new"));
+  assert.ok(html.includes("&lt;script&gt;\\u202eabc"));
+  assert.ok(!html.includes("--- a/测试.md") && !html.includes("\u202e"));
+});
+
+test("rule previews disclose the actual scope, shared cooldown, sensitive inputs and quota limits", async () => {
+  const { RuleSummary } = await server.ssrLoadModule("/src/components/improvements/Rules.jsx");
+  const rule = { scope_mode: "allowlist", scope_paths: ["/project"], action_mode: "digest_only",
+    triggers: { schedule_interval_min: 1440, min_new_turns: 1 }, cooldown_sec: 48 * 3600 };
+  const render = (patch, lang) => renderToStaticMarkup(React.createElement(RuleSummary, {
+    rule: { ...rule, ...patch }, targets: [{ id: "docs", enabled: true, root_path: "/shared" }],
+  }), lang);
+  const local = render({}, "en");
+  assert.match(local, /\/project.*48 h.*No AI or quota used/);
+  assert.ok(!local.includes("/shared"));
+  const ai = render({ action_mode: "auto_distill", include_project: false, target_ids: ["docs"], max_runs_per_day: 3, min_quota_pct: 30,
+    distill_target: { target: { tool: "agy", model: "local-model" } } }, "zh-CN");
+  for (const value of ["/project", "48 小时", "local-model", "24 小时", "3", "30%", "/shared", "忽略"]) assert.ok(ai.includes(value));
+});
