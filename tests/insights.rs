@@ -21,6 +21,10 @@ async fn call_insights(r: &Rig, op: Operation) -> Value {
     r.call(Request::Insights { payload }).await
 }
 
+async fn panel(r: &Rig, payload: Value) -> Value {
+    r.call(Request::Insights { payload }).await
+}
+
 fn git_init(dir: &Path) {
     for args in [
         vec!["init", "-q"],
@@ -219,6 +223,52 @@ echo '{{"event":"result","result":{{"status":"SUCCESS","response":"applied","con
         .unwrap();
     assert_eq!(mcp_pol["count"], 0);
 
+    let analyses = panel(
+        &r,
+        json!({"op":"browse","page":{"section":"analyses","id":digest.id}}),
+    )
+    .await;
+    assert_eq!(
+        analyses["items"][0]["outcome"]["created"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+    let first = panel(
+        &r,
+        json!({"op":"browse","page":{"section":"suggestions","status":"pending"},"limit":1}),
+    )
+    .await;
+    assert_eq!(first["total"], 2);
+    let second = panel(&r, json!({"op":"browse","page":{"section":"suggestions","status":"pending"},"offset":1,"limit":1})).await;
+    assert_ne!(first["items"][0]["id"], second["items"][0]["id"]);
+    call_insights(
+        &r,
+        Operation::SetProposalStatus {
+            id: first["items"][0]["id"].as_str().unwrap().to_owned(),
+            status: ProposalStatus::Approved,
+            reason: None,
+            suppress_days: None,
+        },
+    )
+    .await;
+    assert_eq!(
+        call_insights(&r, Operation::Summary).await["pending_count"],
+        1
+    );
+    let pending = panel(
+        &r,
+        json!({"op":"browse","page":{"section":"suggestions","status":"pending"}}),
+    )
+    .await;
+    assert_eq!(pending["total"], 1);
+    assert_eq!(pending["items"][0]["id"], second["items"][0]["id"]);
+    assert_eq!(
+        fs::read_to_string(docs_canon.join("AGENTS.md")).unwrap(),
+        "# Workspace Rules\n"
+    );
+
     // 6. Preview unified dispatch grouping across Git skill root + non-Git doc root.
     let pids: Vec<String> = proposals
         .iter()
@@ -319,6 +369,22 @@ echo '{{"event":"result","result":{{"status":"SUCCESS","response":"applied","con
         fs::read_to_string(skills_canon.join("adaptive-planning/SKILL.md")).unwrap();
     assert!(!skills_before.contains("Periodically archive completed TODO entries."));
 
+    let inbox = panel(&r, json!({"op":"workspace"})).await;
+    let changes = panel(&r, json!({"op":"browse","page":{"section":"changes"}})).await;
+    assert_eq!(changes["total"], 2);
+    let waiting = panel(
+        &r,
+        json!({"op":"browse","page":{"section":"changes","state":"ready"}}),
+    )
+    .await;
+    assert_eq!(waiting["total"], 1);
+    assert_eq!(waiting["total"], inbox["ready_count"]);
+    assert_eq!(waiting["items"][0]["target_root"], json!(skills_canon));
+    assert_eq!(
+        waiting["items"][0]["changed_files"],
+        json!(["adaptive-planning/SKILL.md"])
+    );
+
     // 8. Explicitly merge from isolated worktree back into skills repo.
     let merge_res = call_insights(
         &r,
@@ -343,6 +409,14 @@ echo '{{"event":"result","result":{{"status":"SUCCESS","response":"applied","con
         after_prop["proposal"]["status"],
         ProposalStatus::Merged.as_str()
     );
+
+    let merged = panel(
+        &r,
+        json!({"op":"browse","page":{"section":"changes","state":"merged"}}),
+    )
+    .await;
+    assert_eq!(merged["total"], 1);
+    assert_eq!(panel(&r, json!({"op":"workspace"})).await["ready_count"], 0);
 
     // 9. Verify backup restore fences any in-flight distilling digest.
     let in_flight = store

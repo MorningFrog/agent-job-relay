@@ -2,6 +2,7 @@
 //! ledger, and AI-delegation-backed approval and worktree-merge workflows.
 mod analysis;
 pub mod api;
+pub mod browse;
 pub mod dispatch;
 pub mod extractor;
 pub mod merge;

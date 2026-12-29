@@ -27,6 +27,13 @@ pub struct PolicyQuery {
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Operation {
     Overview,
+    Workspace,
+    Browse {
+        page: browse::Page,
+        #[serde(default)]
+        offset: u32,
+        limit: Option<u32>,
+    },
     Summary,
     ListProposals {
         #[serde(default)]
@@ -128,6 +135,25 @@ pub enum Operation {
 
 pub async fn handle(store: &Store, op: Operation) -> Result<Value> {
     match op {
+        Operation::Workspace => {
+            analysis::reconcile(store).await?;
+            dispatch::reconcile_dispatches(store).await?;
+            let connected = store.codex_rpc.lock().ok().is_some_and(|g| g.is_some());
+            store
+                .read(move |db| browse::workspace(&*db.transaction()?, connected))
+                .await
+        }
+        Operation::Browse {
+            page,
+            offset,
+            limit,
+        } => {
+            store
+                .read(move |db| {
+                    browse::browse(&*db.transaction()?, page, offset, limit.unwrap_or(12))
+                })
+                .await
+        }
         Operation::Overview => {
             // Reconcile any finished distillations/dispatches opportunistically on overview load.
             let _ = analysis::reconcile(store).await;
