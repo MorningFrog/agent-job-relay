@@ -76,6 +76,14 @@ pub enum Operation {
         #[serde(default)]
         limit: Option<u32>,
     },
+    PreviewMerge {
+        id: String,
+    },
+    MergeReviewed {
+        id: String,
+        review: String,
+        keep_worktree: bool,
+    },
     MergeWorktree {
         id: String,
         #[serde(default)]
@@ -247,6 +255,11 @@ pub async fn handle(store: &Store, op: Operation) -> Result<Value> {
             reason,
             suppress_days,
         } => {
+            let _guard = if status == ProposalStatus::Superseded {
+                Some(merge::MERGE_LOCK.lock().await)
+            } else {
+                None
+            };
             let prop = store
                 .call(move |db| {
                     let tx =
@@ -281,6 +294,12 @@ pub async fn handle(store: &Store, op: Operation) -> Result<Value> {
                 .await?;
             Ok(json!({"dispatches": rows}))
         }
+        Operation::PreviewMerge { id } => merge::preview(store, &id).await,
+        Operation::MergeReviewed {
+            id,
+            review,
+            keep_worktree,
+        } => merge::apply(store, &id, keep_worktree, Some(&review)).await,
         Operation::MergeWorktree { id, keep_worktree } => {
             merge::merge_from_worktree(store, &id, keep_worktree).await
         }

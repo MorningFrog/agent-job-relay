@@ -10,21 +10,45 @@ use std::{
     process::Stdio,
     time::Duration,
 };
-use tokio::io::AsyncWriteExt;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+// Serialize merges issued through the daemon, including from other viewers.
+pub(super) static MERGE_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+const REVIEW_BYTES: usize = 512 * 1024;
+
+async fn bounded(mut stream: impl tokio::io::AsyncRead + Unpin) -> Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    (&mut stream)
+        .take(REVIEW_BYTES as u64 + 1)
+        .read_to_end(&mut bytes)
+        .await?;
+    ensure!(
+        bytes.len() <= REVIEW_BYTES,
+        "changes exceed the 512 KiB review limit"
+    );
+    Ok(bytes)
+}
 
 async fn run_git(cwd: &Path, args: &[&str], stdin_bytes: Option<&[u8]>) -> Result<String> {
     let mut cmd = tokio::process::Command::new("git");
-    cmd.args(["--no-optional-locks", "-c", "core.fsmonitor=false"])
-        .args(args)
-        .current_dir(cwd)
-        .stdin(if stdin_bytes.is_some() {
-            Stdio::piped()
-        } else {
-            Stdio::null()
-        })
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .kill_on_drop(true);
+    cmd.args([
+        "--no-optional-locks",
+        "--literal-pathspecs",
+        "-c",
+        "core.fsmonitor=false",
+        "-c",
+        "core.quotePath=false",
+    ])
+    .args(args)
+    .current_dir(cwd)
+    .stdin(if stdin_bytes.is_some() {
+        Stdio::piped()
+    } else {
+        Stdio::null()
+    })
+    .stdout(Stdio::piped())
+    .stderr(Stdio::piped())
+    .kill_on_drop(true);
     for var in [
         "GIT_DIR",
         "GIT_WORK_TREE",
@@ -35,20 +59,32 @@ async fn run_git(cwd: &Path, args: &[&str], stdin_bytes: Option<&[u8]>) -> Resul
     }
     tokio::time::timeout(Duration::from_secs(15), async {
         let mut child = cmd.spawn().context("cannot spawn git")?;
-        if let Some(bytes) = stdin_bytes
-            && let Some(mut stdin) = child.stdin.take()
-        {
-            stdin.write_all(bytes).await?;
-            stdin.shutdown().await?;
-        }
-        let out = child.wait_with_output().await?;
+        let stdout = child.stdout.take().context("Git stdout unavailable")?;
+        let stderr = child.stderr.take().context("Git stderr unavailable")?;
+        let stdin = child.stdin.take();
+        let send = async {
+            if let (Some(mut stdin), Some(bytes)) = (stdin, stdin_bytes) {
+                stdin.write_all(bytes).await?;
+                stdin.shutdown().await?;
+            }
+            Ok::<_, anyhow::Error>(())
+        };
+        let (status, stdout, stderr, ()) = tokio::try_join!(
+            async { Ok::<_, anyhow::Error>(child.wait().await?) },
+            bounded(stdout),
+            bounded(stderr),
+            send
+        )?;
         ensure!(
-            out.status.success(),
+            status.success() || (args.contains(&"--no-index") && status.code() == Some(1)),
             "git {} failed: {}",
-            args.join(" "),
-            String::from_utf8_lossy(&out.stderr).trim()
+            args[0],
+            String::from_utf8_lossy(&stderr)
+                .chars()
+                .take(600)
+                .collect::<String>()
         );
-        Ok::<_, anyhow::Error>(String::from_utf8_lossy(&out.stdout).into_owned())
+        String::from_utf8(stdout).context("changes contain non-UTF-8 text")
     })
     .await?
 }
@@ -62,7 +98,7 @@ async fn ensure_no_active_codex_turn(store: &Store, target_root: &Path) -> Resul
     store
         .read(move |db| {
             let mut stmt = db.prepare(
-                "SELECT thread_id, cwd, state FROM codex_sessions WHERE state='active' OR last_turn_status='inProgress'",
+                "SELECT thread_id, cwd, state FROM codex_sessions WHERE state IN ('active','running') OR last_turn_status='inProgress'",
             )?;
             for row in stmt.query_map([], |r| {
                 Ok((
@@ -89,194 +125,355 @@ async fn ensure_no_active_codex_turn(store: &Store, target_root: &Path) -> Resul
         .await
 }
 
-/// Apply changes produced in an isolated AI delegation worktree into the clean,
-/// idle main repository working tree, and optionally remove the detached worktree.
-pub async fn merge_from_worktree(
-    store: &Store,
-    proposal_or_dispatch_id: &str,
-    keep_worktree: bool,
-) -> Result<Value> {
-    crate::core::validate_id(proposal_or_dispatch_id)?;
-    let lookup = proposal_or_dispatch_id.to_owned();
-    let (target_root, worktree_path, base_commit, apply_job_id, allowed_paths) = store
-        .read(move |db| {
-            let prop = if let Some(p) = store::get_proposal(db, &lookup)? {
-                p
-            } else if let Some(d) = store::get_dispatch(db, &lookup)? {
-                d.group_jobs
-                    .iter()
-                    .find_map(|g| {
-                        g.proposal_ids.first().and_then(|pid| {
-                            store::get_proposal(db, pid)
-                                .ok()
-                                .flatten()
-                                .filter(|p| p.status == ProposalStatus::AppliedInWorktree)
-                        })
-                    })
-                    .context("no applied_in_worktree proposal found in this dispatch")?
-            } else {
-                anyhow::bail!("proposal or dispatch {lookup} not found");
-            };
-            ensure!(
-                prop.status == ProposalStatus::AppliedInWorktree,
-                "proposal {} is in status {}; expected applied_in_worktree",
-                prop.id,
-                prop.status.as_str()
-            );
-            let wt = prop
-                .worktree_path
-                .clone()
-                .context("proposal has no recorded worktree_path")?;
-            let job_id = prop
-                .apply_job_id
-                .clone()
-                .context("proposal has no recorded apply_job_id")?;
-            let job = crate::storage::read_job(db, &job_id)?;
-            let base = job
-                .ai
-                .as_ref()
-                .and_then(|a| a["result"]["base_commit"].as_str())
-                .map(String::from)
-                .context("missing recorded base_commit on apply job")?;
-            let mut all_paths = Vec::new();
-            let mut stmt = db.prepare(
-                "SELECT target_paths_json FROM insight_proposals WHERE worktree_path=? AND status='applied_in_worktree'",
-            )?;
-            for row in stmt.query_map([&wt], |r| r.get::<_, String>(0))? {
-                let ps: Vec<String> = serde_json::from_str(&row?)?;
-                for p in ps {
-                    if !all_paths.contains(&p) {
-                        all_paths.push(p);
-                    }
-                }
-            }
-            Ok((prop.target_root, wt, base, job_id, all_paths))
-        })
-        .await?;
+#[derive(Serialize)]
+struct Worktree {
+    target_root: String,
+    worktree_path: String,
+    base: String,
+    apply_job_id: String,
+    suggestions: Vec<Value>,
+    allowed_paths: Vec<String>,
+}
 
-    let root_path = normalize_root_path(Path::new(&target_root))?;
-    let wt_path = normalize_root_path(Path::new(&worktree_path))?;
+fn lookup(db: &rusqlite::Connection, id: &str) -> Result<Worktree> {
+    let prop = if let Some(p) = store::get_proposal(db, id)? {
+        p
+    } else {
+        let d = store::get_dispatch(db, id)?.context("suggestion or edit record not found")?;
+        d.group_jobs
+            .iter()
+            .flat_map(|g| &g.proposal_ids)
+            .filter_map(|id| store::get_proposal(db, id).ok().flatten())
+            .find(|p| p.status == ProposalStatus::AppliedInWorktree)
+            .context("no changes awaiting merge in this batch")?
+    };
     ensure!(
-        root_path != wt_path,
-        "worktree path cannot equal target root"
+        prop.status == ProposalStatus::AppliedInWorktree,
+        "suggestion is not awaiting merge"
     );
-
-    // 1. Verify common Git repository identity.
-    let root_common = run_git(
-        &root_path,
-        &["rev-parse", "--path-format=absolute", "--git-common-dir"],
-        None,
-    )
-    .await?;
-    let wt_common = run_git(
-        &wt_path,
-        &["rev-parse", "--path-format=absolute", "--git-common-dir"],
-        None,
-    )
-    .await?;
+    let worktree_path = prop.worktree_path.context("missing worktree")?;
+    let apply_job_id = prop.apply_job_id.context("missing edit task")?;
+    let job = crate::storage::read_job(db, &apply_job_id)?;
+    let ai = job.ai.context("missing edit result")?;
+    let base = ai["result"]["base_commit"]
+        .as_str()
+        .context("missing Git base")?
+        .to_owned();
+    let crate::core::CommandSpec::Agent { task } = job.command else {
+        anyhow::bail!("missing edit authorization")
+    };
     ensure!(
-        root_common.trim() == wt_common.trim(),
+        job.status == crate::core::JobState::Completed
+            && ai["result"]["success"] == true
+            && task.user_authorized
+            && task.mode == crate::ai::Mode::Isolated
+            && job.cwd == Path::new(&prop.target_root)
+            && ai["target"]["worktree"] == worktree_path
+            && matches!(base.len(), 40 | 64)
+            && base.bytes().all(|b| b.is_ascii_hexdigit()),
+        "could not verify the original worktree"
+    );
+    let mut allowed_paths = Vec::new();
+    let mut suggestions = Vec::new();
+    let mut stmt = db.prepare(
+        "SELECT id,title,target_paths_json,apply_job_id,target_root FROM insight_proposals
+        WHERE worktree_path=? AND status='applied_in_worktree' ORDER BY id",
+    )?;
+    let mut rows = stmt.query([&worktree_path])?;
+    while let Some(row) = rows.next()? {
+        ensure!(
+            row.get::<_, String>(3)? == apply_job_id
+                && row.get::<_, String>(4)? == prop.target_root,
+            "inconsistent worktree ownership"
+        );
+        let paths: Vec<String> = serde_json::from_str(&row.get::<_, String>(2)?)?;
+        suggestions.push(
+            json!({"id":row.get::<_,String>(0)?, "title":row.get::<_,String>(1)?, "paths":paths}),
+        );
+        for path in paths {
+            ensure!(
+                task.write_paths.contains(&path),
+                "path was not authorized for this task"
+            );
+            if !allowed_paths.contains(&path) {
+                allowed_paths.push(path);
+            }
+        }
+    }
+    Ok(Worktree {
+        target_root: prop.target_root,
+        worktree_path,
+        apply_job_id,
+        base,
+        suggestions,
+        allowed_paths,
+    })
+}
+
+#[derive(Serialize, PartialEq)]
+struct FileDiff {
+    path: String,
+    diff: String,
+    new_file: bool,
+}
+
+async fn changed_paths(dir: &Path, args: &[&str]) -> Result<Vec<String>> {
+    Ok(run_git(dir, args, None)
+        .await?
+        .split_terminator('\0')
+        .map(String::from)
+        .collect())
+}
+
+async fn collect_files(scope: &Worktree, applied: bool) -> Result<Vec<FileDiff>> {
+    let wt = Path::new(&scope.worktree_path);
+    let root = Path::new(&scope.target_root);
+    let mut paths = changed_paths(
+        wt,
+        &[
+            "diff",
+            "--no-renames",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--name-only",
+            "-z",
+            &scope.base,
+            "--",
+        ],
+    )
+    .await?;
+    let untracked =
+        changed_paths(wt, &["ls-files", "--others", "--exclude-standard", "-z"]).await?;
+    paths.extend(untracked.iter().cloned());
+    paths.sort();
+    paths.dedup();
+    ensure!(!paths.is_empty(), "worktree contains no changes to merge");
+    ensure!(
+        paths.iter().all(|p| scope.allowed_paths.contains(p)),
+        "worktree contains changes outside the authorized files"
+    );
+    let mut total = 0;
+    let mut files = Vec::new();
+    for path in paths {
+        validate_edit_path(root, &path)?;
+        validate_edit_path(wt, &path)?;
+        let new_file = untracked.contains(&path);
+        let mut args = vec![
+            "diff",
+            "--binary",
+            "--no-renames",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--no-color",
+            "--src-prefix=a/",
+            "--dst-prefix=b/",
+            "--full-index",
+        ];
+        if new_file {
+            ensure!(
+                applied || !root.join(&path).try_exists()?,
+                "refusing to overwrite existing untracked file: {path}"
+            );
+            args.extend(["--no-index", "--", "/dev/null", &path]);
+        } else {
+            args.extend([&scope.base, "--", &path]);
+        }
+        let diff = run_git(wt, &args, None).await?;
+        ensure!(
+            diff.starts_with("diff --git ")
+                && !diff.lines().any(|line| line == "GIT binary patch"
+                    || line.starts_with("new file mode 12")
+                    || line.starts_with("new file mode 16")),
+            "cannot preview this binary or special file: {path}"
+        );
+        total += diff.len();
+        ensure!(
+            total <= REVIEW_BYTES,
+            "changes exceed the 512 KiB review limit"
+        );
+        files.push(FileDiff {
+            path,
+            diff,
+            new_file,
+        });
+    }
+    Ok(files)
+}
+
+#[derive(Serialize)]
+struct Review {
+    #[serde(flatten)]
+    scope: Worktree,
+    target_head: String,
+    worktree_head: String,
+    files: Vec<FileDiff>,
+}
+
+impl Review {
+    fn patch(&self) -> String {
+        self.files.iter().map(|f| f.diff.as_str()).collect()
+    }
+    fn stamp(&self) -> Result<String> {
+        Ok(crate::archive::hash(&serde_json::to_vec(self)?))
+    }
+}
+
+async fn head(path: &Path) -> Result<String> {
+    Ok(run_git(path, &["rev-parse", "--verify", "HEAD"], None)
+        .await?
+        .trim()
+        .to_owned())
+}
+
+async fn inspect(store: &Store, id: &str) -> Result<Review> {
+    crate::core::validate_id(id)?;
+    let id = id.to_owned();
+    let scope = store
+        .read(move |db| lookup(&*db.transaction()?, &id))
+        .await?;
+    let root = normalize_root_path(Path::new(&scope.target_root))?;
+    let wt = normalize_root_path(Path::new(&scope.worktree_path))?;
+    ensure!(
+        root != wt
+            && root == Path::new(&scope.target_root)
+            && wt == Path::new(&scope.worktree_path),
+        "worktree or target path changed"
+    );
+    let common = ["rev-parse", "--path-format=absolute", "--git-common-dir"];
+    ensure!(
+        run_git(&root, &common, None).await?.trim() == run_git(&wt, &common, None).await?.trim(),
         "worktree does not belong to target repository"
     );
-
-    // 2. Refuse if target working tree is dirty.
-    let porcelain = run_git(&root_path, &["status", "--porcelain"], None).await?;
     ensure!(
-        porcelain.trim().is_empty(),
-        "refusing merge: target repository {} has uncommitted changes",
-        root_path.display()
+        run_git(
+            &root,
+            &["status", "--porcelain", "--untracked-files=all"],
+            None
+        )
+        .await?
+        .is_empty(),
+        "refusing merge: target repository has uncommitted changes"
     );
-
-    // 3. Refuse if any active Codex session holds an overlapping workspace.
-    ensure_no_active_codex_turn(store, &root_path).await?;
-
-    // 4. Compute exact diff from base_commit inside the worktree (covering committed + uncommitted edits).
-    let wt_head = run_git(&wt_path, &["rev-parse", "--verify", "HEAD"], None).await?;
-    let wt_head = wt_head.trim().to_owned();
-
-    // Check untracked files in worktree within allowed_paths as well.
-    let untracked_raw = run_git(
-        &wt_path,
-        &["ls-files", "--others", "--exclude-standard", "-z"],
-        None,
+    ensure_no_active_codex_turn(store, &root).await?;
+    ensure_no_active_codex_turn(store, &wt).await?;
+    let files = collect_files(&scope, false).await?;
+    let review = Review {
+        scope,
+        files,
+        target_head: head(&root).await?,
+        worktree_head: head(&wt).await?,
+    };
+    run_git(
+        &root,
+        &["apply", "--check", "--whitespace=nowarn"],
+        Some(review.patch().as_bytes()),
     )
     .await?;
-    let untracked: Vec<String> = untracked_raw
-        .split('\0')
-        .filter(|s| !s.is_empty())
-        .map(String::from)
-        .collect();
-    for u in &untracked {
-        ensure!(
-            allowed_paths.contains(u),
-            "worktree contains unauthorized untracked file: {u}"
-        );
-    }
+    Ok(review)
+}
 
-    let mut diff_args: Vec<&str> = vec!["diff", "--binary", &base_commit, "--"];
-    for p in &allowed_paths {
-        diff_args.push(p.as_str());
-    }
-    let patch = run_git(&wt_path, &diff_args, None).await?;
-    ensure!(
-        !patch.trim().is_empty() || !untracked.is_empty(),
-        "worktree contains no changes to merge for authorized paths"
-    );
+pub(super) async fn preview(store: &Store, id: &str) -> Result<Value> {
+    let review = inspect(store, id).await?;
+    let mut value = serde_json::to_value(&review)?;
+    value["review"] = json!(review.stamp()?);
+    Ok(value)
+}
 
-    // 5. Dry-run patch check first, then apply cleanly to target_root.
-    if !patch.trim().is_empty() {
-        run_git(&root_path, &["apply", "--check"], Some(patch.as_bytes())).await?;
-        run_git(&root_path, &["apply"], Some(patch.as_bytes())).await?;
-    }
-    for rel in &untracked {
-        let src = wt_path.join(rel);
-        let dst = root_path.join(rel);
-        ensure!(
-            !dst.exists(),
-            "refusing to overwrite existing untracked file: {rel}"
-        );
-        if let Some(parent) = dst.parent() {
-            std::fs::create_dir_all(parent)?;
-        }
-        std::fs::copy(&src, &dst)?;
-    }
+pub async fn merge_from_worktree(store: &Store, id: &str, keep_worktree: bool) -> Result<Value> {
+    apply(store, id, keep_worktree, None).await
+}
 
-    // 6. Optionally remove the detached worktree after successful application.
-    let mut worktree_removed = false;
-    if !keep_worktree {
-        let wt_str = wt_path.to_string_lossy().into_owned();
-        if run_git(
-            &root_path,
-            &["worktree", "remove", "--force", &wt_str],
+async fn removable(review: &Review) -> Result<bool> {
+    let wt = Path::new(&review.scope.worktree_path);
+    // A user may have staged other work or created ignored files in the copy.
+    // Keep it if there is anything the displayed patch does not describe.
+    if head(wt).await? != review.worktree_head
+        || !run_git(
+            wt,
+            &[
+                "ls-files",
+                "--others",
+                "--ignored",
+                "--exclude-standard",
+                "-z",
+            ],
             None,
         )
-        .await
-        .is_ok()
-        {
-            worktree_removed = true;
-        }
+        .await?
+        .is_empty()
+        || !run_git(
+            wt,
+            &[
+                "diff",
+                "--cached",
+                "--no-ext-diff",
+                "--no-textconv",
+                "--name-only",
+                "-z",
+                "HEAD",
+            ],
+            None,
+        )
+        .await?
+        .is_empty()
+    {
+        return Ok(false);
     }
+    Ok(collect_files(&review.scope, true).await? == review.files)
+}
 
-    // 7. Transition all proposals bound to this worktree to `merged`.
-    let wt_key = worktree_path.clone();
-    let merged_ids = store
+pub(super) async fn apply(
+    store: &Store,
+    id: &str,
+    keep_worktree: bool,
+    expected: Option<&str>,
+) -> Result<Value> {
+    let _guard = MERGE_LOCK.lock().await;
+    let review = inspect(store, id).await?;
+    if let Some(stamp) = expected {
+        ensure!(
+            review.stamp()? == stamp,
+            "changes differ from the preview; review again"
+        );
+    }
+    let scope = &review.scope;
+    let root = Path::new(&scope.target_root);
+    ensure_no_active_codex_turn(store, root).await?;
+    // New files and edits are one checked patch. Never copy an untracked
+    // file after applying the other changes.
+    let patch = review.patch();
+    run_git(
+        root,
+        &["apply", "--whitespace=nowarn"],
+        Some(patch.as_bytes()),
+    )
+    .await?;
+    let wt_key = scope.worktree_path.clone();
+    let merged = store
         .call(move |db| {
             let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
             let ids = store::mark_proposals_merged_for_worktree(&tx, &wt_key)?;
             tx.commit()?;
             Ok(ids)
         })
-        .await?;
-
+        .await
+        .context(
+            "files applied but recording the merge failed; inspect the project before retrying",
+        )?;
+    let removed = !keep_worktree
+        && removable(&review).await.unwrap_or(false)
+        && run_git(
+            root,
+            &["worktree", "remove", "--force", &scope.worktree_path],
+            None,
+        )
+        .await
+        .is_ok();
     Ok(json!({
-        "merged_proposal_ids": merged_ids,
-        "target_root": root_path,
-        "worktree_path": wt_path,
-        "worktree_removed": worktree_removed,
-        "apply_job_id": apply_job_id,
-        "worktree_head": wt_head,
-        "applied_paths": allowed_paths,
-        "untracked_copied": untracked,
+        "merged_proposal_ids":merged, "target_root":root, "worktree_path":scope.worktree_path,
+        "worktree_removed":removed,"apply_job_id":scope.apply_job_id,"worktree_head":review.worktree_head,
+        "applied_paths":review.files.iter().map(|f|&f.path).collect::<Vec<_>>(),
+        "untracked_copied":review.files.iter().filter(|f|f.new_file).map(|f|&f.path).collect::<Vec<_>>(),
     }))
 }
 
@@ -349,7 +546,7 @@ mod tests {
                                 prompt: "Apply approved rule".into(),
                                 mode: crate::ai::Mode::Isolated,
                                 permission: Some(crate::ai::Permission::Edit),
-                                write_paths: vec!["AGENTS.md".into()],
+                                write_paths: vec!["AGENTS.md".into(), "docs/新 文件.md".into()],
                                 ..Default::default()
                             }),
                         },
@@ -376,6 +573,11 @@ mod tests {
                         &tx,
                         &jid,
                         &rid,
+                        "ai_target",
+                        json!({"worktree":wt_s}),
+                    )?;
+                    crate::storage::insert_event(
+                        &tx, &jid, &rid,
                         "ai_result",
                         json!({"success": true, "base_commit": base_c, "changed_files": ["AGENTS.md"]}),
                     )?;
@@ -408,6 +610,13 @@ mod tests {
                         "UPDATE insight_proposals SET status='applied_in_worktree', apply_job_id=?, worktree_path=? WHERE id=?",
                         rusqlite::params![jid, wt_s, pid],
                     )?;
+                    let mut extra = cand;
+                    extra.target_paths = vec!["docs/新 文件.md".into()];
+                    extra.title = "Add testing guide".into();
+                    extra.dedupe_key = compute_dedupe_key(&repo_s, &extra.target_paths, "guide");
+                    let UpsertOutcome::Created(extra_id) = store::upsert_proposal(&tx, &extra)? else { unreachable!() };
+                    tx.execute("UPDATE insight_proposals SET status='applied_in_worktree', apply_job_id=?, worktree_path=? WHERE id=?",
+                        rusqlite::params![jid,wt_s,extra_id])?;
                     tx.commit()?;
                     Ok(pid)
                 }
@@ -443,6 +652,18 @@ mod tests {
             .unwrap_err();
         assert!(err.to_string().contains("active Codex session"));
 
+        store.call(|db| {
+            db.execute("UPDATE codex_sessions SET state='running', last_turn_status=NULL WHERE thread_id='th-busy'", [])?;
+            Ok(())
+        }).await.unwrap();
+        assert!(
+            merge_from_worktree(&store, &prop_id, false)
+                .await
+                .unwrap_err()
+                .to_string()
+                .contains("active Codex session")
+        );
+
         // 3. Clear active session -> merge succeeds cleanly and removes detached worktree.
         store
             .call(|db| {
@@ -454,7 +675,62 @@ mod tests {
             })
             .await
             .unwrap();
-        let res = merge_from_worktree(&store, &prop_id, false).await.unwrap();
+        let preview_request = || {
+            serde_json::from_value::<api::Operation>(json!({"op":"preview_merge","id":prop_id}))
+                .unwrap()
+        };
+        let confirm = |review: &Value| {
+            serde_json::from_value::<api::Operation>(
+                json!({"op":"merge_reviewed","id":prop_id,"review":review,"keep_worktree":false}),
+            )
+            .unwrap()
+        };
+        std::fs::create_dir(wt.join("docs")).unwrap();
+        std::fs::write(wt.join("docs/新 文件.md"), "Run tests.\n").unwrap();
+        let preview = api::handle(&store, preview_request()).await.unwrap();
+        assert_eq!(preview["suggestions"].as_array().unwrap().len(), 2);
+        assert_eq!(preview["files"].as_array().unwrap().len(), 2);
+        assert!(
+            preview["files"][0]["diff"]
+                .as_str()
+                .unwrap()
+                .contains("+- Commit each verifiable stage.")
+        );
+        assert!(
+            preview["files"][1]["diff"]
+                .as_str()
+                .unwrap()
+                .contains("+Run tests.")
+        );
+        assert!(!repo.join("docs/新 文件.md").exists());
+        std::fs::write(wt.join("docs/新 文件.md"), "Run all tests.\n").unwrap();
+        assert!(
+            api::handle(&store, confirm(&preview["review"]))
+                .await
+                .is_err()
+        );
+        assert_eq!(
+            std::fs::read_to_string(repo.join("AGENTS.md")).unwrap(),
+            "# Rules\n"
+        );
+        assert!(!repo.join("docs/新 文件.md").exists());
+        let revised = api::handle(&store, preview_request()).await.unwrap();
+        std::fs::write(wt.join("extra.md"), "not approved").unwrap();
+        assert!(
+            api::handle(&store, confirm(&revised["review"]))
+                .await
+                .is_err()
+        );
+        assert!(wt.join("extra.md").exists());
+        std::fs::remove_file(wt.join("extra.md")).unwrap();
+        let res = api::handle(&store, confirm(&revised["review"]))
+            .await
+            .unwrap();
+        assert_eq!(res["merged_proposal_ids"].as_array().unwrap().len(), 2);
+        assert_eq!(
+            std::fs::read_to_string(repo.join("docs/新 文件.md")).unwrap(),
+            "Run all tests.\n"
+        );
         assert_eq!(res["worktree_removed"], json!(true));
         let content = std::fs::read_to_string(repo.join("AGENTS.md")).unwrap();
         assert!(content.contains("Commit each verifiable stage."));
