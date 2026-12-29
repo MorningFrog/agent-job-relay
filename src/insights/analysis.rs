@@ -83,11 +83,14 @@ fn select(db: &Connection, cwd: &str, scope: Scope) -> Result<Vec<InsightTarget>
     Ok(selected)
 }
 
-async fn prepare(
-    store: &Store,
-    digest: &InsightDigest,
-    scope: Scope,
-) -> Result<(Vec<InsightTarget>, staging::Material)> {
+// Keep the selection available for correction if reading any input fails.
+// Launch always requires the complete material.
+struct Selection {
+    targets: Vec<InsightTarget>,
+    material: Result<staging::Material>,
+}
+
+async fn prepare(store: &Store, digest: &InsightDigest, scope: Scope) -> Result<Selection> {
     let cwd = digest.cwd.clone();
     // Only reviewed selections and newly authorized rules opt into expanded
     // shared folder coverage. Preserve CLI and existing rule file selection.
@@ -102,17 +105,30 @@ async fn prepare(
         })
         .await?;
     let digest = digest.clone();
-    tokio::task::spawn_blocking(move || {
-        let material = staging::material(&digest, &targets, &existing, reviewed)?;
-        Ok((targets, material))
+    Ok(tokio::task::spawn_blocking(move || Selection {
+        material: staging::material(&digest, &targets, &existing, reviewed),
+        targets,
     })
-    .await?
+    .await?)
 }
 
 pub(super) async fn preview(store: &Store, id: String, ids: Option<Vec<String>>) -> Result<Value> {
     let digest = load(store, id).await?;
     let scope = ids.map_or_else(|| Scope::Project(vec![]), Scope::Explicit);
-    let (_, material) = prepare(store, &digest, scope).await?;
+    let selection = prepare(store, &digest, scope).await?;
+    let material = match selection.material {
+        Ok(material) => material,
+        Err(error) => {
+            let Some(issue) = error.downcast_ref::<staging::Unreadable>() else {
+                return Err(error);
+            };
+            return Ok(json!({
+                "targets": selection.targets,
+                "blocked_path": issue.0,
+                "blocking_error": format!("{error:#}"),
+            }));
+        }
+    };
     let mut result = serde_json::to_value(&material)?;
     result["review"] = json!(material.review(&digest)?);
     Ok(result)
@@ -138,7 +154,9 @@ pub(super) async fn launch(
     policy: Option<&InsightPolicy>,
 ) -> Result<String> {
     dt.validate()?;
-    let (targets, material) = prepare(store, digest, scope).await?;
+    let selection = prepare(store, digest, scope).await?;
+    let material = selection.material?;
+    let targets = selection.targets;
     ensure!(!targets.is_empty(), "select at least one enabled directory");
     if let Some((expected, _)) = review {
         ensure!(

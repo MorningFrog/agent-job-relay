@@ -595,6 +595,22 @@ async fn reviewed_analysis_pins_material_and_rejects_other_registered_directorie
     assert_eq!(first["targets"][0]["root_path"], json!(project));
     assert_eq!(first["documents"][0]["text"], "run tests here");
     assert!(!first.to_string().contains("PRIVATE OTHER DOCUMENT"));
+    // A moved or unreadable selection can be corrected in place, but no
+    // portion of the input is authorized for submission until it is readable.
+    let moved = r.dir.path().join("moved");
+    fs::rename(&other, &moved).unwrap();
+    let blocked = panel(
+        &r,
+        json!({"op":"preview_analysis","digest_id":did,
+        "target_ids":[first["targets"][0]["id"],outside["id"]]}),
+    )
+    .await;
+    assert_eq!(blocked["blocked_path"], json!(other));
+    assert_eq!(blocked["targets"][0]["root_path"], json!(project));
+    assert_eq!(blocked["targets"][1]["id"], outside["id"]);
+    assert!(blocked["review"].is_null() && blocked["documents"].is_null());
+    assert!(store.list(0, 10).await.unwrap().is_empty());
+    fs::rename(&moved, &other).unwrap();
     fs::write(other.join("tests.md"), "run from root").unwrap();
     fs::write(other.join(".private.md"), "private").unwrap();
     let shared = panel(

@@ -1330,4 +1330,8 @@ export default {
   "Completed items in TODO.md · {count}": "TODO.md 中有 {count} 项已完成",
   "TODO.md reached {size}": "TODO.md 已达 {size}",
   "Why this rule ran": "本次触发原因",
+  "Preview unavailable. Nothing has been sent.": "无法预览，尚未发送给 AI。",
+  "Cannot read this file or folder. Check its location and permissions, then retry or choose another folder.": "无法读取以下文件或目录。请检查路径和读取权限后重试，也可以改选其他目录。",
+  "Show the file or folder": "查看无法读取的文件或目录",
+  "Cannot read the selected material. Nothing was sent. Choose Refresh preview to see the file or folder.": "无法读取所选材料，尚未发送给 AI。点「重新核对」查看无法读取的文件或目录。",
 };

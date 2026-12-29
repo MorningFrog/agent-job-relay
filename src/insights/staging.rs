@@ -68,35 +68,64 @@ fn regular_file(path: &Path) -> bool {
     std::fs::symlink_metadata(path).is_ok_and(|m| m.is_file() && !crate::platform::is_link(&m))
 }
 
+#[derive(Debug)]
+pub(super) struct Unreadable(pub PathBuf);
+
+impl std::fmt::Display for Unreadable {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "cannot read file or directory {}", self.0.display())
+    }
+}
+
+// Missing optional documents are normal. An inaccessible input must not
+// silently turn into a request to analyze a partial set of documents.
+fn input_metadata(path: &Path) -> Result<Option<std::fs::Metadata>> {
+    match std::fs::symlink_metadata(path) {
+        Ok(meta) => Ok((!crate::platform::is_link(&meta)).then_some(meta)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error).with_context(|| Unreadable(path.to_owned())),
+    }
+}
+
+fn input_file(path: &Path) -> Result<bool> {
+    Ok(input_metadata(path)?.is_some_and(|m| m.is_file()))
+}
+
+fn entries(dir: &Path) -> Result<Vec<std::fs::DirEntry>> {
+    let mut entries = std::fs::read_dir(dir)
+        .and_then(|rd| rd.collect::<std::io::Result<Vec<_>>>())
+        .with_context(|| Unreadable(dir.to_owned()))?;
+    entries.sort_by_key(|e| e.file_name());
+    Ok(entries)
+}
+
 /// Keep one extra match to tell the reviewer that a folder limit applied.
-fn collect_target_files(target: &InsightTarget, reviewed: bool) -> (Vec<String>, usize) {
+fn collect_target_files(target: &InsightTarget, reviewed: bool) -> Result<(Vec<String>, usize)> {
     let root = Path::new(&target.root_path);
     let mut rels = Vec::new();
     let mut omitted = 0;
     match target.kind {
         TargetKind::SkillRoot => {
             let mut references = Vec::new();
-            if reviewed && regular_file(&root.join("SKILL.md")) {
+            if reviewed && input_file(&root.join("SKILL.md"))? {
                 rels.push("SKILL.md".into());
-                collect_md_under(root, &root.join("references"), 2, &mut references);
-            } else if let Ok(rd) = std::fs::read_dir(root) {
-                let mut subdirs: Vec<_> = rd.flatten().collect();
-                subdirs.sort_by_key(|e| e.file_name());
-                for entry in subdirs {
+                collect_md_under(root, &root.join("references"), 2, &mut references)?;
+            } else {
+                for entry in entries(root)? {
                     let p = entry.path();
                     let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
                         continue;
                     };
-                    if name.starts_with('.') || !safe_folder(&p) {
+                    if name.starts_with('.') || !input_metadata(&p)?.is_some_and(|m| m.is_dir()) {
                         continue;
                     }
-                    if regular_file(&p.join("SKILL.md")) {
+                    if input_file(&p.join("SKILL.md"))? {
                         rels.push(format!("{name}/SKILL.md"));
                         if rels.len() > MAX_FILES_PER_TARGET {
                             break;
                         }
                     }
-                    collect_md_under(root, &p.join("references"), 2, &mut references);
+                    collect_md_under(root, &p.join("references"), 2, &mut references)?;
                 }
             }
             // Preserve the reference budget so existing rules never begin
@@ -108,34 +137,32 @@ fn collect_target_files(target: &InsightTarget, reviewed: bool) -> (Vec<String>,
         }
         TargetKind::Project | TargetKind::DocRoot => {
             for candidate in ["AGENTS.md", "TODO.md", "README.md", "SKILL.md"] {
-                if regular_file(&root.join(candidate)) {
+                if input_file(&root.join(candidate))? {
                     rels.push(candidate.to_owned());
                 }
             }
-            collect_md_under(root, &root.join("docs"), 1, &mut rels);
+            collect_md_under(root, &root.join("docs"), 1, &mut rels)?;
             omitted += rels.len().saturating_sub(24);
             rels.truncate(24);
             rels.sort();
             if reviewed && target.kind == TargetKind::DocRoot {
-                collect_md_under(root, root, 1, &mut rels);
+                collect_md_under(root, root, 1, &mut rels)?;
             }
         }
     }
     omitted += rels.len().saturating_sub(MAX_FILES_PER_TARGET);
     rels.truncate(MAX_FILES_PER_TARGET);
-    (rels, omitted)
+    Ok((rels, omitted))
 }
 
-fn collect_md_under(root: &Path, dir: &Path, depth: usize, out: &mut Vec<String>) {
-    if depth == 0 || out.len() > MAX_FILES_PER_TARGET || !safe_folder(dir) {
-        return;
+fn collect_md_under(root: &Path, dir: &Path, depth: usize, out: &mut Vec<String>) -> Result<()> {
+    if depth == 0
+        || out.len() > MAX_FILES_PER_TARGET
+        || !input_metadata(dir)?.is_some_and(|m| m.is_dir())
+    {
+        return Ok(());
     }
-    let Ok(rd) = std::fs::read_dir(dir) else {
-        return;
-    };
-    let mut entries: Vec<_> = rd.flatten().collect();
-    entries.sort_by_key(|e| e.file_name());
-    for entry in entries {
+    for entry in entries(dir)? {
         if out.len() > MAX_FILES_PER_TARGET {
             break;
         }
@@ -143,14 +170,11 @@ fn collect_md_under(root: &Path, dir: &Path, depth: usize, out: &mut Vec<String>
         if entry.file_name().to_string_lossy().starts_with('.') {
             continue;
         }
-        let Ok(meta) = std::fs::symlink_metadata(&p) else {
+        let Some(meta) = input_metadata(&p)? else {
             continue;
         };
-        if crate::platform::is_link(&meta) {
-            continue;
-        }
         if meta.is_dir() {
-            collect_md_under(root, &p, depth - 1, out);
+            collect_md_under(root, &p, depth - 1, out)?;
         } else if meta.is_file()
             && p.extension().and_then(|e| e.to_str()) == Some("md")
             && let Ok(rel) = p.strip_prefix(root)
@@ -162,6 +186,7 @@ fn collect_md_under(root: &Path, dir: &Path, depth: usize, out: &mut Vec<String>
             }
         }
     }
+    Ok(())
 }
 
 /// Resolve the preview and the actual input through the same bounded reader.
@@ -200,13 +225,12 @@ pub fn material(
     for (index, target) in targets.iter().enumerate() {
         let root = Path::new(&target.root_path);
         ensure!(
-            normalize_root_path(root)? == root,
+            normalize_root_path(root).with_context(|| Unreadable(root.to_owned()))? == root,
             "directory changed; review the selected directories again"
         );
-        std::fs::read_dir(root)
-            .with_context(|| format!("cannot read directory {}", target.root_path))?;
+        std::fs::read_dir(root).with_context(|| Unreadable(root.to_owned()))?;
         let mut snapshots = Vec::new();
-        let (files, skipped) = collect_target_files(target, reviewed);
+        let (files, skipped) = collect_target_files(target, reviewed)?;
         omitted += skipped;
         for path in files {
             if documents.len() + 3 >= MAX_SNAPSHOT_FILES
@@ -217,12 +241,16 @@ pub fn material(
                 continue;
             }
             let src = root.join(&path);
-            if crate::platform::normalized_path(src.canonicalize()?) != src {
+            if crate::platform::normalized_path(
+                src.canonicalize()
+                    .with_context(|| Unreadable(src.clone()))?,
+            ) != src
+            {
                 omitted += 1;
                 continue;
             }
-            let Some((text, truncated)) = read_document(&src, &mut remaining)
-                .with_context(|| format!("cannot read document {}", src.display()))?
+            let Some((text, truncated)) =
+                read_document(&src, &mut remaining).with_context(|| Unreadable(src.clone()))?
             else {
                 omitted += 1;
                 continue;
@@ -507,7 +535,7 @@ mod tests {
             created_at: 0,
             updated_at: 0,
         };
-        let (files, _) = collect_target_files(&target, true);
+        let (files, _) = collect_target_files(&target, true).unwrap();
         assert!(files.iter().any(|f| f == "alpha/SKILL.md"));
         assert!(files.iter().any(|f| f == "zeta/SKILL.md"));
         let zeta_idx = files.iter().position(|f| f == "zeta/SKILL.md").unwrap();
@@ -517,18 +545,21 @@ mod tests {
             .unwrap();
         assert!(zeta_idx < first_ref);
         std::fs::write(dir.path().join("SKILL.md"), "this skill").unwrap();
-        let (configured, _) = collect_target_files(&target, false);
+        let (configured, _) = collect_target_files(&target, false).unwrap();
         assert_eq!(configured, files);
-        let (chosen, _) = collect_target_files(&target, true);
+        let (chosen, _) = collect_target_files(&target, true).unwrap();
         assert_eq!(chosen, ["SKILL.md"]);
         let shared = InsightTarget {
             kind: TargetKind::DocRoot,
             ..target
         };
         std::fs::write(dir.path().join("shared.md"), "new selection only").unwrap();
-        assert_eq!(collect_target_files(&shared, false).0, ["SKILL.md"]);
         assert_eq!(
-            collect_target_files(&shared, true).0,
+            collect_target_files(&shared, false).unwrap().0,
+            ["SKILL.md"]
+        );
+        assert_eq!(
+            collect_target_files(&shared, true).unwrap().0,
             ["SKILL.md", "shared.md"]
         );
     }

@@ -108,13 +108,15 @@ export function AnalysisReview({ row, previous = false, onStart }) {
   const { t, locale } = useLocale();
   const { dismiss, show, openPage, refresh } = useDesk();
   const materials = useRef(null);
+  const blockedInput = useRef(null);
   const [ids, setIds] = useState(undefined);
   const [seconds, setSeconds] = useState("300");
   const query = useData({ op: "preview_analysis", digest_id: row.id, target_ids: ids }, { live: false });
   const action = useAction();
   const model = useModel();
-  const preview = query.data;
-  const selected = ids ?? preview?.targets.map(item => item.id) ?? [];
+  const blocked = query.data?.blocking_error;
+  const preview = query.data?.review ? query.data : null;
+  const selected = ids ?? query.data?.targets.map(item => item.id) ?? [];
   const validTime = Number.isInteger(Number(seconds)) && Number(seconds) >= 30 && Number(seconds) <= 1800;
   const unknown = action.error && !action.error.status;
   const ready = model.ready && validTime && selected.length > 0 && preview && !query.updating && !query.error && !action.busy && !action.error;
@@ -135,7 +137,11 @@ export function AnalysisReview({ row, previous = false, onStart }) {
   return <Dialog title={t("Review before AI analysis")} busy={action.busy}
     footer={<>
       <div className="rv-confirm-meta">
-        {model.ready && selected.length > 0 ? <>
+        {blocked || query.error ? <>
+          <span className="rv-warning">{t("Preview unavailable. Nothing has been sent.")}</span>
+          {blocked && <JumpLink target={blockedInput}>{t("Show the file or folder")}</JumpLink>}
+        </>
+          : model.ready && selected.length > 0 ? <>
           <strong>{toolName(model.target.tool, t)} · {model.target.model}</strong>
           <span>{t("Folders {folders} · File copies {files} · May use quota", { folders: selected.length, files: preview?.documents.length ?? "…" })}</span>
           {preview && <JumpLink target={materials}>{t("Inspect what will be sent")}</JumpLink>}
@@ -152,9 +158,13 @@ export function AnalysisReview({ row, previous = false, onStart }) {
     <fieldset disabled={action.busy} className="rv-stack">
       <ModelPicker model={model} />
       <div className="rv-stack tight">
-        <h3>{t("Folders AI can suggest edits for")}</h3>
-        {!query.loading && !selected.length && <div className="rv-note warn">{t("Choose at least one folder. If the project was not detected, use Manage folders to add or enable it.")}</div>}
-        <DirectoryChoices values={selected} items={preview?.targets} expanded={!selected.length && !query.loading}
+        <h3 tabIndex={-1} ref={blockedInput}>{t("Folders AI can suggest edits for")}</h3>
+        {preview && !selected.length && <div className="rv-note warn">{t("Choose at least one folder. If the project was not detected, use Manage folders to add or enable it.")}</div>}
+        <Problem error={blocked} retry={query.retry} hint={<>
+          {t("Cannot read this file or folder. Check its location and permissions, then retry or choose another folder.")}
+          <br /><Path path={query.data?.blocked_path} />
+        </>} />
+        <DirectoryChoices values={selected} items={query.data?.targets} expanded={!selected.length && !!preview}
           onChange={value => { setIds(value); action.clear(); }} onRefresh={query.retry} />
       </div>
       <QueryState query={query}>{t("Preparing a local preview. Nothing has been sent.")}</QueryState>
@@ -170,7 +180,7 @@ export function AnalysisReview({ row, previous = false, onStart }) {
     <Problem error={action.error} action>
       {unknown ? <button className="button primary" type="button" onClick={checkAnalysis}>{t("Check this analysis")}</button>
         : <button className="button" type="button" onClick={() => { action.clear(); query.retry(); refresh(); }}>{t("Refresh preview")}</button>}
-      {!unknown && <button className="button" type="button" onClick={() => openPage("ai")}>{t("AI task delegation")}</button>}
+      {!unknown && /model|tool|installation|instance|login|provider/i.test(action.error?.message) && <button className="button" type="button" onClick={() => openPage("ai")}>{t("AI task delegation")}</button>}
     </Problem>
   </Dialog>;
 }
