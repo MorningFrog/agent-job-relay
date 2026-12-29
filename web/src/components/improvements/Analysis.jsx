@@ -1,6 +1,6 @@
 import React, { useRef, useState } from "react";
 import { useLocale } from "../../LocaleProvider.jsx";
-import { digestStatusLabel, proposalStatusLabel } from "../../insights.js";
+import { analysisReasons, digestStatusLabel, proposalStatusLabel } from "../../insights.js";
 import { toolName } from "../../ai.js";
 import { Badge, Dialog, JumpLink, Loading, Path, Problem, QueryState, useAction, useData, useDesk } from "./Shared.jsx";
 import { DirectoryChoices } from "./Directories.jsx";
@@ -196,6 +196,7 @@ export function AnalysisCard({ row, expanded = false, onStart, previous = false 
   const { t, date } = useLocale();
   const { show, openJob, openPage, jump } = useDesk();
   const pending = row.automatic_pending;
+  const reasons = analysisReasons(row.trigger_reasons, t);
   const running = row.status === "distilling";
   const finished = row.status === "distilled";
   const failed = row.status === "distill_failed";
@@ -212,6 +213,10 @@ export function AnalysisCard({ row, expanded = false, onStart, previous = false 
         </Badge>
       </div>
     </div>
+    {reasons.length > 0 && <div className="rv-stack tight">
+      <strong>{t("Why this rule ran")}</strong>
+      {reasons.map(reason => <p className="rv-muted" key={reason}>{reason}</p>)}
+    </div>}
     {previous && <p className="rv-note">{t("No new activity. Showing your latest summary.")}</p>}
     {running && <Loading>{row.job_status === "queued" ? t("Waiting for an AI task slot. You can leave and return later.")
       : t("AI is checking the summary and documents. Results will appear here automatically.")}</Loading>}

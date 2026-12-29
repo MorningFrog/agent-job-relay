@@ -1,72 +1,25 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  analysisReasons,
   buildPolicyPayload,
-  describePolicyTriggers,
   emptyPolicyForm,
-  filterProposals,
   formatBytesCompact,
   formatDurationCompact,
-  formatModelLabel,
-  groupProposalsByRoot,
   policyToForm,
   proposalCountLabel,
   proposalStatusLabel,
   selectableForDispatch,
-  summarizeDigestMetrics,
 } from "./insights.js";
 import { translator } from "./i18n.js";
 
-test("proposal filters and root grouping isolate skills and project docs cleanly", () => {
-  const rows = [
-    {
-      id: "p1",
-      status: "pending",
-      target_kind: "skill",
-      target_root: "/home/u/.agents/skills",
-      target_paths: ["adaptive-planning/SKILL.md"],
-      category: "planning",
-      title: "Compact TODO items",
-      summary: "Archive checked items",
-      proposed_change: "Keep TODO short",
-    },
-    {
-      id: "p2",
-      status: "applied_in_worktree",
-      target_kind: "project_doc",
-      target_root: "/data/proj",
-      target_paths: ["AGENTS.md"],
-      category: "convention",
-      title: "Stage git commits",
-      summary: "Commit per stage",
-      proposed_change: "Add staged git rule",
-    },
-    {
-      id: "p3",
-      status: "approved",
-      target_kind: "skill",
-      target_root: "/home/u/.agents/skills",
-      target_paths: ["algorithm-ml-rl-guardrails/SKILL.md"],
-      category: "guardrail",
-      title: "Check post-filter quotas",
-      summary: "Verify admitted subsets",
-      proposed_change: "Verify subset quotas",
-    },
-  ];
-
-  const skillsOnly = filterProposals(rows, { targetKind: "skill" });
-  assert.equal(skillsOnly.length, 2);
-  assert.equal(selectableForDispatch(rows[0]), true);
-  assert.equal(selectableForDispatch(rows[1]), false);
-  assert.equal(selectableForDispatch(rows[2]), true);
-
-  const grouped = groupProposalsByRoot(skillsOnly);
-  assert.equal(grouped.length, 1);
-  assert.equal(grouped[0].target_root, "/home/u/.agents/skills");
-  assert.deepEqual(grouped[0].paths, [
-    "adaptive-planning/SKILL.md",
-    "algorithm-ml-rl-guardrails/SKILL.md",
-  ]);
+test("only pending, accepted, deferred and failed suggestions can enter edit review", () => {
+  for (const status of ["pending", "approved", "snoozed", "apply_failed"]) {
+    assert.ok(selectableForDispatch({ status }));
+  }
+  for (const status of ["applied_in_worktree", "dispatched", "applied", "merged", "rejected", "superseded"]) {
+    assert.equal(selectableForDispatch({ status }), false);
+  }
 });
 
 test("policy payload builder round-trips auto-distill settings and enforces explicit authorization", () => {
@@ -99,7 +52,7 @@ test("policy payload builder round-trips auto-distill settings and enforces expl
   assert.equal(proposalStatusLabel("applied_in_worktree", translator("zh-CN")), "待合并");
 });
 
-test("trigger and digest formatters render concise localized summaries", () => {
+test("durations, sizes and counts are localized in the confirmation screens", () => {
   const en = translator("en");
   const zh = translator("zh-CN");
 
@@ -110,50 +63,23 @@ test("trigger and digest formatters render concise localized summaries", () => {
   assert.equal(proposalCountLabel(1, en), "1 suggestion");
   assert.equal(proposalCountLabel(3, en), "3 suggestions");
   assert.equal(proposalCountLabel(1, zh), "1 条建议");
+});
 
-  const items = describePolicyTriggers(
-    {
-      schedule_interval_min: 1440,
-      repeated_failure_threshold: 3,
-      todo_max_bytes: 32768,
-      steering_patterns: ["AGENTS.md", "SKILL.md", "写入", "记住", "guardrail"],
-    },
-    en,
-  );
-  assert.deepEqual(
-    items.map((x) => `${x.label}: ${x.value}`),
-    [
-      "Schedule: Every 24 h",
-      "Repeated failures: ≥ 3",
-      "TODO.md: ≥ 32 KiB",
-      "Keywords: AGENTS.md, SKILL.md, 写入, 记住 +1",
-    ],
-  );
-
-  const pills = summarizeDigestMetrics(
-    {
-      new_turns: 3,
-      new_items: 900,
-      compactions: 3,
-      repeated_failures_max: 11,
-      sleep_poll_events: 25,
-    },
-    en,
-  );
-  assert.equal(pills.length, 5);
-  assert.equal(pills[3].tone, "danger");
-  assert.equal(pills[4].tone, "warn");
-
-  assert.equal(formatModelLabel("agy", "gemini-4-neon-high", null, en), "agy · gemini-4-neon-high");
-  assert.equal(formatModelLabel("agy", "", null, en), "agy · default model");
-  assert.equal(formatModelLabel("agy", "", null, zh), "agy · 默认模型");
-  assert.equal(
-    filterProposals(
-      [{ title: "T", summary: "S", target_root: "/r", target_paths: [], category: "guardrail", proposed_change: "C", distill_tool: "agy", distill_model: "gemini-4-neon-high" }],
-      { query: "gemini-4-neon" },
-    ).length,
-    1,
-  );
+test("automation history explains saved triggers without guessing from the current rule", () => {
+  const reasons = ["schedule_interval_min>=1440", "repeated_failures>=3(max=11)", "todo_bytes>=32768(actual=57344)",
+    "sleep_poll>=5(seen=25)", "steering_matches=2", "idle_milestone>=1800s", "new_condition>=3"];
+  const en = analysisReasons(reasons, translator("en"));
+  assert.equal(en.length, 6);
+  assert.match(en[0], /24 h/);
+  assert.match(en[1], /11/);
+  assert.match(en[2], /56 KiB/);
+  assert.match(en[3], /25/);
+  assert.match(en[4], /2/);
+  assert.match(en[5], /30 min/);
+  const zh = analysisReasons(reasons, translator("zh-CN"));
+  assert.match(zh[0], /24 小时/);
+  assert.match(zh[1], /11 次/);
+  assert.deepEqual(analysisReasons(["manual_scan"], translator("en")), []);
 });
 
 test("editing a saved rule preserves its model installation and counts separate corrections", () => {

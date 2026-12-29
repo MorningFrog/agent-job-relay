@@ -26,52 +26,6 @@ export function selectableForDispatch(proposal) {
   return ["pending", "approved", "snoozed", "apply_failed"].includes(proposal?.status);
 }
 
-export function filterProposals(proposals, filters = {}) {
-  const { status = "all", targetKind = "all", category = "all", query = "" } = filters;
-  const q = query.trim().toLowerCase();
-  return (proposals || []).filter((p) => {
-    if (status && status !== "all" && p.status !== status) return false;
-    if (targetKind && targetKind !== "all" && p.target_kind !== targetKind) return false;
-    if (category && category !== "all" && p.category !== category) return false;
-    if (q) {
-      const hay = [
-        p.title,
-        p.summary,
-        p.target_root,
-        ...(p.target_paths || []),
-        p.category,
-        p.proposed_change,
-        p.distill_tool,
-        p.distill_model,
-      ]
-        .filter(Boolean)
-        .join(" ")
-        .toLowerCase();
-      if (!hay.includes(q)) return false;
-    }
-    return true;
-  });
-}
-
-export function groupProposalsByRoot(proposals) {
-  const map = new Map();
-  for (const p of proposals || []) {
-    const key = p.target_root || "(unknown)";
-    let entry = map.get(key);
-    if (!entry) {
-      entry = { target_root: key, proposals: [], paths: new Set() };
-      map.set(key, entry);
-    }
-    entry.proposals.push(p);
-    for (const rel of p.target_paths || []) entry.paths.add(rel);
-  }
-  return [...map.values()].map((g) => ({
-    target_root: g.target_root,
-    proposals: g.proposals,
-    paths: [...g.paths].sort(),
-  }));
-}
-
 export function proposalStatusLabel(status, t) {
   const labels = {
     pending: "Pending review",
@@ -138,28 +92,6 @@ export function severityLabel(severity, t) {
   return t(labels[severity] || severity);
 }
 
-export function formatModelLabel(tool, model, preference, t) {
-  const cleanTool = String(tool || "").trim();
-  const cleanModel = String(model || "").trim();
-  const cleanPref = String(preference || "").trim();
-  if (cleanTool && cleanModel) return `${cleanTool} · ${cleanModel}`;
-  if (cleanTool && cleanPref) return `${cleanTool} · ${cleanPref}`;
-  if (cleanTool) return t("{tool} · default model", { tool: cleanTool });
-  if (cleanModel) return cleanModel;
-  return "";
-}
-
-export function scopeModeLabel(mode, paths, t) {
-  const count = (paths || []).length;
-  if (mode === "allowlist") {
-    return t("Only {count} workspaces", { count });
-  }
-  if (mode === "denylist") {
-    return t("Exclude {count} workspaces", { count });
-  }
-  return t("All projects");
-}
-
 export function proposalCountLabel(count, t) {
   return count === 1
     ? t("1 suggestion")
@@ -192,106 +124,46 @@ export function formatBytesCompact(bytes) {
   return `${n} B`;
 }
 
-export function describePolicyTriggers(triggers, t) {
-  const tr = triggers || {};
-  const items = [];
-  if (tr.schedule_interval_min != null) {
-    items.push({
-      key: "schedule",
-      label: t("Schedule"),
-      value: t("Every {duration}", {
-        duration: formatDurationCompact(tr.schedule_interval_min * 60, t),
-      }),
-    });
+// Display the reasons saved with this summary, even after a rule was edited
+// or removed. Preserve unfamiliar reason codes in the full summary only.
+export function analysisReasons(reasons, t) {
+  const result = [];
+  for (const reason of reasons || []) {
+    const match = /^(\w+)>?=(\d+)s?(?:\((?:actual|seen|max)=(\d+)\))?$/.exec(reason);
+    if (!match) continue;
+    const [, key, threshold, actual] = match;
+    const count = Number(actual ?? threshold);
+    switch (key) {
+      case "schedule_interval_min":
+        result.push(t("New activity qualified for the {duration} interval", { duration: formatDurationCompact(count * 60, t) }));
+        break;
+      case "idle_milestone":
+        result.push(t("No new activity for {duration}", { duration: formatDurationCompact(count, t) }));
+        break;
+      case "turns_since_digest":
+        result.push(t("New turns reached the threshold of {count}", { count }));
+        break;
+      case "compactions":
+        result.push(t("Context compactions reached the threshold of {count}", { count }));
+        break;
+      case "steering_matches":
+        result.push(t("Messages matching your phrases · {count}", { count }));
+        break;
+      case "repeated_failures":
+        result.push(t("Failures of the same command type · {count}", { count }));
+        break;
+      case "sleep_poll":
+        result.push(t("Waits or polls · {count}", { count }));
+        break;
+      case "todo_checked":
+        result.push(t("Completed items in TODO.md · {count}", { count }));
+        break;
+      case "todo_bytes":
+        result.push(t("TODO.md reached {size}", { size: formatBytesCompact(count) }));
+        break;
+    }
   }
-  if (tr.min_new_turns != null) {
-    items.push({
-      key: "turns",
-      label: t("Min turns"),
-      value: `≥ ${tr.min_new_turns}`,
-    });
-  }
-  if (tr.min_idle_sec != null) {
-    items.push({
-      key: "idle",
-      label: t("Idle"),
-      value: `≥ ${formatDurationCompact(tr.min_idle_sec, t)}`,
-    });
-  }
-  if (tr.compaction_threshold != null) {
-    items.push({
-      key: "compactions",
-      label: t("Compactions"),
-      value: `≥ ${tr.compaction_threshold}`,
-    });
-  }
-  if (tr.repeated_failure_threshold != null) {
-    items.push({
-      key: "failures",
-      label: t("Repeated failures"),
-      value: `≥ ${tr.repeated_failure_threshold}`,
-    });
-  }
-  if (tr.sleep_poll_threshold != null) {
-    items.push({
-      key: "polls",
-      label: t("Sleep / poll"),
-      value: `≥ ${tr.sleep_poll_threshold}`,
-    });
-  }
-  if (tr.todo_max_bytes != null) {
-    items.push({
-      key: "todo_bytes",
-      label: "TODO.md",
-      value: `≥ ${formatBytesCompact(tr.todo_max_bytes)}`,
-    });
-  }
-  if (tr.todo_max_checked != null) {
-    items.push({
-      key: "todo_checked",
-      label: t("TODO checked"),
-      value: `≥ ${tr.todo_max_checked}`,
-    });
-  }
-  if (Array.isArray(tr.steering_patterns) && tr.steering_patterns.length > 0) {
-    const preview = tr.steering_patterns.slice(0, 4).join(", ");
-    const extra = tr.steering_patterns.length > 4
-      ? ` +${tr.steering_patterns.length - 4}`
-      : "";
-    items.push({
-      key: "keywords",
-      label: t("Keywords"),
-      value: `${preview}${extra}`,
-    });
-  }
-  return items;
-}
-
-export function summarizeDigestMetrics(metrics, t) {
-  const m = metrics || {};
-  const pills = [];
-  if (m.new_turns != null) {
-    pills.push({ key: "turns", text: t("{count} turns", { count: m.new_turns }) });
-  }
-  if (m.new_items != null) {
-    pills.push({ key: "items", text: t("{count} items", { count: m.new_items }) });
-  }
-  if ((m.compactions || 0) > 0) {
-    pills.push({ key: "compactions", text: t("{count} compactions", { count: m.compactions }), tone: "warn" });
-  }
-  if ((m.repeated_failures_max || 0) > 0) {
-    pills.push({ key: "failures", text: t("{count} max failures", { count: m.repeated_failures_max }), tone: m.repeated_failures_max >= 3 ? "danger" : "neutral" });
-  }
-  if ((m.sleep_poll_events || 0) > 0) {
-    pills.push({ key: "polls", text: t("{count} polls", { count: m.sleep_poll_events }), tone: m.sleep_poll_events >= 12 ? "warn" : "neutral" });
-  }
-  if ((m.steering_matches || 0) > 0) {
-    pills.push({ key: "steering", text: t("{count} steering hits", { count: m.steering_matches }), tone: "accent" });
-  }
-  if ((m.todo_bytes || 0) > 0) {
-    pills.push({ key: "todo", text: `TODO ${formatBytesCompact(m.todo_bytes)}` });
-  }
-  return pills;
+  return result;
 }
 
 export function parseLines(text) {

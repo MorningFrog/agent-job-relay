@@ -91,3 +91,5 @@ nav button .nav-label{background:none;margin:0;min-width:0;font:inherit;text-ali
 .sidebar nav .nav-improvements svg{flex-shrink:0}
 .review-return{margin-bottom:16px}
 .review-return svg{transform:rotate(180deg)}
+.review-load-error{color:#903e26;font-size:14px;line-height:1.6;flex-wrap:wrap}
+.review-load-error .button{color:inherit;min-height:38px}

@@ -38,7 +38,20 @@ import { QuotaPage, useQuotaCount } from "./components/QuotaPage.jsx";
 import { AiPage } from "./components/AiPage.jsx";
 import { useInsightsCount } from "./useInsightsCount.js";
 import { SessionsPage } from "./components/SessionsPage.jsx";
-const InsightsPage = React.lazy(() => import("./components/InsightsPage.jsx"));
+
+function ImprovementsUnavailable({ active }) {
+  const { t } = useLocale();
+  if (!active) return null;
+  return <div className="error review-load-error" role="alert">
+    <span>{t("This page could not load. Check that Relay is running and reload the panel. Submitted tasks will continue.")}</span>
+    <button type="button" className="button" onClick={() => window.location.reload()}>{t("Reload panel")}</button>
+  </div>;
+}
+
+// An interrupted download or a panel left open across a runtime update
+// must not take down the task manager or replay the last action.
+const InsightsPage = React.lazy(() => import("./components/InsightsPage.jsx")
+  .catch(() => ({ default: ImprovementsUnavailable })));
 const initialNavigation = consumePanelNavigation();
 const compactLayout = matchMedia("(max-width: 1250px)");
 const subscribeLayout = (listener) => {
