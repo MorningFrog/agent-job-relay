@@ -1,4 +1,4 @@
-//! Authenticated loopback HTTP handler for Workflow Insights & Proposal Ledger.
+//! Authenticated loopback HTTP handler for Doc and skill improvements.
 use super::*;
 use crate::insights::api::{self, Operation};
 
@@ -17,6 +17,26 @@ pub(super) async fn pick_directory(State(mut state): State<Web>) -> Response {
 }
 
 pub(super) async fn handle(State(state): State<Web>, Json(op): Json<Operation>) -> Response {
+    // The CLI retains its explicit batch and unpreviewed operations. A stale
+    // Web form must never turn a missing selection into a batch or skip review.
+    let permitted = match &op {
+        Operation::Scan {
+            thread_id,
+            distill_target,
+        } => thread_id.as_ref().is_some_and(|s| !s.trim().is_empty()) && distill_target.is_none(),
+        Operation::DistillDigest { .. }
+        | Operation::Dispatch { .. }
+        | Operation::MergeWorktree { .. }
+        | Operation::SavePolicy { .. }
+        | Operation::SetPolicyEnabled { .. } => false,
+        _ => true,
+    };
+    if !permitted {
+        return error(
+            StatusCode::FORBIDDEN,
+            "Reload the panel to review this action",
+        );
+    }
     match api::handle(&state.store, op).await {
         Ok(v) => Json(v).into_response(),
         Err(e) => error(StatusCode::BAD_REQUEST, &format!("{e:#}")),

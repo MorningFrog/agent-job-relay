@@ -979,6 +979,36 @@ while [ ! -f release ]; do sleep .05; done
         String::from_utf8_lossy(&bytes).into()
     }
     #[tokio::test]
+    async fn improvements_web_requires_one_session_and_separate_reviews() {
+        let rig = common::runtime::Rig::new().await;
+        let info = rig.call(Request::UiInfo).await;
+        let (url, token) = info["access_url"]
+            .as_str()
+            .unwrap()
+            .split_once("#token=")
+            .unwrap();
+        for body in [
+            json!({"op":"scan"}),
+            json!({"op":"scan","thread_id":" "}),
+            json!({"op":"scan","thread_id":"only","distill_target":{}}),
+            json!({"op":"distill_digest","digest_id":"old","distill_target":{}}),
+            json!({"op":"dispatch","request":{"proposal_ids":[],"target":{"tool":"agy"},"user_authorized":true}}),
+            json!({"op":"merge_worktree","id":"old"}),
+            json!({"op":"save_policy","policy":{"name":"legacy","triggers":{"min_new_turns":1}}}),
+            json!({"op":"set_policy_enabled","id":"old","enabled":true}),
+        ] {
+            let response = http(url, "/api/insights", Some(token), None, Some(body.clone())).await;
+            assert!(response.starts_with("HTTP/1.1 403"), "{body} -> {response}");
+        }
+        let browse = json!({"op":"browse","page":{"section":"sessions"}});
+        assert!(
+            http(url, "/api/insights", Some(token), None, Some(browse))
+                .await
+                .starts_with("HTTP/1.1 200")
+        );
+    }
+
+    #[tokio::test]
     async fn insights_folder_picker_requires_auth_and_distinguishes_cancel_from_failure() {
         use std::{fs, os::unix::fs::PermissionsExt};
         let mut rig = common::runtime::Rig::new().await;
