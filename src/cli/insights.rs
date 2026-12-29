@@ -14,9 +14,9 @@ use std::path::PathBuf;
 
 #[derive(Subcommand)]
 pub(super) enum Action {
-    /// Show summary overview of proposals, policies, targets, and digests
+    /// Show suggestions, automatic analysis rules, folders and session summaries
     Overview,
-    /// List staged workflow insight proposals
+    /// List suggested improvements to docs and skills
     Proposals {
         #[arg(long, value_enum)]
         status: Option<ProposalStatus>,
@@ -29,7 +29,7 @@ pub(super) enum Action {
         #[arg(long, default_value_t = 50)]
         limit: u32,
     },
-    /// Show one proposal with full evidence and apply/worktree metadata
+    /// Show a suggestion with its evidence and edit history
     Show { id: String },
     /// Edit a proposal's content, note, or target before approval
     Edit {
@@ -53,7 +53,7 @@ pub(super) enum Action {
         #[arg(long, value_enum)]
         severity: Option<ProposalSeverity>,
     },
-    /// Approve one or more proposals, optionally dispatching a unified AI delegation right away
+    /// Accept suggestions without editing files, or use --dispatch to authorize edits
     Approve(Box<ApproveArgs>),
     /// Reject one or more proposals and suppress future duplicates
     Reject {
@@ -74,35 +74,35 @@ pub(super) enum Action {
         #[arg(required = true)]
         ids: Vec<String>,
     },
-    /// List unified AI delegation dispatches for approved proposals
+    /// List edit requests and their tasks by folder
     Dispatches {
         #[arg(long, default_value_t = 30)]
         limit: u32,
     },
-    /// Merge an isolated worktree created by an applied proposal back into the clean, idle main repository
+    /// Apply the entire independent copy's reviewed changes to the clean, idle original project
     Merge {
         id: String,
         #[arg(long)]
         keep_worktree: bool,
     },
-    /// Manage trigger policies
+    /// Manage automatic analysis rules
     Policy {
         #[command(subcommand)]
         command: PolicyAction,
     },
-    /// Manage registered skill and documentation target roots
+    /// Manage folders for projects, shared documents and skills
     Target {
         #[command(subcommand)]
         command: TargetAction,
     },
-    /// List deterministic Codex extraction digests
+    /// List local session summaries and their AI analysis status
     Digests {
         #[arg(long, value_enum)]
         status: Option<DigestStatus>,
         #[arg(long, default_value_t = 30)]
         limit: u32,
     },
-    /// Trigger an immediate deterministic scan of Codex threads (and optionally distill immediately)
+    /// Summarize up to 10 recent Codex sessions locally. Use --thread for one or --distill-tool to request AI analysis
     Scan {
         #[arg(long)]
         thread: Option<String>,
@@ -117,7 +117,7 @@ pub(super) enum Action {
         #[arg(long, default_value_t = 300)]
         timeout: u64,
     },
-    /// Manually launch read-only AI distillation on an existing digest
+    /// Ask an AI tool to analyze a saved summary and suggest changes without editing files
     Distill {
         digest_id: String,
         #[arg(long)]
@@ -139,7 +139,7 @@ pub(super) enum Action {
 pub(super) struct ApproveArgs {
     #[arg(required = true)]
     ids: Vec<String>,
-    /// Dispatch a unified AI delegation job per target root immediately
+    /// Authorize AI edits now, one task per folder. Non-Git folders are edited directly
     #[arg(long)]
     dispatch: bool,
     #[arg(long, default_value = "agy")]
@@ -239,7 +239,7 @@ pub(super) struct PolicyCreateArgs {
 
 #[derive(Subcommand)]
 pub(super) enum TargetAction {
-    /// List registered and auto-discovered insight targets
+    /// List registered and automatically detected folders
     List {
         #[arg(long)]
         include_disabled: bool,

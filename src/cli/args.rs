@@ -37,7 +37,7 @@ pub(super) enum Commands {
         #[command(subcommand)]
         command: super::ai::Action,
     },
-    /// Monitor Codex workflows, manage trigger policies, and review/apply doc & skill proposals
+    /// Doc and skill improvements from Codex sessions. Review suggestions before editing files
     Insights {
         #[command(subcommand)]
         command: super::insights::Action,

@@ -168,3 +168,45 @@ exit 7"#,
         "once\n"
     );
 }
+
+#[tokio::test]
+async fn doc_and_skill_tools_only_query_existing_data() {
+    let rig = Rig::new().await;
+    let mut client = Client::open(&rig).await;
+    let catalog = client.rpc("tools/list", json!({}), false).await;
+    let mut names = catalog["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|t| t["name"].as_str()?.strip_prefix("insights_"))
+        .collect::<Vec<_>>();
+    names.sort_unstable();
+    assert_eq!(names, ["digests", "policies", "proposals"]);
+    for (key, query) in [
+        ("digests", json!({"limit":10})),
+        ("policies", json!({"enabled_only":true})),
+        ("proposals", json!({"status":"pending"})),
+    ] {
+        let name = format!("insights_{key}");
+        let mutation = client
+            .rpc(
+                "tools/call",
+                json!({"name":name,"arguments":{"op":"scan"}}),
+                false,
+            )
+            .await;
+        assert_eq!(mutation["result"]["isError"], true, "{mutation}");
+        let reply = client
+            .rpc("tools/call", json!({"name":name,"arguments":query}), false)
+            .await;
+        let data: Value =
+            serde_json::from_str(reply["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+        assert_eq!(data["count"], 0, "{reply}");
+        assert_eq!(data[key], json!([]));
+    }
+    drop(client.child.stdin.take());
+    tokio::time::timeout(Duration::from_secs(5), client.child.wait())
+        .await
+        .unwrap()
+        .unwrap();
+}

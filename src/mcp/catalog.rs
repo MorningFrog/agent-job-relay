@@ -349,19 +349,19 @@ pub(super) fn for_host(shared: bool) -> Vec<Tool> {
     let proposal_q = schema::<crate::insights::store::ProposalFilter>();
     tools.push(Tool::new(
         "insights_proposals",
-        "Read-only query of staged workflow insight proposals (docs and skills) with evidence and status.",
+        "Read-only query of suggested doc and skill improvements with evidence and review status.",
         proposal_q.as_object().unwrap().clone(),
     ));
     let digest_q = schema::<crate::insights::api::DigestQuery>();
     tools.push(Tool::new(
         "insights_digests",
-        "Read-only query of deterministic Codex workflow extraction digests and distillation status.",
+        "Read-only query of local Codex session summaries and their AI analysis status.",
         digest_q.as_object().unwrap().clone(),
     ));
     let policy_q = schema::<crate::insights::api::PolicyQuery>();
     tools.push(Tool::new(
         "insights_policies",
-        "Read-only query of configured workflow insight trigger policies.",
+        "Read-only query of automatic analysis rules for doc and skill improvements.",
         policy_q.as_object().unwrap().clone(),
     ));
     tools
