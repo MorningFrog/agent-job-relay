@@ -180,8 +180,14 @@ export function Search({ value, onChange, label }) {
   </div>;
 }
 
+// Show directional overrides literally so text and file names read in their
+// stored order. Keep genuine right-to-left language text as written.
+export function visibleText(value) {
+  return value?.replace(/[\u202a-\u202e\u2066-\u2069]/g, ch => "\\u" + ch.codePointAt(0).toString(16));
+}
+
 export function Path({ path }) {
-  return <bdi className="rv-path" dir="ltr">{path}</bdi>;
+  return <bdi className="rv-path" dir="ltr">{visibleText(path)}</bdi>;
 }
 
 export function Paths({ paths }) {

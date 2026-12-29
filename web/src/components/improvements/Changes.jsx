@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { useLocale } from "../../LocaleProvider.jsx";
 import { toolName, permissionName } from "../../ai.js";
-import { Badge, Dialog, Empty, Loading, Pager, Path, Paths, Problem, QueryState, useAction, useData, useDesk, usePage } from "./Shared.jsx";
+import { Badge, Dialog, Empty, Loading, Pager, Path, Paths, Problem, QueryState, useAction, useData, useDesk, usePage, visibleText } from "./Shared.jsx";
 import { EditReview } from "./EditReview.jsx";
 
 const states = {
@@ -19,13 +19,30 @@ export function FileDiff({ file }) {
   let added = 0, removed = 0, hunk = false;
   const lines = [];
   for (const line of file.diff.split("\n")) {
+    if (!line) continue;
     if (line.startsWith("@@")) hunk = true;
     if (!hunk && !/^(old|new|deleted) (file )?mode /.test(line)) continue;
     let tone = "";
     if (line[0] === "+") { tone = "added"; added++; }
     else if (line[0] === "-") { tone = "removed"; removed++; }
     else if (line.startsWith("@@")) tone = "hunk";
-    const text = line.replace(/[\u202a-\u202e\u2066-\u2069]/g, ch => "\\u" + ch.codePointAt(0).toString(16)) + "\n";
+    let display = line;
+    const range = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(line);
+    const mode = /^(old|new|deleted) (?:file )?mode (\d+)$/.exec(line);
+    if (range) {
+      const [, before, after] = range;
+      display = before === "0" || after === "0" || before === after
+        ? t("From line {line}", { line: before === "0" ? after : before })
+        : t("Original line {before} → Updated line {after}", { before, after });
+    } else if (mode) {
+      const [, kind, code] = mode;
+      const permission = code === "100755" ? t("Executable") : code === "100644" ? t("Regular file") : code;
+      display = kind === "new" ? t("New permissions · {permission}", { permission })
+        : t("Original permissions · {permission}", { permission });
+    } else if (line === "\\ No newline at end of file") {
+      display = t("No newline at the end of this file");
+    }
+    const text = visibleText(display) + "\n";
     // Group contiguous lines to keep long changes usable with a keyboard.
     if (lines.at(-1)?.tone === tone) lines.at(-1).text += text;
     else lines.push({ tone, text });
@@ -34,7 +51,7 @@ export function FileDiff({ file }) {
     <summary><Path path={file.path} /> {file.new_file || file.diff.includes("\nnew file mode ") ? t("New file") : file.diff.includes("\ndeleted file mode ") ? t("Deleted file") : ""}
       {" · "} <strong className="positive">+{added}</strong> <strong className="negative">−{removed}</strong>
     </summary>
-    <pre dir="ltr" tabIndex={0} aria-label={t("Changes in {file}", { file: file.path })}>
+    <pre dir="ltr" tabIndex={0} aria-label={t("Changes in {file}", { file: visibleText(file.path) })}>
       {lines.map(({ tone, text }, i) => <span className={tone} key={i}>{text}</span>)}
     </pre>
   </details>;
@@ -60,9 +77,18 @@ function Merge({ item }) {
   }
   return <Dialog title={t("Review changes before merging")} busy={action.busy} wide
     cancelLabel={t("Leave unmerged")}
-    footer={<button className="button primary" disabled={!ready} type="button" onClick={submit}>
-      {action.busy ? t("Merging…") : review?.files.length === 1 ? t("Merge this file into the project") : review ? t("Merge all {count} files into the project", { count: review.files.length }) : t("Merge into project")}
-    </button>}>
+    footer={<>
+      {review?.review && <div className="rv-confirm-meta">
+        <label className="rv-check">
+          <input type="checkbox" disabled={action.busy} checked={keep} onChange={e => setKeep(e.target.checked)} />
+          {t("Keep the independent copy after merging")}
+        </label>
+        {!keep && <span>{t("Relay removes the copy after merging only if it can verify that it is safe to do so.")}</span>}
+      </div>}
+      <button className="button primary" disabled={!ready} type="button" onClick={submit}>
+        {action.busy ? t("Merging…") : review?.files.length === 1 ? t("Merge this file into the project") : review ? t("Merge all {count} files into the project", { count: review.files.length }) : t("Merge into project")}
+      </button>
+    </>}>
     <p>{t("This applies all changes in this copy to the original project together. It will not call AI, commit or push. You can leave the copy unmerged.")}</p>
     <div className="rv-inset rv-stack tight">
       <h3>{t("Original project")}</h3><Path path={item.target_root} />
@@ -85,11 +111,6 @@ function Merge({ item }) {
       </div>
       <p>{t("Lines starting with + are added. Lines starting with − are removed. If anything changes, you will need to review again.")}</p>
       {review.files.map(file => <FileDiff key={file.path} file={file} />)}
-      {review.review && <label className="rv-check">
-        <input type="checkbox" disabled={action.busy} checked={keep} onChange={e => setKeep(e.target.checked)} />
-        {t("Keep the independent copy after merging")}
-      </label>}
-      {review.review && !keep && <p className="rv-muted">{t("Relay removes the copy after merging only if it can verify that it is safe to do so.")}</p>}
     </>}
     <Problem action error={action.error}>
       <button type="button" className="button" onClick={() => { action.clear(); query.retry(); }}>{t("Refresh preview")}</button>

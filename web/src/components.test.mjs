@@ -689,6 +689,9 @@ test("mixed edits label the location of each suggestion and render untrusted tex
   assert.match(second, /cannot undo/);
   assert.doesNotMatch(mixed, /<script>/);
   assert.equal(render("workspace-edit").match(/Edits original files/g).length, 2);
+  const direct = renderToStaticMarkup(React.createElement(EditLocations, { groups, mode: "workspace-edit" }));
+  assert.equal(direct.split(chinese("Edits original files")).length - 1, 2);
+  assert.ok(!direct.includes(chinese("Independent Git copy")));
 });
 
 test("merge preview counts patch content separately from file headers and displays dangerous characters", async () => {
@@ -700,6 +703,13 @@ test("merge preview counts patch content separately from file headers and displa
   assert.match(html, /−1<\/strong>/);
   assert.match(html, /&lt;img&gt;\\u202e/);
   assert.doesNotMatch(html, /<img>|\u202e/);
+  const addition = renderToStaticMarkup(React.createElement(FileDiff, { file: {
+    path: "references/test\u202emd", new_file: true, diff: "new file mode 100755\n@@ -0,0 +1,2 @@\n+first\n+second\n",
+  } }), "en");
+  assert.match(addition, /New file.*\+2/);
+  assert.match(addition, /executable/i);
+  assert.doesNotMatch(addition, /@@ -0|\u202e/);
+  assert.ok(addition.includes("+first\n+second"));
 });
 
 test("saved automation shows the real AI scope and distinguishes legacy defaults from an explicit selection", async () => {
@@ -731,31 +741,6 @@ test("a saved effort the tool no longer supports has an explicit way back to its
   assert.ok(effort?.includes("unsupported"));
   assert.match(effort, /<option[^>]*selected=""[^>]*>[^<]*unsupported/);
   assert.match(effort, /<option value="">Model default<\/option>/);
-});
-
-test("review labels the actual write location of each folder in both edit modes", async () => {
-  const { EditLocations } = await server.ssrLoadModule("/src/components/improvements/EditReview.jsx");
-  const groups = [
-    { target_root: "/project", is_git_repo: true, suggestions: [{ id: "a", title: "Tests", paths: ["AGENTS.md"], change: "add <script>" }] },
-    { target_root: "/shared", is_git_repo: false, suggestions: [{ id: "b", title: "Setup", paths: ["SKILL.md"], change: "check output" }] },
-  ];
-  const render = (mode, lang) => renderToStaticMarkup(React.createElement(EditLocations, { groups, mode }), lang);
-  const [git, plain] = render("isolated", "en").split("</article>");
-  assert.match(git, /Independent Git copy.*\/project.*AGENTS\.md.*&lt;script&gt;/);
-  assert.match(plain, /Edits original files.*\/shared.*SKILL\.md/);
-  const both = render("workspace-edit", "zh-CN");
-  assert.equal(both.split(translator("zh-CN")("Edits original files")).length - 1, 2);
-  assert.ok(!both.includes("Git 独立副本"));
-});
-
-test("reviewed diffs distinguish real additions and deletions from headers, escape control characters and preserve text", async () => {
-  const { FileDiff } = await server.ssrLoadModule("/src/components/improvements/Changes.jsx");
-  const file = { path: "测试.md", diff: "--- a/测试.md\n+++ b/测试.md\n@@ -1 +1,2 @@\n--- old\n+++ new\n+<script>\u202eabc\n" };
-  const html = renderToStaticMarkup(React.createElement(FileDiff, { file }));
-  assert.match(html, /测试\.md.*\+2.*−1/);
-  assert.ok(html.includes("--- old") && html.includes("+++ new"));
-  assert.ok(html.includes("&lt;script&gt;\\u202eabc"));
-  assert.ok(!html.includes("--- a/测试.md") && !html.includes("\u202e"));
 });
 
 test("rule previews disclose the actual scope, shared cooldown, sensitive inputs and quota limits", async () => {

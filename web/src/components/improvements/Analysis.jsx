@@ -75,7 +75,7 @@ function Materials({ preview, heading }) {
   const { t } = useLocale();
   return <div className="rv-inset rv-stack tight">
     <h3 ref={heading} tabIndex={-1}>{t("What the tool will receive")}</h3>
-    <p>{t("Session excerpts, commands, file activity, tool counts, folder and session identifiers, and recent Relay task details from this folder and its subfolders.")}</p>
+    <p>{t("Session excerpts, commands, file activity, tool counts, folder and session identifiers, and recent Relay task details from the session folder and its subfolders.")}</p>
     <details><summary>{t("Inspect the local summary")}</summary><Summary row={preview.summary} /></details>
     <details>
       <summary>{t("Document copies ({count})", { count: preview.documents.length })}</summary>
