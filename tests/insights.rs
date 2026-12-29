@@ -386,3 +386,179 @@ echo '{{"event":"result","result":{{"status":"SUCCESS","response":"applied","con
         .unwrap();
     assert_eq!(fenced.status, DigestStatus::DistillFailed);
 }
+
+#[tokio::test]
+async fn reviewed_analysis_pins_material_and_rejects_other_registered_directories() {
+    let r = Rig::new().await;
+    let project = r.dir.path().join("app");
+    let other = r.dir.path().join("other");
+    fs::create_dir_all(&project).unwrap();
+    fs::create_dir_all(&other).unwrap();
+    fs::write(project.join("AGENTS.md"), "run tests here").unwrap();
+    fs::write(other.join("README.md"), "PRIVATE OTHER DOCUMENT").unwrap();
+    std::os::unix::fs::symlink(&other, project.join("docs")).unwrap();
+    let outside = call_insights(
+        &r,
+        Operation::AddTarget {
+            target: NewTargetInput {
+                kind: TargetKind::DocRoot,
+                root_path: other.clone(),
+                name: None,
+                include_globs: vec![],
+                enabled: true,
+            },
+        },
+    )
+    .await["target"]
+        .clone();
+    let store = Store::new(r.config.clone());
+    let did = store
+        .call({
+            let project = project.clone();
+            move |db| {
+                Ok(store::insert_digest(
+                    db,
+                    None,
+                    "one",
+                    &project.to_string_lossy(),
+                    &["manual_scan".into()],
+                    &json!({}),
+                    &json!({"user_messages":[{"excerpt":"record the test command"}]}),
+                    DigestStatus::Created,
+                    None,
+                )?
+                .id)
+            }
+        })
+        .await
+        .unwrap();
+    let preview = || {
+        r.call(Request::Insights {
+            payload: json!({"op":"preview_analysis","digest_id":did}),
+        })
+    };
+    let first = preview().await;
+    assert_eq!(first["targets"].as_array().unwrap().len(), 1);
+    assert_eq!(first["targets"][0]["root_path"], json!(project));
+    assert_eq!(first["documents"][0]["text"], "run tests here");
+    assert!(!first.to_string().contains("PRIVATE OTHER DOCUMENT"));
+    let submit = |review: &Value| Request::Insights {
+        payload: json!({
+            "op":"start_analysis","digest_id":did,"review":review["review"],
+            "target_ids":[review["targets"][0]["id"]],
+            "distill_target":{"target":{"tool":"agy","model":"tiny-low"},"timeout_seconds":60},
+        }),
+    };
+    fs::write(project.join("AGENTS.md"), "changed").unwrap();
+    let stale = agent_job_relay::ipc::call(&r.config, submit(&first))
+        .await
+        .unwrap_err();
+    assert!(stale.to_string().contains("review"), "{stale}");
+    assert!(store.list(0, 10).await.unwrap().is_empty());
+
+    let cli = r.dir.path().join("agy-scope-fixture");
+    fs::write(&cli, format!(r#"#!/bin/sh
+case "$1" in
+--version) echo fixture; exit 0;;
+models) printf 'tiny-low\tTiny (Low)\n'; exit 0;;
+esac
+IFS= read -r data
+if grep -Rq 'PRIVATE OTHER DOCUMENT' . || grep -qF '{other}' targets.json existing_proposals.json; then exit 31; fi
+resp='{{"proposals":[{{"target_kind":"workspace_doc","target_root":"{other}","target_paths":["README.md"],"category":"operational","severity":"medium","topic_slug":"test","title":"Wrong project","summary":"Test command","proposed_change":"Run tests","evidence_excerpt":"record the test command"}}]}}'
+printf '{{"event":"result","result":{{"status":"SUCCESS","response":"%s","conversation_id":"00000000-0000-4000-8000-000000000201"}}}}\n' "$(printf '%s' "$resp" | sed 's/"/\\"/g')"
+"#, other=other.display())).unwrap();
+    fs::set_permissions(&cli, fs::Permissions::from_mode(0o700)).unwrap();
+    ai::configure(
+        &r.config,
+        "agy",
+        ai::Settings {
+            path: Some(cli),
+            default_model: Some("tiny-low".into()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let reviewed = preview().await;
+    assert_ne!(first["review"], reviewed["review"]);
+    let started = r.call(submit(&reviewed)).await;
+    let job_id = started["distill_job_id"].as_str().unwrap();
+    assert_ne!(outside["id"], reviewed["targets"][0]["id"]);
+    r.state(job_id, &["completed"]).await;
+    let overview = call_insights(&r, Operation::Overview).await;
+    assert_eq!(overview["digests"][0]["status"], "distill_failed");
+    assert!(
+        overview["digests"][0]["error"]
+            .as_str()
+            .unwrap()
+            .contains("unauthorized target_root")
+    );
+    assert_eq!(overview["proposals"], json!([]));
+    assert!(
+        agent_job_relay::ipc::call(&r.config, submit(&reviewed))
+            .await
+            .is_err()
+    );
+    assert_eq!(store.list(0, 10).await.unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn v19_history_and_disabled_rules_survive_upgrade_and_restore() {
+    let dir = tempfile::tempdir_in(common::root()).unwrap();
+    let config = agent_job_relay::config::Config::new(Some(dir.path().join("profile"))).unwrap();
+    config.prepare().unwrap();
+    let store = Store::new(config.clone());
+    store.init().await.unwrap();
+    let rule = api::handle(
+        &store,
+        Operation::SavePolicy {
+            policy: agent_job_relay::insights::starter_presets()
+                .remove(0)
+                .policy,
+        },
+    )
+    .await
+    .unwrap();
+    let summary = store
+        .call(move |db| {
+            let digest = store::insert_digest(
+                db,
+                None,
+                "prior-chat",
+                "",
+                &["manual_scan".into()],
+                &json!({"new_items": 2}),
+                &json!({"user_messages":[{"excerpt":"review later"}]}),
+                DigestStatus::Created,
+                None,
+            )?;
+            db.execute_batch(
+                "DROP TABLE insight_analyses; DROP TABLE insight_rule_progress;
+            DROP TABLE insight_rule_settings; PRAGMA user_version=19;",
+            )?;
+            Ok(digest)
+        })
+        .await
+        .unwrap();
+    let backup = store.backup().await.unwrap();
+    let copy = dir.path().join("copy");
+    maintenance::restore(backup["path"].as_str().unwrap().into(), copy.clone())
+        .await
+        .unwrap();
+    store.init().await.unwrap();
+    for cfg in [
+        config,
+        agent_job_relay::config::Config::new(Some(copy)).unwrap(),
+    ] {
+        let reader = Store::readonly(cfg);
+        let policies = api::mcp_policies(&reader, PolicyQuery::default())
+            .await
+            .unwrap();
+        assert_eq!(policies["policies"][0], rule["policy"]);
+        assert_eq!(policies["policies"][0]["enabled"], false);
+        let digests = api::mcp_digests(&reader, DigestQuery::default())
+            .await
+            .unwrap();
+        assert_eq!(digests["digests"][0], json!(summary));
+        assert!(reader.list(0, 10).await.unwrap().is_empty());
+    }
+}

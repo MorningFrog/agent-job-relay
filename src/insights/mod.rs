@@ -1,5 +1,6 @@
 //! Deterministic Codex workflow extraction, trigger policies, unified proposal
 //! ledger, and AI-delegation-backed approval and worktree-merge workflows.
+mod analysis;
 pub mod api;
 pub mod dispatch;
 pub mod extractor;

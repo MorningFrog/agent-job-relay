@@ -148,16 +148,23 @@ pub fn ensure_discovered_project_target(
         .optional()?
     {
         tx.execute(
-            "UPDATE insight_targets SET is_git_repo=?, updated_at=? WHERE id=?",
+            "UPDATE insight_targets SET is_git_repo=?1, updated_at=?2 WHERE id=?3 AND is_git_repo<>?1",
             params![i64::from(is_git), t, existing_id],
         )?;
         return get_target(tx, &existing_id);
     }
     let has_docs = canonical.join("AGENTS.md").is_file()
         || canonical.join("TODO.md").is_file()
+        || canonical.join("README.md").is_file()
+        || canonical.join("SKILL.md").is_file()
         || canonical.join("docs").is_dir()
         || is_git;
     if !has_docs {
+        // A session started inside a repository still has a recognizable
+        // project. Never silently replace an explicitly registered folder.
+        if let Some(root) = canonical.ancestors().skip(1).find(|p| is_git_root(p)) {
+            return ensure_discovered_project_target(tx, root);
+        }
         return Ok(None);
     }
     let name = canonical
@@ -739,7 +746,7 @@ pub fn upsert_proposal(tx: &Connection, cand: &ValidatedCandidate) -> Result<Ups
             prop.evidence_count = prop.evidence_count.saturating_add(1);
         }
         let evidence_json = serde_json::to_string(&prop.evidence)?;
-        if prop.edited_by_user {
+        if prop.edited_by_user || prop.status == ProposalStatus::Approved {
             tx.execute(
                 "UPDATE insight_proposals SET evidence_json=?, evidence_count=?, last_seen_at=?, updated_at=? WHERE id=?",
                 params![evidence_json, i64::from(prop.evidence_count), t, t, prop.id],
@@ -862,7 +869,7 @@ pub fn get_proposal(db: &Connection, proposal_id: &str) -> Result<Option<Insight
 
 pub fn count_pending_proposals(db: &Connection) -> Result<u32> {
     let count: i64 = db.query_row(
-        "SELECT COUNT(*) FROM insight_proposals WHERE status IN ('pending','approved')",
+        "SELECT COUNT(*) FROM insight_proposals WHERE status='pending'",
         [],
         |r| r.get(0),
     )?;

@@ -107,6 +107,17 @@ pub enum Operation {
         #[serde(default)]
         distill_target: Option<DistillTarget>,
     },
+    PreviewAnalysis {
+        digest_id: String,
+        target_ids: Option<Vec<String>>,
+    },
+    StartAnalysis {
+        digest_id: String,
+        target_ids: Vec<String>,
+        review: String,
+        distill_target: DistillTarget,
+        language: Option<String>,
+    },
     DistillDigest {
         digest_id: String,
         distill_target: DistillTarget,
@@ -119,7 +130,7 @@ pub async fn handle(store: &Store, op: Operation) -> Result<Value> {
     match op {
         Operation::Overview => {
             // Reconcile any finished distillations/dispatches opportunistically on overview load.
-            let _ = worker::reconcile_distillations(store).await;
+            let _ = analysis::reconcile(store).await;
             let _ = dispatch::reconcile_dispatches(store).await;
             let codex_connected = store.codex_rpc.lock().ok().is_some_and(|g| g.is_some());
             let data = store
@@ -324,6 +335,29 @@ pub async fn handle(store: &Store, op: Operation) -> Result<Value> {
             thread_id,
             distill_target,
         } => worker::manual_scan(store, thread_id, distill_target).await,
+        Operation::PreviewAnalysis {
+            digest_id,
+            target_ids,
+        } => analysis::preview(store, digest_id, target_ids).await,
+        Operation::StartAnalysis {
+            digest_id,
+            target_ids,
+            review,
+            distill_target,
+            language,
+        } => {
+            let digest = analysis::load(store, digest_id).await?;
+            let job = analysis::launch(
+                store,
+                &digest,
+                &distill_target,
+                analysis::Scope::Explicit(target_ids),
+                Some((&review, language.as_deref())),
+                None,
+            )
+            .await?;
+            Ok(json!({"digest_id": digest.id, "distill_job_id": job, "status":"distilling"}))
+        }
         Operation::DistillDigest {
             digest_id,
             distill_target,

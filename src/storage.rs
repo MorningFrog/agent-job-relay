@@ -4,7 +4,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
 use tokio::sync::{Notify, Semaphore};
-pub(crate) const SCHEMA_VERSION: i64 = 19;
+pub(crate) const SCHEMA_VERSION: i64 = 20;
 const DB_WORKERS: usize = 4;
 pub(crate) fn configure_connection(db: &Connection) -> Result<()> {
     db.busy_timeout(std::time::Duration::from_secs(5))?;
@@ -246,6 +246,7 @@ impl Store {
             if v < 17 { db.execute_batch(include_str!("ai/schema.sql"))?; }
             if v < 18 { crate::budgets::migrate(db)?; }
             if v < 19 { crate::insights::store::migrate(db)?; }
+            if v < 20 { db.execute_batch(include_str!("insights/review.sql"))?; }
             Ok(())
         })
         .await
@@ -255,8 +256,18 @@ impl Store {
     }
     pub(crate) async fn start_for_goal(
         &self,
+        spec: StartSpec,
+        goal_wait: Option<String>,
+    ) -> Result<Job> {
+        self.start_recorded(spec, goal_wait, |_, _| Ok(())).await
+    }
+    /// Link an accepted job to its owning record before exposing the queued
+    /// job to the scheduler. Duplicate admissions never repeat this write.
+    pub(crate) async fn start_recorded(
+        &self,
         mut spec: StartSpec,
         goal_wait: Option<String>,
+        record: impl FnOnce(&Connection, &Job) -> Result<()> + Send + 'static,
     ) -> Result<Job> {
         spec.validate()?;
         let raw = serde_json::to_string(&spec)?;
@@ -294,7 +305,7 @@ impl Store {
             if let Some(wait) = &goal_wait { crate::goal_wait::attach(&tx, wait, &j, &r, &spec)?; }
             if let Some(key)=&spec.session {crate::session::add_target(&tx,&j,key)?;}
             for rule in &spec.monitor_rules { crate::monitor::add_rule(&tx, &j, rule)?; }
-            let result=read_job(&tx,&j)?; tx.commit()?; Ok(result)
+            let result=read_job(&tx,&j)?; record(&tx,&result)?; tx.commit()?; Ok(result)
         }).await
     }
     pub async fn status(&self, j: String) -> Result<Job> {

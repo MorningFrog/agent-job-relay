@@ -2,11 +2,7 @@
 //! dispatches, periodically scans active Codex threads via the shared app-server
 //! handle, evaluates trigger policies, and enforces quota & 1-slot caps.
 use super::*;
-use crate::{
-    ai::{Mode, Permission, Task as AiTask},
-    core::now,
-    storage::Store,
-};
+use crate::{core::now, storage::Store};
 use anyhow::{Context, Result, ensure};
 use rusqlite::OptionalExtension;
 use serde_json::{Value, json};
@@ -43,7 +39,7 @@ pub async fn run(store: Store, mut stopped: watch::Receiver<bool>) {
 }
 
 pub async fn tick(store: &Store) -> Result<()> {
-    reconcile_distillations(store).await?;
+    analysis::reconcile(store).await?;
     dispatch::reconcile_dispatches(store).await?;
     process_pending_auto_distill(store).await?;
     evaluate_enabled_policies(store).await?;
@@ -175,7 +171,7 @@ pub async fn manual_scan(
 
         let mut entry = json!({"digest_id": digest.id, "thread_id": digest.thread_id, "cwd": digest.cwd, "status": digest.status});
         if let Some(dt) = &distill_target {
-            match launch_distillation(store, &digest, dt, &[]).await {
+            match analysis::launch(store, &digest, dt, analysis::Scope::Default, None, None).await {
                 Ok(job_id) => {
                     entry["status"] = json!("distilling");
                     entry["distill_job_id"] = json!(job_id);
@@ -214,7 +210,15 @@ pub async fn distill_digest_now(
         digest.status != DigestStatus::Distilling,
         "digest is already distilling"
     );
-    let job_id = launch_distillation(store, &digest, &distill_target, &target_ids).await?;
+    let job_id = analysis::launch(
+        store,
+        &digest,
+        &distill_target,
+        analysis::Scope::configured(target_ids),
+        None,
+        None,
+    )
+    .await?;
     Ok(json!({"digest_id": digest.id, "distill_job_id": job_id, "status": "distilling"}))
 }
 
@@ -437,7 +441,16 @@ async fn try_auto_distill_digest(
             .await?;
         return Ok(());
     }
-    if let Err(err) = launch_distillation(store, digest, dt, &policy.target_ids).await {
+    if let Err(err) = analysis::launch(
+        store,
+        digest,
+        dt,
+        analysis::Scope::configured(policy.target_ids.clone()),
+        None,
+        Some(policy),
+    )
+    .await
+    {
         let did = digest.id.clone();
         let msg = format!("{err:#}");
         store
@@ -448,204 +461,6 @@ async fn try_auto_distill_digest(
                 Ok(())
             })
             .await?;
-    }
-    Ok(())
-}
-
-async fn resolve_targets_for_digest(
-    store: &Store,
-    cwd: &str,
-    target_ids: &[String],
-) -> Result<Vec<InsightTarget>> {
-    let cwd_c = cwd.to_owned();
-    let tids = target_ids.to_vec();
-    store
-        .call(move |db| {
-            let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-            let _ = store::ensure_discovered_project_target(&tx, Path::new(&cwd_c))?;
-            let all = store::list_targets(&tx, false)?;
-            tx.commit()?;
-            let mut selected = Vec::new();
-            for t in all {
-                if !tids.is_empty() {
-                    if tids.contains(&t.id) {
-                        selected.push(t);
-                    }
-                } else if t.kind != TargetKind::Project
-                    || t.root_path == cwd_c
-                    || cwd_c.starts_with(&format!("{}/", t.root_path))
-                    || t.root_path.starts_with(&format!("{cwd_c}/"))
-                {
-                    selected.push(t);
-                }
-            }
-            Ok(selected)
-        })
-        .await
-}
-
-pub async fn launch_distillation(
-    store: &Store,
-    digest: &InsightDigest,
-    distill_target: &DistillTarget,
-    target_ids: &[String],
-) -> Result<String> {
-    distill_target.validate()?;
-    let targets = resolve_targets_for_digest(store, &digest.cwd, target_ids).await?;
-    ensure!(
-        !targets.is_empty(),
-        "no enabled insight targets available for {}",
-        digest.cwd
-    );
-    let existing = store
-        .read(|db| store::list_proposals(db, &store::ProposalFilter::default()))
-        .await?;
-    let cfg = store.config.clone();
-    let digest_c = digest.clone();
-    let targets_c = targets.clone();
-    let snapshot = tokio::task::spawn_blocking(move || {
-        staging::build_staging_snapshot(&cfg, &digest_c, &targets_c, &existing)
-    })
-    .await??;
-
-    let task = AiTask {
-        user_authorized: true,
-        target: distill_target.target.clone(),
-        previous_job: None,
-        alternatives: vec![],
-        preference: distill_target.preference.clone(),
-        prompt: snapshot.prompt,
-        mode: Mode::ReadOnly,
-        permission: Some(Permission::ReadOnly),
-        context: Some(format!(
-            "Read-only AgentJobRelay distillation for digest {} (thread {}).",
-            digest.id, digest.thread_id
-        )),
-        base_commit: None,
-        files: snapshot.files,
-        write_paths: vec![],
-        git_commit: false,
-        snapshot_audit: true,
-        request_id: None,
-        job_limit: None,
-    };
-    let idem = format!("insight-distill-{}", digest.id);
-    let mut spec = task.spec(snapshot.dir.clone(), idem, distill_target.timeout_seconds);
-    spec.title = Some(
-        format!(
-            "Distill insights ({})",
-            &digest.thread_id[..digest.thread_id.len().min(12)]
-        )
-        .chars()
-        .take(80)
-        .collect(),
-    );
-    let job = store.start(spec).await?;
-    let did = digest.id.clone();
-    let jid = job.job_id.clone();
-    let sdir = snapshot.dir.to_string_lossy().into_owned();
-    store
-        .call(move |db| {
-            let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-            store::mark_digest_distilling(&tx, &did, &jid, &sdir)?;
-            tx.commit()?;
-            Ok(())
-        })
-        .await?;
-    Ok(job.job_id)
-}
-
-pub async fn reconcile_distillations(store: &Store) -> Result<()> {
-    let distilling = store
-        .read(|db| store::list_digests(db, Some(DigestStatus::Distilling), 32))
-        .await?;
-    for digest in distilling {
-        let Some(job_id) = digest.distill_job_id.clone() else {
-            continue;
-        };
-        let Ok(job) = store.status(job_id.clone()).await else {
-            continue;
-        };
-        if !job.status.is_terminal() {
-            continue;
-        }
-        let outcome: Result<usize> = async {
-            ensure!(
-                job.status == crate::core::JobState::Completed,
-                "distillation job ended with status {}: {}",
-                job.status.as_str(),
-                job.detail.as_deref().unwrap_or("unknown error")
-            );
-            let tr =
-                crate::ai::transcript(store, job_id.clone(), Some(job.run_id.clone()), false, None)
-                    .await?;
-            let distill_tool = tr["target"]["binary"]["tool"]
-                .as_str()
-                .filter(|s| !s.is_empty())
-                .map(str::to_owned)
-                .or_else(|| {
-                    tr["input"]["target"]["tool"]
-                        .as_str()
-                        .filter(|s| !s.is_empty())
-                        .map(str::to_owned)
-                });
-            let distill_model = tr["target"]["model"]
-                .as_str()
-                .filter(|s| !s.is_empty())
-                .map(str::to_owned)
-                .or_else(|| {
-                    tr["input"]["target"]["model"]
-                        .as_str()
-                        .filter(|s| !s.is_empty())
-                        .map(str::to_owned)
-                });
-            let raw = tr["response"]
-                .as_str()
-                .context("distillation job produced no response text")?;
-            let allowed = store.read(|db| store::list_targets(db, true)).await?;
-            let mut candidates =
-                parse_distillation_output(raw, &allowed, &digest.id, &digest.thread_id, now())?;
-            for c in &mut candidates {
-                c.evidence.distill_tool = distill_tool.clone();
-                c.evidence.distill_model = distill_model.clone();
-            }
-            let count = candidates.len();
-            store
-                .call({
-                    let did = digest.id.clone();
-                    move |db| {
-                        let tx =
-                            db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-                        for c in &candidates {
-                            let _ = store::upsert_proposal(&tx, c)?;
-                        }
-                        store::finish_digest(&tx, &did, DigestStatus::Distilled, None)?;
-                        tx.commit()?;
-                        Ok(())
-                    }
-                })
-                .await?;
-            Ok(count)
-        }
-        .await;
-
-        if let Err(err) = outcome {
-            let did = digest.id.clone();
-            let msg = format!("{err:#}");
-            store
-                .call(move |db| {
-                    let tx =
-                        db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-                    store::finish_digest(&tx, &did, DigestStatus::DistillFailed, Some(&msg))?;
-                    tx.commit()?;
-                    Ok(())
-                })
-                .await?;
-        }
-        if let Some(sdir) = &digest.staging_dir {
-            let p = Path::new(sdir).to_path_buf();
-            let _ = tokio::task::spawn_blocking(move || staging::remove_staging_dir(&p)).await;
-        }
     }
     Ok(())
 }

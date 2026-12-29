@@ -795,6 +795,7 @@ pub async fn restore(from: PathBuf, to: PathBuf) -> Result<Value> {
         if schema<17 {db.execute_batch(include_str!("ai/schema.sql"))?;}
         if schema<18 {crate::budgets::migrate(&mut db)?;}
         if schema<19 {crate::insights::store::migrate(&mut db)?;}
+        if schema<20 {db.execute_batch(include_str!("insights/review.sql"))?;}
         db.execute_batch("PRAGMA foreign_keys=ON;")?;
         let tx=db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         let mut q=tx.prepare("SELECT id FROM jobs WHERE status IN ('queued','launching','running')")?;
