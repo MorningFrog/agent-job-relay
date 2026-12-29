@@ -91,9 +91,11 @@ export default function InsightsPage({ token, active, storage, openPage, openJob
     setNotice({ message, values, suggestion });
     if (suggestion || React.isValidElement(message)) focusTop();
   };
-  const focusTop = () => requestAnimationFrame(() => {
-    top.current?.focus({ preventScroll: true });
-    if (top.current?.getBoundingClientRect().top < 0) top.current.scrollIntoView({ block: "start" });
+  const focusTop = (choosingSession = false) => requestAnimationFrame(() => {
+    const target = (choosingSession && top.current?.querySelector(".rv-session-list h2")) || top.current;
+    target?.focus({ preventScroll: true });
+    if (target && (target.getBoundingClientRect().top < 0 || target.getBoundingClientRect().bottom > window.innerHeight))
+      target.scrollIntoView({ block: "start" });
   });
   function go(next) {
     if (tab === next && !(next === "analyze" && view.analyze.historyOnly)) return;
@@ -105,10 +107,12 @@ export default function InsightsPage({ token, active, storage, openPage, openJob
   function jump(next, options = {}) {
     dismiss();
     setNotice(null);
-    setTrail(prev => [...prev.slice(-7), { view, y: window.scrollY }]);
+    const choosingSession = next === "analyze" && !options.historyOnly;
+    if (!choosingSession || tab !== "analyze" || view.analyze.historyOnly)
+      setTrail(prev => [...prev.slice(-7), { view, y: window.scrollY }]);
     setView(prev => ({ ...prev, tab: next, [next]: options }));
     refresh();
-    focusTop();
+    focusTop(choosingSession);
   }
   function back() {
     const last = trail.at(-1);

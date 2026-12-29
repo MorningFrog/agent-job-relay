@@ -48,7 +48,7 @@ function SessionList({ view, update, select, action }) {
   const setSearch = value => update({ search: value, offset: 0 });
   return <section className="rv-session-list rv-stack">
     <div className="rv-between">
-      <h2>{t("Choose a Codex session")}</h2>
+      <h2 tabIndex={-1}>{t("Choose a Codex session")}</h2>
       <button className="rv-link rv-session-refresh" onClick={refresh} disabled={reload.busy}
         aria-label={reload.busy ? t("Refreshing…") : t("Refresh sessions")} title={t("Refresh sessions")}>
         <Icon name="refresh" size={20} />

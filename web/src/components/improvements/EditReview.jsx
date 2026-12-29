@@ -4,7 +4,7 @@ import { toolName } from "../../ai.js";
 import { editImpact, proposalCountLabel } from "../../insights.js";
 import { Badge, Dialog, Fact, JumpLink, Path, Paths, Problem, QueryState, useAction, useData, useDesk } from "./Shared.jsx";
 import { Icon } from "../Icons.jsx";
-import { ModelPicker, useModel } from "./Model.jsx";
+import { ModelPicker, ModelRecovery, useModel } from "./Model.jsx";
 import { Directories } from "./Directories.jsx";
 
 export function EditLocations({ groups, mode, remove }) {
@@ -78,7 +78,7 @@ export function EditReview({ ids }) {
       {model.ready ? <div className="rv-row">
         <span>{toolName(model.target.tool, t)} · {model.target.model}</span>
         <span>{groups.length > 1 ? t("Each task may use quota.") : t("May use quota")}</span>
-      </div> : <span>{t("Choose an available tool and model.")}</span>}
+      </div> : <ModelRecovery model={model} />}
       {direct > 0 && copies > 0 && <strong className="rv-warning">{t("Independent copies {copies} · Original folders {direct}", { direct, copies })}</strong>}
       {extra && model.ready && granted !== stamp && <JumpLink target={confirmation}>{t("Review and authorize these settings")}</JumpLink>}
     </div>}

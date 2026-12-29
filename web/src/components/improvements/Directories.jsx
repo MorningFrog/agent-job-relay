@@ -20,7 +20,7 @@ function filter(rows, search) {
   return rows.filter(r => (r.name + " " + r.root_path).toLowerCase().includes(text));
 }
 
-export function DirectoryChoices({ manual = false, values, onChange, items = [], expanded = false, onRefresh }) {
+export function DirectoryChoices({ manual = false, heading, values, onChange, items = [], expanded = false, onRefresh }) {
   const { t } = useLocale();
   const { workspace, show } = useDesk();
   const [search, setSearch] = useState("");
@@ -52,10 +52,15 @@ export function DirectoryChoices({ manual = false, values, onChange, items = [],
   }
   return <div className="rv-stack tight">
     <div className="rv-between">
-      <h3>{manual ? t("Folders for suggestions") : t("Additional folders")}</h3>
+      <h3 ref={heading} tabIndex={manual ? -1 : undefined}>{manual ? t("Folders for suggestions") : t("Additional folders")}</h3>
       <button type="button" className="rv-link" onClick={manage}>{t("Manage folders")}</button>
     </div>
-    <p className="rv-muted">{t("Documents from these folders will accompany the session summary.")}</p>
+    {expanded && !values.length && manual ? <div className="rv-note warn">
+      <strong>{t("Choose at least one folder.")}</strong>
+      <p>{t("Use Manage folders to add or enable a missing folder.")}</p>
+    </div> : <p className="rv-muted">{manual
+      ? t("AI receives the session summary and copies of documents from the selected folders.")
+      : t("Documents from these folders will accompany the session summary.")}</p>}
     {values.filter(id => !enabled.some(row => row.id === id)).map(id =>
       <div className="rv-between rv-note warn" key={id}>
         <span>{targets.get(id)?.name} {t("Folder unavailable")}</span>

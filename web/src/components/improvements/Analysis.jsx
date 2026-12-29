@@ -5,7 +5,7 @@ import { toolName } from "../../ai.js";
 import { Icon } from "../Icons.jsx";
 import { Badge, Dialog, Fact, FolderPath, JumpLink, Loading, Path, Problem, QueryState, Time, useAction, useData, useDesk, visibleText } from "./Shared.jsx";
 import { DirectoryChoices } from "./Directories.jsx";
-import { ModelPicker, useModel } from "./Model.jsx";
+import { ModelPicker, ModelRecovery, useModel } from "./Model.jsx";
 
 export function SessionIdentity({ row, compact = false, showFolder = true }) {
   const { t } = useLocale();
@@ -144,10 +144,12 @@ export function AnalysisReview({ row, previous = false }) {
   const [seconds, setSeconds] = useState("300");
   const query = useData({ op: "preview_analysis", digest_id: row.id, target_ids: ids }, { live: false });
   const action = useAction();
-  const model = useModel();
+  const folders = useRef(null);
   const blocked = query.data?.blocking_error;
   const preview = query.data?.review ? query.data : null;
   const selected = ids ?? query.data?.targets.map(item => item.id) ?? [];
+  // Keep the model selection stable while a folder change or retry rebuilds the preview.
+  const model = useModel();
   const validTime = Number.isInteger(Number(seconds)) && Number(seconds) >= 30 && Number(seconds) <= 1800;
   const unknown = action.error && !action.error.status;
   const failedInput = action.error?.status === 400 && inputFailure(action.error.message);
@@ -180,8 +182,9 @@ export function AnalysisReview({ row, previous = false }) {
             <JumpLink target={materials} onReveal={inspect}>{t("Inspect what will be sent")}</JumpLink>
             <span>{t("Folders {folders} · File copies {files}", { folders: selected.length, files: preview.documents.length })}</span>
           </div>}
-        </> : <span>{query.loading || model.loading ? t("Preparing…") : !selected.length
-          ? t("Choose a folder first") : t("Choose an available tool and model.")}</span>}
+        </> : query.loading ? <span>{t("Preparing…")}</span>
+          : !selected.length ? <JumpLink target={folders}>{t("Choose a folder first")}</JumpLink>
+          : <ModelRecovery model={model} />}
       </div>
       <button type="button" className="button primary" disabled={!ready} onClick={submit}>
       {action.busy ? t("Submitting…") : t("Send to AI for suggestions")}
@@ -193,22 +196,21 @@ export function AnalysisReview({ row, previous = false }) {
     {row.distill_job_id && <p className="rv-note warn">{t("This summary was submitted before. Running it again may use more quota.")}</p>}
     <fieldset disabled={action.busy} className="rv-stack">
       <div className="rv-stack tight">
-        {preview && !selected.length && <div className="rv-note warn">{t("Choose at least one folder. If the project was not detected, use Manage folders to add or enable it.")}</div>}
         <Problem error={blocked} retry={query.retry} title={t("Cannot read this file or folder")} heading={blockedInput} hint={<>
           <Path path={query.data?.blocked_path} />
           <p>{t("Check its location and permissions, then retry or choose another folder.")}</p>
         </>} />
-        <DirectoryChoices manual values={selected} items={query.data?.targets} expanded={!selected.length && !!preview}
+        <DirectoryChoices manual heading={folders} values={selected} items={query.data?.targets} expanded={!selected.length && !!preview}
           onChange={value => { setIds(value); action.clear(); }} onRefresh={query.retry} />
       </div>
       <QueryState query={query}>{t("Preparing a local preview. Nothing has been sent.")}</QueryState>
-      {preview && <Materials preview={preview} heading={materials} contents={contents} />}
-      <ModelPicker model={model} invalidOption={!validTime}>
+      {preview && selected.length > 0 && <Materials preview={preview} heading={materials} contents={contents} />}
+      {selected.length > 0 && <ModelPicker model={model} invalidOption={!validTime}>
         <label>{t("Maximum run time in seconds (30–1,800)")}
           <input type="number" min={30} max={1800} required value={seconds} onChange={e => setSeconds(e.target.value)} />
         </label>
         {!validTime && <p className="rv-warning">{t("Enter a whole number in the range shown.")}</p>}
-      </ModelPicker>
+      </ModelPicker>}
     </fieldset>
     <Problem error={action.error} action title={failedInput && t("Cannot read the selected material")} hint={failedInput && <>
       <Path path={failedInput} />
@@ -222,14 +224,26 @@ export function AnalysisReview({ row, previous = false }) {
   </Dialog>;
 }
 
-function Outcome({ outcome = {}, label }) {
+function Outcome({ outcome = {}, label, expanded = false }) {
   const { t } = useLocale();
   const { jump } = useDesk();
   const { linked, created = [], updated = [], suppressed = [] } = outcome;
   const ids = Array.from(new Set(linked || [...created, ...updated, ...suppressed]));
-  if (!ids.length) return <p className="rv-note">{linked
-    ? t("This older record has no linked suggestions. Search by topic in Review suggestions.")
-    : t("AI found no new changes to recommend. Try a session with repeated corrections or failed commands.")}</p>;
+  if (!ids.length) {
+    const message = linked ? t("No suggestions are linked to this older analysis.")
+      : t("AI found no new changes to recommend.");
+    if (!expanded) return <p className="rv-muted">{message}</p>;
+    return <div className="rv-row rv-outcome">
+      <div>
+        <strong>{message}</strong>
+        <p>{linked ? t("Search for the topic in your suggestions.")
+          : t("Try a session with repeated corrections or failed commands.")}</p>
+      </div>
+      <button type="button" className="button" onClick={() => linked ? jump("suggestions") : jump("analyze")}>
+        {linked ? t("Review suggestions") : t("Choose another session")}
+      </button>
+    </div>;
+  }
   const counts = [
     created.length && t("{count} new", { count: created.length }),
     updated.length && t("{count} updated", { count: updated.length }),
@@ -286,7 +300,7 @@ export function AnalysisCard({ row, expanded = false, summaryFirst = false, prev
       </div>
     </div>}
     {!finished && task}
-    {finished && !summaryFirst && <Outcome outcome={row.outcome || {}} label={source} />}
+    {finished && !summaryFirst && <Outcome outcome={row.outcome || {}} label={source} expanded={expanded} />}
     {failed && <Problem error={row.error || "No analysis output"} action title={failedInput && t("Nothing was sent to AI.")} hint={failedInput && <>
       <Path path={failedInput} />
       <p>{t("Check the path and read permissions, or update the rule.")}</p>
@@ -307,7 +321,7 @@ export function AnalysisCard({ row, expanded = false, summaryFirst = false, prev
       <summary>{t("View local summary")}</summary>
       <Summary row={row} />
     </details> : <Summary row={row} />)}
-    {finished && summaryFirst && <Outcome outcome={row.outcome || {}} label={source} />}
+    {finished && summaryFirst && <Outcome outcome={row.outcome || {}} label={source} expanded={expanded} />}
     {expanded && finished && task}
     {expanded && !!row.analysis_targets?.length && <details><summary>{t("Folders used for analysis")}</summary>
       {row.analysis_targets.map(tg => <p key={tg.id}><Path path={tg.root_path} /></p>)}
@@ -337,11 +351,17 @@ export function AnalysisCard({ row, expanded = false, summaryFirst = false, prev
 
 export function SummaryDialog({ id, previous, summaryFirst = false }) {
   const { t } = useLocale();
+  const { jump } = useDesk();
   const result = useData({ op: "browse", page: { section: "analyses", id }, limit: 1 });
   const row = result.data?.items[0];
   return <Dialog title={summaryFirst || row?.status === "created" && !row.automatic_pending ? t("Local summary") : t("Session summary and analysis")}>
     <QueryState query={result} />
     {row && <AnalysisCard row={row} expanded previous={previous} summaryFirst={summaryFirst} />}
-    {result.data && !row && <p className="rv-note warn">{t("The original summary is unavailable. Check analysis history for this project.")}</p>}
+    {result.data && !row && <div className="rv-note warn">
+      <p>{t("The original summary is unavailable.")}</p>
+      <button className="rv-link" type="button" onClick={() => jump("analyze", { allHistory: true, historyOnly: true })}>
+        {t("View analysis history")}
+      </button>
+    </div>}
   </Dialog>;
 }

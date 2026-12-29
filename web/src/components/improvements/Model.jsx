@@ -1,13 +1,14 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useLocale } from "../../LocaleProvider.jsx";
 import { permissionName, toolName } from "../../ai.js";
 import { postJson } from "../../transport.js";
-import { Loading, Problem, useDesk } from "./Shared.jsx";
+import { JumpLink, Loading, Problem, useDesk } from "./Shared.jsx";
 
 // Listing an installation is deferred until the user asks for an AI operation.
 // Never silently replace an unavailable saved tool, model or reasoning effort.
 export function useModel({ enabled = true, initial = {}, edit = false } = {}) {
   const { token, active } = useDesk();
+  const picker = useRef(null);
   const [choice, setChoice] = useState(initial);
   const [catalog, setCatalog] = useState(null);
   const [listed, setListed] = useState(null);
@@ -57,7 +58,7 @@ export function useModel({ enabled = true, initial = {}, edit = false } = {}) {
   const effortOk = !effort || selected?.efforts?.includes(effort);
   const target = { tool: tool?.tool, instance: id, model, effort: effort || null };
   return {
-    target, edit, permission, elevated, installations, tool, models, selected, effortOk, effort, model, configured,
+    picker, target, edit, permission, elevated, installations, tool, models, selected, effortOk, effort, model, configured,
     ready: !!(enabled && selected && effortOk && row.permissions.includes(permission) && !error),
     loading: !error && (!catalog || (tool && !row)), error, retry,
     choose: (key, value) => {
@@ -68,6 +69,14 @@ export function useModel({ enabled = true, initial = {}, edit = false } = {}) {
       } else setChoice(prev => ({ ...prev, instance: id, ...key === "model" && { effort: null }, [key]: value }));
     },
   };
+}
+
+export function ModelRecovery({ model }) {
+  const { t } = useLocale();
+  if (model.loading) return <span>{t("Looking for available models…")}</span>;
+  return <JumpLink target={model.picker}>
+    {model.error || !model.models.length ? t("Check AI settings") : t("Choose an available tool and model")}
+  </JumpLink>;
 }
 
 export function ModelPicker({ model: m, onChange, children, invalidOption = false }) {
@@ -83,7 +92,7 @@ export function ModelPicker({ model: m, onChange, children, invalidOption = fals
     <button type="button" className="rv-link" onClick={() => { m.retry(); onChange?.(); }} disabled={m.loading}>{t("Reload models")}</button>
     <button type="button" className="rv-link" onClick={() => openPage("ai")}>{t("AI task delegation")}</button>
   </div>;
-  return <div className="rv-stack tight" role="group" aria-label={t("AI tool and model")}>
+  return <div className="rv-stack tight rv-model" role="group" aria-label={t("AI tool and model")} ref={m.picker} tabIndex={-1}>
     {m.installations.length > 0 && <div className="rv-fields">
       <label>{t("AI tool")}
         <select value={m.tool?.instance || ""} onChange={e => choose("instance", e)}>
@@ -104,7 +113,7 @@ export function ModelPicker({ model: m, onChange, children, invalidOption = fals
       </label>
     </div>}
     {m.loading && <Loading>{t("Looking for available models…")}</Loading>}
-    <Problem error={m.error} retry={m.retry}
+    <Problem error={m.error}
       hint={t("Check the installation, sign-in and allowed models in AI task delegation. Then reload the choices.")} />
     {unavailable && <div role="alert" className="rv-note warn">
       {!m.installations.length

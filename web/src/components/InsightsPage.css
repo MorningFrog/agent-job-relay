@@ -333,7 +333,7 @@
 .rv .rv-matches li + li { margin-top: 10px }
 .rv .rv-rule-access { margin-top: 16px; border-top: 1px solid var(--line); padding-top: 14px }
 .rv .rv-rule-access h4 { margin-bottom: 12px }
-.rv :is(.rv-rule-preview, .rv-materials, .rv-note) :is(h3, h4)[tabindex="-1"]:focus {
+.rv .rv-model[tabindex="-1"]:focus, .rv :is(h3, h4)[tabindex="-1"]:focus {
   outline: 2px solid #9184d9;
   outline-offset: 3px;
   border-radius: 3px;
