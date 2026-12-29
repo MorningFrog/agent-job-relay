@@ -46,8 +46,18 @@ impl Config {
         crate::platform::secure_dir(&dir)?;
         crate::platform::private_file(&dir.join("runner.lock"))
     }
+    fn daemon_lock_file(&self) -> Result<File> {
+        crate::platform::private_file(&self.root.join("daemon.lock"))
+    }
+    // Migration holds the same lock as the daemon, but must release it
+    // explicitly before the immediate handoff to the long-lived owner.
+    pub(crate) fn migration_lock(&self) -> Result<crate::platform::ExclusiveLock> {
+        Ok(crate::platform::ExclusiveLock::acquire(
+            self.daemon_lock_file()?,
+        )?)
+    }
     pub fn daemon_lock(&self) -> Result<File> {
-        let f = crate::platform::private_file(&self.root.join("daemon.lock"))?;
+        let f = self.daemon_lock_file()?;
         f.try_lock()
             .context("daemon is already running for this state directory")?;
         Ok(f)
@@ -63,4 +73,29 @@ pub fn open_append(path: &std::path::Path) -> Result<File> {
         crate::platform::secure_options(&mut o);
         Ok(o.open(path)?)
     }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+fn finished_migration_releases_ownership_before_inherited_handles_close() {
+    let root = std::path::Path::new(
+        &std::env::var_os("CARGO_MANIFEST_DIR").expect("Cargo test workspace"),
+    )
+    .join(".tmp");
+    std::fs::create_dir_all(&root).unwrap();
+    let dir = tempfile::tempdir_in(root).unwrap();
+    let config = Config::new(Some(dir.path().join("state"))).unwrap();
+    config.prepare().unwrap();
+    let migration = config.migration_lock().unwrap();
+    // A dup shares the open file description just like the descriptor a
+    // concurrent child inherits before close-on-exec takes effect.
+    let inherited = migration.inherited_descriptor();
+    assert!(config.daemon_lock().is_err());
+    drop(migration);
+    let daemon = config
+        .daemon_lock()
+        .expect("daemon must start after migration");
+    drop(inherited);
+    assert!(config.migration_lock().is_err());
+    drop(daemon);
 }

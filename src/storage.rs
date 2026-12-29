@@ -171,7 +171,7 @@ impl Store {
         let _migration_lock = if version < SCHEMA_VERSION {
             Some(
                 self.config
-                    .daemon_lock()
+                    .migration_lock()
                     .context("stop the selected daemon before upgrading the data schema")?,
             )
         } else {
