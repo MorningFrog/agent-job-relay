@@ -49,8 +49,10 @@ function SessionList({ view, update, select, action }) {
   return <section className="rv-session-list rv-stack">
     <div className="rv-between">
       <h2>{t("Choose a Codex session")}</h2>
-      <button className="rv-link" onClick={refresh} disabled={reload.busy}>
-        {reload.busy ? t("Refreshing…") : t("Refresh sessions")}
+      <button className="rv-link rv-session-refresh" onClick={refresh} disabled={reload.busy}
+        aria-label={reload.busy ? t("Refreshing…") : t("Refresh sessions")} title={t("Refresh sessions")}>
+        <Icon name="refresh" size={20} />
+        <span>{reload.busy ? t("Refreshing…") : t("Refresh sessions")}</span>
       </button>
     </div>
     <p className="rv-mobile-intro">{t("Turn corrections from a chat into suggestions for your docs or skills.")}</p>
@@ -128,12 +130,12 @@ function SessionActions({ view, change, action, selectRef, update }) {
       const id = data.digests[0]?.digest_id || data.previous_digest_id;
       if (!id) return null;
       const previous = data.outcome === "no_new_activity";
-      if (!withAI) return { id, previous };
+      if (!withAI) return { id, previous, summaryFirst: true };
       const page = await send(token, { op: "browse", page: { section: "analyses", id }, limit: 1 });
       return { id, previous, row: page.items[0] };
     }, result => {
       if (!result) { update({ noActivity: true }); return; }
-      if (result.row && result.row.status !== "distilling") show(AnalysisReview, result);
+      if (result.row && !result.row.automatic_pending && result.row.status !== "distilling") show(AnalysisReview, result);
       else show(SummaryDialog, result);
     });
   }
@@ -193,7 +195,10 @@ function History({ view, update }) {
   const { refresh } = useDesk();
   const { session, historyOffset = 0, allHistory, historyOnly, analysisStatus = "" } = view;
   const page = usePage("analyses", { thread_id: allHistory ? undefined : session?.thread_id, status: analysisStatus || undefined }, historyOffset, 5);
-  if (!page.error && !page.data?.total && !page.loading && !historyOnly && !analysisStatus && !session) return null;
+  if (!page.error && !page.data?.total && !page.loading && !historyOnly && !analysisStatus && !allHistory) {
+    if (!session) return null;
+    return <button className="rv-link" onClick={() => update({ allHistory: true, historyOffset: 0 })}>{t("Show all analyses")}</button>;
+  }
   return <section className="rv-panel rv-stack">
     <div className="rv-between">
       <h2>{t("Analysis history")}</h2>
@@ -219,8 +224,7 @@ function History({ view, update }) {
       <button type="button" className="rv-link" onClick={() => update({ analysisStatus: "", historyOffset: 0 })}>
         {t("Show all analyses")}
       </button>
-    </div> : <p className="rv-muted">{historyOnly ? t("No analyses yet. Results from enabled rules and manual summaries will appear here.")
-      : t("No analyses for this session yet. Create a local summary or review the material for AI above.")}</p>)}
+    </div> : <p className="rv-muted">{t("No analyses yet. Results from enabled rules and manual summaries will appear here.")}</p>)}
     <Pager data={page.data} onChange={historyOffset => update({ historyOffset })} />
   </section>;
 }

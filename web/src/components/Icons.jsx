@@ -20,6 +20,7 @@ export function Icon({ name, size = 19 }) {
         <path d="M10 21h4" />
       </>
     ),
+    refresh: <path d="M20 5v6h-6m6-1a8 8 0 1 0-1 6" />,
     check: <polyline points="5 12 10 17 20 7" />,
     arrow: <polyline points="9 5 16 12 9 19" />,
     plus: (

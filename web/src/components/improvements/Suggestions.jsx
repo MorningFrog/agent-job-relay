@@ -147,7 +147,7 @@ function Source({ entry }) {
     <div className="rv-between">
       <span>{!entry.excerpt ? t("No excerpt was supplied. Check the source summary.")
         : entry.quoted ? t("Session excerpt") : t("AI interpretation · check against the summary")}</span>
-      {entry.digest_id && <button type="button" className="rv-link" onClick={() => show(SummaryDialog, { id: entry.digest_id })}>
+      {entry.digest_id && <button type="button" className="rv-link" onClick={() => show(SummaryDialog, { id: entry.digest_id, summaryFirst: true })}>
         {t("View source summary")}
       </button>}
     </div>

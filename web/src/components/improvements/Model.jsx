@@ -70,7 +70,7 @@ export function useModel({ enabled = true, initial = {}, edit = false } = {}) {
   };
 }
 
-export function ModelPicker({ model: m, onChange }) {
+export function ModelPicker({ model: m, onChange, children, invalidOption = false }) {
   const { openPage } = useDesk();
   const { t } = useLocale();
   function choose(key, event) {
@@ -78,16 +78,14 @@ export function ModelPicker({ model: m, onChange }) {
     onChange?.();
   }
   const unavailable = !m.loading && !m.error && (!m.tool || !m.models.length || !m.selected && m.model);
-  return <div className="rv-stack tight">
-    <div className="rv-between">
-      <h3>{t("AI tool and model")}</h3>
-      <div className="rv-row">
-        <button type="button" className="rv-link" onClick={() => { m.retry(); onChange?.(); }} disabled={m.loading}>{t("Reload models")}</button>
-        <button type="button" className="rv-link" onClick={() => openPage("ai")}>{t("AI task delegation")}</button>
-      </div>
-    </div>
+  const setup = m.error || unavailable || (m.selected && m.effortOk && !m.ready);
+  const tools = <div className="rv-row">
+    <button type="button" className="rv-link" onClick={() => { m.retry(); onChange?.(); }} disabled={m.loading}>{t("Reload models")}</button>
+    <button type="button" className="rv-link" onClick={() => openPage("ai")}>{t("AI task delegation")}</button>
+  </div>;
+  return <div className="rv-stack tight" role="group" aria-label={t("AI tool and model")}>
     {m.installations.length > 0 && <div className="rv-fields">
-      <label>{t("Tool")}
+      <label>{t("AI tool")}
         <select value={m.tool?.instance || ""} onChange={e => choose("instance", e)}>
           {!m.tool && <option disabled value="">{t("Choose an available tool")}</option>}
           {m.installations.map(row => <option key={row.instance} value={row.instance}>
@@ -110,17 +108,18 @@ export function ModelPicker({ model: m, onChange }) {
       hint={t("Check the installation, sign-in and allowed models in AI task delegation. Then reload the choices.")} />
     {unavailable && <div role="alert" className="rv-note warn">
       {!m.installations.length
-        ? t("No AI tool is ready. Install and sign in to a supported tool, or enable it in AI task delegation. Local summaries are still available.")
+        ? t("No AI tool is ready. Install and sign in to a supported tool, or enable one in AI task delegation.")
         : !m.tool ? t("The saved installation is unavailable. Choose another tool or check its settings.")
         : m.models.length ? t("The saved model is unavailable. Choose another model.")
         : t("No allowed models found. Check sign-in and allowed models in AI task delegation.")}
     </div>}
-    {!!m.models.length && !m.model && <p className="rv-muted">{t("Choose a model to continue. No AI request has been submitted.")}</p>}
+    {!!m.models.length && !m.model && <p className="rv-muted">{t("Choose a model to continue.")}</p>}
     {m.selected && m.effortOk && !m.ready && <p className="rv-warning">{t("This tool does not support the required permission. Choose another tool.")}</p>}
     {m.selected && !m.effortOk && <p className="rv-warning">{t("Choose a reasoning effort supported by this model.")}</p>}
-    {m.selected && (!!m.selected.efforts?.length || !m.effortOk || m.edit) && <details open={!m.effortOk || undefined}>
-      <summary>{t("Model options")}{m.edit && " · " + permissionName(m.tool.tool, m.permission, t)}</summary>
-      <div className="rv-fields">
+    {setup && tools}
+    {(m.selected || children || !setup) && <details open={invalidOption || (m.selected && !m.effortOk) || undefined}>
+      <summary>{t("Model options")}{m.edit && m.tool && " · " + permissionName(m.tool.tool, m.permission, t)}</summary>
+      {m.selected && (!!m.selected.efforts?.length || !m.effortOk || m.edit) && <div className="rv-fields">
         {(!!m.selected.efforts?.length || !m.effortOk) && <label>{t("Reasoning effort")}
           <select value={m.effort} onChange={e => choose("effort", e)}>
             {!m.effortOk && <option value={m.effort} disabled>{t("{effort} (unavailable)", { effort: m.effort })}</option>}
@@ -133,7 +132,9 @@ export function ModelPicker({ model: m, onChange }) {
             {m.tool.permissions.filter(p => p !== "read-only").map(p => <option key={p} value={p}>{permissionName(m.tool.tool, p, t)}</option>)}
           </select>
         </label>}
-      </div>
+      </div>}
+      {children}
+      {!setup && tools}
     </details>}
   </div>;
 }

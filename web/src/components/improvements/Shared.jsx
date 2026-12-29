@@ -118,15 +118,20 @@ function reason(error, t, action) {
   return t("Could not load this section. Check the local service and try again.");
 }
 
-export function Problem({ error, retry, hint, action = false, children }) {
+export function Problem({ error, retry, hint, title, heading, action = false, children }) {
   const { t, formatError } = useLocale();
   const box = useRef(null);
   useEffect(() => {
     if (error && action && error instanceof Error) box.current?.scrollIntoView({ block: "nearest" });
   }, [error, action]);
   if (!error) return null;
+  const described = title && ![401, 403].includes(error.status);
+  const message = !hint || [401, 403].includes(error.status) ? reason(error, t, action) : hint;
   return <div className="rv-note danger" role="alert" ref={box}>
-    <strong>{!hint || [401, 403].includes(error.status) ? reason(error, t, action) : hint}</strong>
+    {described ? <>
+      <h3 ref={heading} tabIndex={-1}>{title}</h3>
+      <div>{message}</div>
+    </> : <strong>{message}</strong>}
     <details><summary>{t("Technical details")}</summary><pre>{formatError(error)}</pre></details>
     {(retry || children) && <div className="rv-row">
       {retry && <button type="button" className="button" onClick={retry}>{t("Try again")}</button>}
@@ -139,7 +144,7 @@ export function JumpLink({ target, children }) {
   function reveal() {
     if (!target.current) return;
     target.current.focus({ preventScroll: true });
-    target.current.scrollIntoView({ block: "center" });
+    target.current.scrollIntoView({ block: "start" });
   }
   return <button type="button" className="rv-link" onClick={reveal}>{children}</button>;
 }

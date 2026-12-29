@@ -2,18 +2,19 @@ import React, { useRef, useState } from "react";
 import { useLocale } from "../../LocaleProvider.jsx";
 import { analysisReasons, digestStatusLabel, proposalStatusLabel } from "../../insights.js";
 import { toolName } from "../../ai.js";
-import { Badge, Dialog, FolderPath, JumpLink, Loading, Path, Problem, QueryState, Time, useAction, useData, useDesk } from "./Shared.jsx";
+import { Icon } from "../Icons.jsx";
+import { Badge, Dialog, Fact, FolderPath, JumpLink, Loading, Path, Problem, QueryState, Time, useAction, useData, useDesk, visibleText } from "./Shared.jsx";
 import { DirectoryChoices } from "./Directories.jsx";
 import { ModelPicker, useModel } from "./Model.jsx";
 
-export function SessionIdentity({ row, compact = false }) {
+export function SessionIdentity({ row, compact = false, showFolder = true }) {
   const { t } = useLocale();
   return <div className="rv-identity">
     <div className="rv-row">
       <h3>{(row.session_name || row.name)?.trim() || t("Untitled session")}</h3>
       <Time value={row.created_at || row.updated_at} />
     </div>
-    {row.cwd ? (compact ? <FolderPath path={row.cwd} /> : <Path path={row.cwd} />) : <span className="rv-warning">{t("No project folder reported")}</span>}
+    {showFolder && (row.cwd ? compact ? <FolderPath path={row.cwd} /> : <Path path={row.cwd} /> : <span className="rv-warning">{t("No project folder reported")}</span>)}
   </div>;
 }
 
@@ -29,8 +30,8 @@ export function Summary({ row }) {
     ...user.map(msg => ({ ...msg, speaker: t("You") })),
     ...agent.map(msg => ({ ...msg, speaker: "Codex" })),
   ].sort((a, b) => a.at_ms - b.at_ms);
-  return <div className="rv-stack tight">
-    <p>{m.since
+  return <div className="rv-stack tight rv-summary">
+    <p className="rv-muted">{m.since
       ? t("Since {date} · New events {count}", { date: date(m.since), count: m.new_items ?? 0 })
       : t("Recent activity ({count})", { count: m.new_items ?? 0 })}
       {m.new_turns > 0 && " · " + (m.new_turns === 1 ? t("1 new turn") : t("{count} new turns", { count: m.new_turns }))}
@@ -75,21 +76,36 @@ export function Summary({ row }) {
 
 function Materials({ preview, heading }) {
   const { t } = useLocale();
-  return <div className="rv-inset rv-stack tight">
-    <h3 ref={heading} tabIndex={-1}>{t("What the tool will receive")}</h3>
-    <p>{t("Session excerpts, commands, file activity, tool counts, folder and session identifiers, and recent Relay task details from the session folder and its subfolders.")}</p>
-    <details><summary>{t("Inspect the local summary")}</summary><Summary row={preview.summary} /></details>
+  const files = preview.documents;
+  return <section className="rv-materials rv-stack tight">
+    <div className="rv-between">
+      <h3 ref={heading} tabIndex={-1}>{t("What your AI provider may receive")}</h3>
+      <span className="rv-muted">{t("Check for private information before sharing.")}</span>
+    </div>
     <details>
-      <summary>{t("Document copies ({count})", { count: preview.documents.length })}</summary>
-      {preview.documents.map(doc => <details className="rv-document" key={doc.snapshot_file}>
-        <summary>{preview.targets.find(row => row.id === doc.target_id)?.name} / {doc.path}
+      <summary>
+        {t("Session summary")}
+        <span>{t("Messages, commands, file activity and task details")}</span>
+      </summary>
+      <dl className="rv-facts">
+        <Fact label={t("Session data")}>{t("Message excerpts, commands, tools used, file activity and document counts.")}</Fact>
+        <Fact label={t("Related tasks")}>{t("Recent Relay tasks in the session folder and its subfolders.")}</Fact>
+      </dl>
+      <Summary row={preview.summary} />
+    </details>
+    <details>
+      <summary>{t("Document copies ({count})", { count: files.length })}
+        <span>{files.slice(0, 2).map(doc => visibleText(doc.path)).join(" · ")}{files.length > 2 && " …"}</span>
+      </summary>
+      {files.map(doc => <details className="rv-document" key={doc.snapshot_file}>
+        <summary>{preview.targets.find(row => row.id === doc.target_id)?.name} / {visibleText(doc.path)}
           {doc.truncated && " · " + t("Excerpt only")}
         </summary>
         <pre>{doc.text}</pre>
       </details>)}
-      {!preview.documents.length && <p>{t("No matching documents. AI may still suggest creating a file.")}</p>}
+      {!files.length && <p>{t("No matching documents. AI may still suggest creating a file.")}</p>}
     </details>
-    {(preview.omitted > 0 || preview.documents.some(d => d.truncated)) && <p className="rv-warning">
+    {(preview.omitted > 0 || files.some(d => d.truncated)) && <p className="rv-warning">
       {t("Some files were skipped or shortened. Only the copies shown here are included.")}
     </p>}
     {!!preview.existing.length && <details>
@@ -100,10 +116,10 @@ function Materials({ preview, heading }) {
       </div>)}
     </details>}
     <details>
-      <summary>{t("Exact folder and suggestion lists")}</summary>
-      <pre>{JSON.stringify({ digest_id: preview.summary.digest_id, targets: preview.targets, existing: preview.existing }, null, 2)}</pre>
+      <summary>{t("Folder paths and identifiers")}</summary>
+      <pre>{JSON.stringify({ digest_id: preview.summary.digest_id, thread_id: preview.summary.thread_id, cwd: preview.summary.cwd, targets: preview.targets, existing: preview.existing }, null, 2)}</pre>
     </details>
-  </div>;
+  </section>;
 }
 
 // Launch errors and saved rule failures use the existing plain-text error
@@ -114,7 +130,7 @@ function inputFailure(message) {
   return message.slice(prefix.length).replace(/: [^:\n]* \(os error \d+\)$/, "").split(": cannot access target root ")[0];
 }
 
-export function AnalysisReview({ row, previous = false, onStart }) {
+export function AnalysisReview({ row, previous = false }) {
   const { t, locale } = useLocale();
   const { dismiss, show, openPage, refresh } = useDesk();
   const materials = useRef(null);
@@ -140,10 +156,7 @@ export function AnalysisReview({ row, previous = false, onStart }) {
     action.run({
       op: "start_analysis", digest_id: row.id, review: preview.review, target_ids: selected, language: locale,
       distill_target: { target: model.target, timeout_seconds: Number(seconds) },
-    }, () => {
-      if (onStart) { dismiss(); onStart(row.id); }
-      else checkAnalysis();
-    });
+    }, checkAnalysis);
   }
   return <Dialog title={t("Review before AI analysis")} busy={action.busy}
     footer={<>
@@ -153,44 +166,49 @@ export function AnalysisReview({ row, previous = false, onStart }) {
           {blocked && <JumpLink target={blockedInput}>{t("Show the file or folder")}</JumpLink>}
         </>
           : model.ready && selected.length > 0 ? <>
-          <strong>{toolName(model.target.tool, t)} · {model.target.model}</strong>
-          <span>{t("Folders {folders} · File copies {files} · May use quota", { folders: selected.length, files: preview?.documents.length ?? "…" })}</span>
-          {preview && <JumpLink target={materials}>{t("Inspect what will be sent")}</JumpLink>}
+          <strong className="rv-recipient">{toolName(model.target.tool, t)} · {model.target.model}</strong>
+          <div className="rv-row">
+            <span>{t("May use quota")}</span>
+            <span className="rv-safety"><Icon name="shield" size={17} />{t("No file edits")}</span>
+          </div>
+          {preview && <div className="rv-row rv-preview-link">
+            <JumpLink target={materials}>{t("Inspect what will be sent")}</JumpLink>
+            <span>{t("Folders {folders} · File copies {files}", { folders: selected.length, files: preview.documents.length })}</span>
+          </div>}
         </> : <span>{query.loading || model.loading ? t("Preparing…") : !selected.length
           ? t("Choose a folder first") : t("Choose an available tool and model.")}</span>}
       </div>
       <button type="button" className="button primary" disabled={!ready} onClick={submit}>
       {action.busy ? t("Submitting…") : t("Send to AI for suggestions")}
     </button></>}>
-    <SessionIdentity row={row} />
-    {previous && <p className="rv-note">{t("No new activity. You are reviewing the previous summary.")}</p>}
+    <div className="rv-stack tight">
+      <SessionIdentity row={row} showFolder={!preview?.targets.some(dir => dir.root_path === row.cwd)} />
+      {previous && <p className="rv-muted">{t("No new activity. You are reviewing the previous summary.")}</p>}
+    </div>
     {row.distill_job_id && <p className="rv-note warn">{t("This summary was submitted before. Running it again may use more quota.")}</p>}
-    <p className="rv-note">{t("Your AI provider may receive session excerpts, task details, document copies and earlier suggestions. Check for private information first. Analysis can use quota and will not edit project files.")}</p>
     <fieldset disabled={action.busy} className="rv-stack">
-      <ModelPicker model={model} />
       <div className="rv-stack tight">
-        <h3 tabIndex={-1} ref={blockedInput}>{t("Folders AI can suggest edits for")}</h3>
         {preview && !selected.length && <div className="rv-note warn">{t("Choose at least one folder. If the project was not detected, use Manage folders to add or enable it.")}</div>}
-        <Problem error={blocked} retry={query.retry} hint={<>
-          {t("Cannot read this file or folder. Check its location and permissions, then retry or choose another folder.")}
-          <br /><Path path={query.data?.blocked_path} />
+        <Problem error={blocked} retry={query.retry} title={t("Cannot read this file or folder")} heading={blockedInput} hint={<>
+          <Path path={query.data?.blocked_path} />
+          <p>{t("Check its location and permissions, then retry or choose another folder.")}</p>
         </>} />
-        <DirectoryChoices values={selected} items={query.data?.targets} expanded={!selected.length && !!preview}
+        <DirectoryChoices manual values={selected} items={query.data?.targets} expanded={!selected.length && !!preview}
           onChange={value => { setIds(value); action.clear(); }} onRefresh={query.retry} />
       </div>
       <QueryState query={query}>{t("Preparing a local preview. Nothing has been sent.")}</QueryState>
       {preview && <Materials preview={preview} heading={materials} />}
-      <details>
-        <summary>{t("Time limit")}</summary>
+      <ModelPicker model={model} invalidOption={!validTime}>
         <label>{t("Maximum run time in seconds (30–1,800)")}
           <input type="number" min={30} max={1800} required value={seconds} onChange={e => setSeconds(e.target.value)} />
         </label>
         {!validTime && <p className="rv-warning">{t("Enter a whole number in the range shown.")}</p>}
-      </details>
+      </ModelPicker>
     </fieldset>
-    <Problem error={action.error} action hint={failedInput && <>
-      {t("Cannot read the selected material. Nothing was sent. Check the path and permissions, then choose Refresh preview.")}
-      <br /><Path path={failedInput} />
+    <Problem error={action.error} action title={failedInput && t("Cannot read the selected material")} hint={failedInput && <>
+      <Path path={failedInput} />
+      <p>{t("Check the path and permissions, then choose Refresh preview.")}</p>
+      <p>{t("Nothing was sent to AI.")}</p>
     </>}>
       {unknown ? <button className="button primary" type="button" onClick={checkAnalysis}>{t("Check this analysis")}</button>
         : <button className="button" type="button" onClick={() => { action.clear(); query.retry(); refresh(); }}>{t("Refresh preview")}</button>}
@@ -207,16 +225,20 @@ function Outcome({ outcome = {}, label }) {
   if (!ids.length) return <p className="rv-note">{linked
     ? t("This older record has no linked suggestions. Search by topic in Review suggestions.")
     : t("AI found no new changes to recommend. Try a session with repeated corrections or failed commands.")}</p>;
-  return <div className="rv-row">
-    {!linked && <span>{t("{created} new · {updated} updated · {suppressed} previously ignored",
-      { created: created.length, updated: updated.length, suppressed: suppressed.length })}</span>}
+  const counts = [
+    created.length && t("{count} new", { count: created.length }),
+    updated.length && t("{count} updated", { count: updated.length }),
+    suppressed.length && t("{count} previously ignored", { count: suppressed.length }),
+  ].filter(Boolean);
+  return <div className="rv-row rv-outcome">
+    {!!counts.length && <strong>{counts.join(" · ")}</strong>}
     <button type="button" className="button primary" onClick={() => jump("suggestions", { ids, source: label })}>
       {t("View suggestions ({count})", { count: ids.length })}
     </button>
   </div>;
 }
 
-export function AnalysisCard({ row, expanded = false, onStart, previous = false }) {
+export function AnalysisCard({ row, expanded = false, summaryFirst = false, previous = false }) {
   const { t, date } = useLocale();
   const { show, openJob, openPage, jump } = useDesk();
   const pending = row.automatic_pending;
@@ -228,38 +250,41 @@ export function AnalysisCard({ row, expanded = false, onStart, previous = false 
   const failedInput = failed && !row.distill_job_id && inputFailure(row.error);
   const prior = (row.attempts || []).filter(a => a.job_id !== row.distill_job_id);
   const source = row.session_name || row.cwd || date(row.created_at);
+  const modelName = [toolName(row.distill_tool, t), row.distill_model].filter(Boolean).join(" · ");
+  const local = row.status === "created" && !pending;
+  const task = row.distill_job_id && <div className="rv-row rv-muted">
+    <span>{modelName}</span>
+    <button className="rv-link" type="button" onClick={() => openJob(row.distill_job_id)}>{t("View AI task")}</button>
+  </div>;
   return <article className={"rv-stack rv-record" + (expanded ? " expanded" : "")}>
     <div className="rv-between">
-      <SessionIdentity row={row} />
+      <SessionIdentity row={row} compact />
       <div className="rv-row">
         {row.rule_name && <Badge>{t("Rule · {name}", { name: row.rule_name })}</Badge>}
-        <Badge tone={failed ? "negative" : finished ? "positive" : running || pending ? "accent" : skipped ? "warning" : ""}>
+        {(!expanded || !local) && <Badge tone={failed ? "negative" : finished ? "positive" : running || pending ? "accent" : skipped ? "warning" : ""}>
           {pending ? t("Waiting for automatic AI analysis") : digestStatusLabel(row.status, t)}
-        </Badge>
+        </Badge>}
       </div>
     </div>
-    {reasons.length > 0 && <div className="rv-stack tight">
+    {reasons.length > 0 && <div className="rv-row rv-muted">
       <strong>{t("Why this rule ran")}</strong>
-      {reasons.map(reason => <p className="rv-muted" key={reason}>{reason}</p>)}
+      {reasons.map(reason => <span key={reason}>{reason}</span>)}
     </div>}
     {previous && <p className="rv-note">{t("No new activity. Showing your latest summary.")}</p>}
     {running && <Loading>{row.job_status === "queued" ? t("Waiting for an AI task slot. You can leave and return later.")
       : t("AI is checking the summary and documents. Results will appear here automatically.")}</Loading>}
     {pending && <div className="rv-note">
-      <p>{t("The local summary is saved. This rule may use quota for AI suggestions when a slot is available. Turn it off to prevent new requests.")}</p>
+      <p>{t("This rule may use quota as soon as an AI task slot is available.")}</p>
       <div className="rv-row">
-        <span>{[toolName(row.distill_tool, t), row.distill_model].filter(Boolean).join(" · ")}</span>
+        <span>{modelName}</span>
         <button type="button" className="rv-link" onClick={() => jump("automation")}>{t("Review rules")}</button>
       </div>
     </div>}
-    {row.distill_job_id && <div className="rv-row rv-muted">
-      <span>{[toolName(row.distill_tool, t), row.distill_model].filter(Boolean).join(" · ")}</span>
-      <button className="rv-link" type="button" onClick={() => openJob(row.distill_job_id)}>{t("View AI task")}</button>
-    </div>}
-    {finished && <Outcome outcome={row.outcome || {}} label={source} />}
-    {failed && <Problem error={row.error || "No analysis output"} action hint={failedInput && <>
-      {t("Summary saved. Nothing was sent to AI. Check the path and read permissions before trying again, or update the rule.")}
-      <br /><Path path={failedInput} />
+    {!finished && task}
+    {finished && !summaryFirst && <Outcome outcome={row.outcome || {}} label={source} />}
+    {failed && <Problem error={row.error || "No analysis output"} action title={failedInput && t("Nothing was sent to AI.")} hint={failedInput && <>
+      <Path path={failedInput} />
+      <p>{t("Check the path and read permissions, or update the rule.")}</p>
     </>}>
       {failedInput ? <button type="button" className="rv-link" onClick={() => jump("automation")}>{t("Review rules")}</button>
         : <button type="button" className="rv-link" onClick={() => openPage("ai")}>{t("AI task delegation")}</button>}
@@ -267,16 +292,22 @@ export function AnalysisCard({ row, expanded = false, onStart, previous = false 
     {skipped && <p className="rv-note warn">{t("Your summary is saved. Wait for quota to recover or review a manual analysis when ready.")}
       {" "}<button className="rv-link" type="button" onClick={() => openPage("quota")}>{t("Quota")}</button>
     </p>}
-    {!pending && !row.distill_job_id && !skipped && !failed && <p className="rv-muted">
-      {t("Saved locally. No AI used and no project files changed.")}
-    </p>}
-    {expanded ? <Summary row={row} /> : <details>
-      <summary>{t("View local summary")}</summary><Summary row={row} />
-    </details>}
-    {!!row.analysis_targets?.length && <details><summary>{t("Folders used for analysis")}</summary>
+    {expanded && (local || summaryFirst) && <div className="rv-row rv-safety">
+      <Icon name="shield" size={18} />
+      <span>{t("Saved locally")}</span>
+      {local && <span>{t("No AI quota used")}</span>}
+      {local && <span>{t("No file edits")}</span>}
+    </div>}
+    {expanded && (!summaryFirst && (finished || running) ? <details>
+      <summary>{t("View local summary")}</summary>
+      <Summary row={row} />
+    </details> : <Summary row={row} />)}
+    {finished && summaryFirst && <Outcome outcome={row.outcome || {}} label={source} />}
+    {expanded && finished && task}
+    {expanded && !!row.analysis_targets?.length && <details><summary>{t("Folders used for analysis")}</summary>
       {row.analysis_targets.map(tg => <p key={tg.id}><Path path={tg.root_path} /></p>)}
     </details>}
-    {prior.length > 0 && <details><summary>{t("Earlier AI runs ({count})", { count: prior.length })}</summary>
+    {expanded && prior.length > 0 && <details><summary>{t("Earlier AI runs ({count})", { count: prior.length })}</summary>
       {prior.map(item => <div key={item.job_id} className="rv-excerpt">
         <button type="button" className="rv-link" onClick={() => openJob(item.job_id)}>
           {date(item.created_at)} · {toolName(item.tool, t)} · {item.model}
@@ -285,22 +316,27 @@ export function AnalysisCard({ row, expanded = false, onStart, previous = false 
         <Problem action error={item.error} />
       </div>)}
     </details>}
-    {!running && !pending && <div className="rv-row">
-      <button type="button" className={finished ? "rv-link" : "button"} onClick={() => show(AnalysisReview, { row, previous, onStart })}>
-        {finished ? t("Analyze again…") : failed || skipped ? t("Review and try AI analysis…") : expanded ? t("Generate suggestions with AI…") : t("Analyze this summary…")}
-      </button>
-      {!finished && <span className="rv-muted">{t("Review first. May use quota.")}</span>}
-    </div>}
+    <div className="rv-row rv-record-actions">
+      {!expanded && <button type="button" className="rv-link" onClick={() => show(SummaryDialog, { id: row.id })}>
+        {finished || running || pending ? t("Analysis details") : t("View local summary")}
+      </button>}
+      {!running && !pending && (expanded || !finished) && <>
+        <button type="button" className={finished ? "rv-link" : expanded ? "button primary" : "button"} onClick={() => show(AnalysisReview, { row, previous })}>
+          {finished ? t("Analyze again…") : failed || skipped ? t("Review and try AI analysis…") : expanded ? t("Generate suggestions with AI…") : t("Analyze this summary…")}
+        </button>
+        {expanded && !finished && <span className="rv-muted">{t("Review first. May use quota.")}</span>}
+      </>}
+    </div>
   </article>;
 }
 
-export function SummaryDialog({ id, previous, onStart }) {
+export function SummaryDialog({ id, previous, summaryFirst = false }) {
   const { t } = useLocale();
   const result = useData({ op: "browse", page: { section: "analyses", id }, limit: 1 });
   const row = result.data?.items[0];
-  return <Dialog title={t("Session summary and analysis")}>
+  return <Dialog title={summaryFirst || row?.status === "created" && !row.automatic_pending ? t("Local summary") : t("Session summary and analysis")}>
     <QueryState query={result} />
-    {row && <AnalysisCard row={row} expanded previous={previous} onStart={onStart} />}
+    {row && <AnalysisCard row={row} expanded previous={previous} summaryFirst={summaryFirst} />}
     {result.data && !row && <p className="rv-note warn">{t("The original summary is unavailable. Check analysis history for this project.")}</p>}
   </Dialog>;
 }

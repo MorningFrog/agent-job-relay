@@ -1,14 +1,16 @@
 import React, { useState } from "react";
 import { useLocale } from "../../LocaleProvider.jsx";
 import { targetKindLabel } from "../../insights.js";
-import { Badge, Dialog, FolderButton, Path, Problem, Search, useAction, useDesk } from "./Shared.jsx";
+import { Badge, Dialog, Fact, FolderButton, Path, Problem, Search, useAction, useDesk } from "./Shared.jsx";
 import { Icon } from "../Icons.jsx";
 
 function FolderLabel({ item }) {
   const { t } = useLocale();
   return <div className="rv-folder-label">
-    <strong>{item.name}</strong>
-    <span className="rv-muted">{targetKindLabel(item.kind, t)}{item.auto_discovered && " · " + t("Detected automatically")}</span>
+    <div className="rv-row">
+      <strong>{item.name}</strong>
+      <span className="rv-muted">{targetKindLabel(item.kind, t)}{item.auto_discovered && " · " + t("Detected automatically")}</span>
+    </div>
     <Path path={item.root_path} />
   </div>;
 }
@@ -18,7 +20,7 @@ function filter(rows, search) {
   return rows.filter(r => (r.name + " " + r.root_path).toLowerCase().includes(text));
 }
 
-export function DirectoryChoices({ values, onChange, skip = [], items = [], expanded = false, onRefresh }) {
+export function DirectoryChoices({ manual = false, values, onChange, skip = [], items = [], expanded = false, onRefresh }) {
   const { t } = useLocale();
   const { workspace, show } = useDesk();
   const [search, setSearch] = useState("");
@@ -35,6 +37,11 @@ export function DirectoryChoices({ values, onChange, skip = [], items = [], expa
     </label>;
   }
   return <div className="rv-stack tight">
+    <div className="rv-between">
+      <h3>{manual ? t("Folders for suggestions") : t("Additional folders")}</h3>
+      <button type="button" className="rv-link" onClick={() => show(Directories, { onRefresh })}>{t("Manage folders")}</button>
+    </div>
+    <p className="rv-muted">{t("Documents from these folders will accompany the session summary.")}</p>
     {values.map(id => {
       const current = enabled.find(item => item.id === id);
       if (current) return checkbox(current, true);
@@ -44,10 +51,6 @@ export function DirectoryChoices({ values, onChange, skip = [], items = [], expa
         <button className="button" type="button" onClick={() => onChange(values.filter(key => key !== id))}>{t("Remove from selection")}</button>
       </div>;
     })}
-    <div className="rv-between">
-      <span className="rv-muted">{t("Folder choices control which documents to share and where AI can suggest changes. The session summary is always included.")}</span>
-      <button type="button" className="rv-link" onClick={() => show(Directories, { onRefresh })}>{t("Manage folders")}</button>
-    </div>
     {available.length > 0 && <details open={expanded || undefined}>
       <summary>{t("Choose other folders ({count})", { count: available.length })}</summary>
       {available.length > 5 && <Search value={search} onChange={setSearch} label={t("Find a folder")} />}
@@ -82,8 +85,14 @@ export function Directories({ onRefresh }) {
     });
   }
   return <Dialog busy={action.busy} title={t("Manage folders")}>
-    <p>{t("Projects are detected when a summary is created. Add shared documents or skills here if you want AI to consider them. Adding a folder does not start a task or grant permission to edit.")}</p>
-    {!!dynamic.length && <p className="rv-note warn">{t("These rules include all enabled shared folders, even ones you add later. Review them first — {names}", { names: dynamic.map(r => r.name).join(" · ") })}</p>}
+    {!form && <dl className="rv-facts">
+      <Fact label={t("Projects")}>{t("Creating a summary detects the session’s project automatically.")}</Fact>
+      <Fact label={t("Docs and skills")}>{t("Add folders here to make them available for analysis.")}</Fact>
+    </dl>}
+    {!!dynamic.length && <div className="rv-note warn">
+      <strong>{t("These rules include every shared folder you enable, including new ones.")}</strong>
+      <ul>{dynamic.map(rule => <li key={rule.id}>{rule.name}</li>)}</ul>
+    </div>}
     <fieldset disabled={action.busy} className="rv-stack">
       {form ? <form className="rv-inset rv-stack" onSubmit={e => {
         e.preventDefault();
@@ -111,12 +120,13 @@ export function Directories({ onRefresh }) {
         <label>{t("Display name (optional)")}
           <input value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} />
         </label>
+        <p className="rv-safety"><Icon name="shield" size={18} />{t("Adding a folder does not start a task or allow file edits.")}</p>
         <div className="rv-row">
           <button className="button primary" disabled={!form.root_path.trim() || !!exists}>{t("Add folder")}</button>
           <button className="button" type="button" onClick={() => { setForm(null); action.clear(); }}>{t("Cancel")}</button>
         </div>
       </form> : <div className="rv-row">
-        <button type="button" className="button" onClick={() => {
+        <button type="button" className="button primary" onClick={() => {
           setForm({ kind: "doc_root", name: "", root_path: "" });
           setNotice("");
           action.clear();
@@ -142,7 +152,12 @@ export function Directories({ onRefresh }) {
           <button type="button" className="rv-link" onClick={() => setRemoving(item.id)}>{t("Remove folder…")}</button>
         </div>
         {removing === item.id && <div className="rv-note warn">
-          <p>{t("Only the listing will be removed. Files and history remain. Rules using this folder may need updating. A project may be detected again. Disable it to keep it excluded.")}</p>
+          <strong>{t("Remove this folder from the list?")}</strong>
+          <ul>
+            <li>{t("Files and history are kept.")}</li>
+            <li>{t("Check any rules that use this folder.")}</li>
+            {item.kind === "project" && <li>{t("Projects can be detected again. Disable the folder to keep it excluded.")}</li>}
+          </ul>
           <div className="rv-row">
             <button className="button" type="button" onClick={() => setRemoving("")}>{t("Cancel")}</button>
             <button className="button" type="button" onClick={() => run({ op: "remove_target", id: item.id }, "Folder removed. Files are unchanged.")}>{t("Remove listing")}</button>

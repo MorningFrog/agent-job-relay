@@ -118,9 +118,10 @@
 @container (width < 400px) {
   .rv .rv-facts > div { grid-template-columns: minmax(0, 1fr) }
 }
+.rv .rv-path { font-family: inherit; font-size: var(--support); font-weight: 420 }
 .rv .rv-files { padding: 0; list-style: none; display: flex; gap: 6px; flex-wrap: wrap }
 .rv .rv-files li { border: 1px solid var(--line); border-radius: 5px; padding: 2px 8px; background: white }
-.rv .rv-files .rv-path { color: #323b55 }
+.rv .rv-files .rv-path { color: #323b55; font-weight: 570 }
 .rv .rv-inset { padding: 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface) }
 .rv .rv-panel, .rv-picker, .rv-batch {
   background: white;
@@ -200,8 +201,15 @@
 .rv .rv-shortcuts { border: 1px solid #e0ddf0; background: #fff; padding: 8px 18px; gap: 6px 22px; border-radius: 9px }
 .rv .rv-shortcuts strong { font-size: var(--support) }
 .rv .rv-picker { display: grid; grid-template-columns: minmax(345px, 46fr) minmax(370px, 54fr); padding: 0; overflow: clip }
-.rv .rv-session-list { border-right: 1px solid var(--line); padding: 24px 26px 18px; gap: 16px }
+.rv .rv-session-list { container-type: inline-size; border-right: 1px solid var(--line); padding: 24px 26px 18px; gap: 16px }
 .rv .rv-mobile-intro { display: none }
+.rv .rv-session-refresh svg { display: none }
+@container (width < 390px) {
+  .rv .rv-session-refresh { width: 40px; min-height: 40px; border: 1px solid var(--line); border-radius: 8px }
+  .rv .rv-session-refresh svg { display: block }
+  .rv .rv-session-refresh span { display: none }
+  .rv .rv-session-list > .rv-between { gap: 4px }
+}
 .rv .rv-session-actions { scroll-margin-top: 16px; padding: clamp(24px, 2.9vw, 44px); gap: 20px; align-self: start }
 .rv .rv-search { position: relative; flex: 1 1 210px; display: flex; align-items: center; max-width: 100% }
 .rv .rv-stack > .rv-search { flex: none }
@@ -255,8 +263,21 @@
 .rv .rv-pager .button { min-height: 38px; padding: 7px 12px; font-size: var(--support) }
 
 .rv .rv-record { padding-top: 16px; border-top: 1px solid var(--line); gap: 10px }
-.rv .rv-record.expanded { border: none; padding: 0 }
+.rv .rv-record.expanded { border: none; padding: 0; gap: 14px }
+.rv .rv-record-actions:empty, .rv .rv-record .rv-row:empty { display: none }
+.rv .rv-record-actions:has(.primary) { padding-top: 14px; border-top: 1px solid var(--line) }
+.rv .rv-record.expanded > .rv-outcome { background: var(--pale); border-radius: 10px; padding: 16px 18px; justify-content: space-between }
+.rv .rv-record.expanded > .rv-outcome strong { font-size: 18px }
+.rv .rv-summary > div { margin-block: 3px }
+.rv .rv-summary strong { font-weight: 630; color: var(--ink) }
+.rv .rv-summary code { font-size: var(--body) }
 .rv .rv-excerpt, .rv-edit-item { padding: 10px 0; border-top: 1px solid var(--line) }
+.rv .rv-materials { padding: 16px 18px; border-radius: 10px; background: var(--surface); border: 1px solid var(--line) }
+.rv .rv-materials > details > summary { color: var(--accent); font-size: var(--body); padding-block: 4px }
+.rv .rv-materials > details > summary span { color: var(--muted); font-size: var(--support); margin-inline-start: 12px; font-weight: 400 }
+.rv .rv-materials > details[open] { padding-bottom: 10px }
+.rv .rv-materials > details[open] > summary span { display: none }
+.rv .rv-materials .rv-facts { margin-block: 12px }
 .rv .rv-document { padding: 0 10px }
 .rv .rv-heading { justify-content: flex-start }
 .rv .rv-suggestion { gap: 15px }
@@ -329,6 +350,9 @@ body:has(.rv-dialog[open]) { overflow: hidden }
 .rv .rv-dialog-actions { border-top: 1px solid var(--line); flex-wrap: wrap; justify-content: flex-end }
 .rv .rv-confirm-meta .rv-link { align-self: flex-start; min-height: 24px }
 .rv .rv-confirm-meta { order: -1; margin-right: auto; flex: 1; display: flex; flex-direction: column; line-height: 1.45; font-size: var(--support); color: #4d5771 }
+.rv .rv-confirm-meta .rv-row { gap: 1px 12px }
+.rv .rv-confirm-meta .rv-recipient { margin-bottom: 3px; color: var(--ink) }
+.rv .rv-confirm-meta .rv-safety { font-size: inherit; gap: 5px }
 .rv .rv-dialog-body { overflow-y: auto; overscroll-behavior: contain; padding: 20px 24px; display: flex; flex-direction: column; gap: 18px; scroll-padding: 15px }
 .rv .rv-dialog-body > * { flex-shrink: 0 }
 .rv .rv-dialog-body .rv-link { align-self: flex-start }
@@ -377,10 +401,13 @@ body:has(.rv-dialog[open]) { overflow: hidden }
   .rv .rv-dialog-body { padding: 18px 16px; flex: 1; gap: 16px }
   .rv .rv-dialog-actions { padding-bottom: max(14px, env(safe-area-inset-bottom)) }
   .rv .rv-dialog-top h2 { font-size: 19px }
-  .rv .rv-dialog-actions .button { flex: 1 1 auto; min-height: 44px }
+  .rv .rv-dialog-actions .button { min-height: 44px; padding-inline: 12px }
+  .rv .rv-dialog-actions .button.primary { flex: 1; min-width: 120px }
   .rv .rv-dialog-actions .rv-confirm-meta { order: -1; flex-basis: 100% }
   .rv .rv-suggestion .rv-row { gap: 9px }
   .rv .rv-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); background: #e9eaf3; border-radius: 12px; padding: 4px }
+  .rv:lang(zh) .rv-tabs { grid-template-columns: repeat(4, minmax(0, 1fr)) }
+  .rv:lang(zh) .rv-tabs button { padding-inline: 0 }
   .rv .rv-tabs button { padding: 9px 5px; margin: 0; border: none; min-height: 42px; border-radius: 8px }
   .rv .rv-tabs button[aria-selected="true"] { background: white; box-shadow: 0 1px 4px #27244418 }
   .rv .rv-bar { border: none }
@@ -395,11 +422,13 @@ body:has(.rv-dialog[open]) { overflow: hidden }
   .rv .rv-pager span { order: -1; flex-basis: 100%; text-align: center }
   .rv .rv-pager .button { flex: 1 }
   .rv .rv-folder { padding: 12px }
+  .rv .rv-materials { padding: 14px }
+  .rv .rv-materials > details > summary span { display: block; margin: 4px 0 0 16px }
   .rv .rv-session-title { font-size: var(--body) }
 }
 @media (max-width: 400px) {
   .improvements-active main { padding-inline: 10px }
-  .rv .rv-picker .rv-session-list, .rv .rv-session-actions { padding: 15px }
+  .rv .rv-picker .rv-session-list, .rv .rv-session-actions { padding: 15px; gap: 13px }
   .rv .rv-session-list h2, .rv .rv-suggestion h3 { font-size: 19px }
   .rv .rv-action-option { grid-template-columns: 1fr auto }
   .rv .rv-action-option svg:first-child { display: none }
