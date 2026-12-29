@@ -159,6 +159,22 @@ pub enum Operation {
     },
 }
 
+pub(crate) async fn add_target(
+    store: &Store,
+    target: NewTargetInput,
+    replace: bool,
+) -> Result<Value> {
+    let saved = store
+        .call(move |db| {
+            let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+            let t = store::register_target(&tx, &target, replace)?;
+            tx.commit()?;
+            Ok(t)
+        })
+        .await?;
+    Ok(json!({"target": saved}))
+}
+
 pub async fn handle(store: &Store, op: Operation) -> Result<Value> {
     match op {
         Operation::Workspace => {
@@ -412,18 +428,7 @@ pub async fn handle(store: &Store, op: Operation) -> Result<Value> {
                 .await?;
             Ok(json!({"targets": rows}))
         }
-        Operation::AddTarget { target } => {
-            let saved = store
-                .call(move |db| {
-                    let tx =
-                        db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-                    let t = store::add_target(&tx, &target)?;
-                    tx.commit()?;
-                    Ok(t)
-                })
-                .await?;
-            Ok(json!({"target": saved}))
-        }
+        Operation::AddTarget { target } => add_target(store, target, true).await,
         Operation::SetTargetEnabled { id, enabled } => {
             let saved = store
                 .call(move |db| {

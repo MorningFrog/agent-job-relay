@@ -96,6 +96,7 @@ export function RuleSummary({ rule, targets }) {
       {legacy ? <p className="rv-warning">{t("This existing rule includes matching projects and every enabled shared docs and skills folder, including future additions.")}</p>
         : rule.include_project && <p>{t("Include the project detected for each session.")}</p>}
       {selected.length > 0 && <Paths paths={selected} />}
+      {rule.include_project != null && selected.length > 0 && <p>{t("Shared docs include Markdown here and in docs. Skills include SKILL.md and Markdown references.")}</p>}
       <p>{t("AI may receive excerpts, project and Relay activity, folder paths, document copies and earlier suggestions including ignore reasons. It may use quota but cannot approve edits.")}</p>
     </>}
   </div>;

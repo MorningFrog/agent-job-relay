@@ -64,71 +64,70 @@ fn read_document(src: &Path, remaining: &mut usize) -> Result<Option<(String, bo
     Ok(Some((text, truncated)))
 }
 
-fn collect_target_files(target: &InsightTarget) -> Vec<String> {
+fn regular_file(path: &Path) -> bool {
+    std::fs::symlink_metadata(path).is_ok_and(|m| m.is_file() && !crate::platform::is_link(&m))
+}
+
+/// Keep one extra match to tell the reviewer that a folder limit applied.
+fn collect_target_files(target: &InsightTarget, reviewed: bool) -> (Vec<String>, usize) {
     let root = Path::new(&target.root_path);
     let mut rels = Vec::new();
+    let mut omitted = 0;
     match target.kind {
         TargetKind::SkillRoot => {
-            if let Ok(rd) = std::fs::read_dir(root) {
+            let mut references = Vec::new();
+            if reviewed && regular_file(&root.join("SKILL.md")) {
+                rels.push("SKILL.md".into());
+                collect_md_under(root, &root.join("references"), 2, &mut references);
+            } else if let Ok(rd) = std::fs::read_dir(root) {
                 let mut subdirs: Vec<_> = rd.flatten().collect();
                 subdirs.sort_by_key(|e| e.file_name());
-                let mut ref_files = Vec::new();
                 for entry in subdirs {
                     let p = entry.path();
-                    if !safe_folder(&p) {
+                    let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
+                        continue;
+                    };
+                    if name.starts_with('.') || !safe_folder(&p) {
                         continue;
                     }
-                    let name = entry.file_name().to_string_lossy().into_owned();
-                    if name.starts_with('.') {
-                        continue;
-                    }
-                    let skill_md = p.join("SKILL.md");
-                    if std::fs::symlink_metadata(&skill_md)
-                        .is_ok_and(|m| m.is_file() && !crate::platform::is_link(&m))
-                    {
+                    if regular_file(&p.join("SKILL.md")) {
                         rels.push(format!("{name}/SKILL.md"));
+                        if rels.len() > MAX_FILES_PER_TARGET {
+                            break;
+                        }
                     }
-                    let refs = p.join("references");
-                    if safe_folder(&refs) {
-                        collect_md_under(root, &refs, 2, &mut ref_files);
-                    }
-                }
-                rels.sort();
-                rels.dedup();
-                ref_files.sort();
-                ref_files.dedup();
-                for rel in ref_files {
-                    if rels.len() >= MAX_FILES_PER_TARGET {
-                        break;
-                    }
-                    if !rels.contains(&rel) {
-                        rels.push(rel);
-                    }
+                    collect_md_under(root, &p.join("references"), 2, &mut references);
                 }
             }
+            // Preserve the reference budget so existing rules never begin
+            // sharing extra reference files on upgrade.
+            omitted += references.len().saturating_sub(24);
+            references.truncate(24);
+            references.sort();
+            rels.extend(references);
         }
         TargetKind::Project | TargetKind::DocRoot => {
             for candidate in ["AGENTS.md", "TODO.md", "README.md", "SKILL.md"] {
-                if std::fs::symlink_metadata(root.join(candidate))
-                    .is_ok_and(|m| m.is_file() && !crate::platform::is_link(&m))
-                {
+                if regular_file(&root.join(candidate)) {
                     rels.push(candidate.to_owned());
                 }
             }
-            let docs = root.join("docs");
-            if safe_folder(&docs) {
-                collect_md_under(root, &docs, 1, &mut rels);
-            }
+            collect_md_under(root, &root.join("docs"), 1, &mut rels);
+            omitted += rels.len().saturating_sub(24);
+            rels.truncate(24);
             rels.sort();
-            rels.dedup();
+            if reviewed && target.kind == TargetKind::DocRoot {
+                collect_md_under(root, root, 1, &mut rels);
+            }
         }
     }
+    omitted += rels.len().saturating_sub(MAX_FILES_PER_TARGET);
     rels.truncate(MAX_FILES_PER_TARGET);
-    rels
+    (rels, omitted)
 }
 
 fn collect_md_under(root: &Path, dir: &Path, depth: usize, out: &mut Vec<String>) {
-    if depth == 0 || out.len() >= 24 {
+    if depth == 0 || out.len() > MAX_FILES_PER_TARGET || !safe_folder(dir) {
         return;
     }
     let Ok(rd) = std::fs::read_dir(dir) else {
@@ -137,10 +136,13 @@ fn collect_md_under(root: &Path, dir: &Path, depth: usize, out: &mut Vec<String>
     let mut entries: Vec<_> = rd.flatten().collect();
     entries.sort_by_key(|e| e.file_name());
     for entry in entries {
-        if out.len() >= 24 {
+        if out.len() > MAX_FILES_PER_TARGET {
             break;
         }
         let p = entry.path();
+        if entry.file_name().to_string_lossy().starts_with('.') {
+            continue;
+        }
         let Ok(meta) = std::fs::symlink_metadata(&p) else {
             continue;
         };
@@ -152,8 +154,12 @@ fn collect_md_under(root: &Path, dir: &Path, depth: usize, out: &mut Vec<String>
         } else if meta.is_file()
             && p.extension().and_then(|e| e.to_str()) == Some("md")
             && let Ok(rel) = p.strip_prefix(root)
+            && let Some(rel) = rel.to_str()
         {
-            out.push(rel.to_string_lossy().replace('\\', "/"));
+            let path = rel.replace(std::path::MAIN_SEPARATOR, "/");
+            if !out.contains(&path) {
+                out.push(path);
+            }
         }
     }
 }
@@ -165,6 +171,7 @@ pub fn material(
     digest: &InsightDigest,
     targets: &[InsightTarget],
     existing_proposals: &[InsightProposal],
+    reviewed: bool,
 ) -> Result<Material> {
     let summary = json!({
         "digest_id": digest.id,
@@ -199,7 +206,9 @@ pub fn material(
         std::fs::read_dir(root)
             .with_context(|| format!("cannot read directory {}", target.root_path))?;
         let mut snapshots = Vec::new();
-        for path in collect_target_files(target) {
+        let (files, skipped) = collect_target_files(target, reviewed);
+        omitted += skipped;
+        for path in files {
             if documents.len() + 3 >= MAX_SNAPSHOT_FILES
                 || remaining == 0
                 || validate_relative_target_path(&path).is_err()
@@ -369,7 +378,7 @@ mod tests {
             created_at: 0,
             updated_at: 0,
         };
-        let files = collect_target_files(&target);
+        let (files, _) = collect_target_files(&target, true);
         assert!(files.iter().any(|f| f == "alpha/SKILL.md"));
         assert!(files.iter().any(|f| f == "zeta/SKILL.md"));
         let zeta_idx = files.iter().position(|f| f == "zeta/SKILL.md").unwrap();
@@ -378,5 +387,20 @@ mod tests {
             .position(|f| f.starts_with("alpha/references/"))
             .unwrap();
         assert!(zeta_idx < first_ref);
+        std::fs::write(dir.path().join("SKILL.md"), "this skill").unwrap();
+        let (configured, _) = collect_target_files(&target, false);
+        assert_eq!(configured, files);
+        let (chosen, _) = collect_target_files(&target, true);
+        assert_eq!(chosen, ["SKILL.md"]);
+        let shared = InsightTarget {
+            kind: TargetKind::DocRoot,
+            ..target
+        };
+        std::fs::write(dir.path().join("shared.md"), "new selection only").unwrap();
+        assert_eq!(collect_target_files(&shared, false).0, ["SKILL.md"]);
+        assert_eq!(
+            collect_target_files(&shared, true).0,
+            ["SKILL.md", "shared.md"]
+        );
     }
 }

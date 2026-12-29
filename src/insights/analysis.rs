@@ -12,6 +12,7 @@ use serde_json::json;
 
 pub(super) enum Scope {
     Default,
+    Configured(Vec<String>),
     Project(Vec<String>),
     Explicit(Vec<String>),
 }
@@ -21,7 +22,7 @@ impl Scope {
         if ids.is_empty() {
             Self::Default
         } else {
-            Self::Explicit(ids)
+            Self::Configured(ids)
         }
     }
 }
@@ -42,7 +43,7 @@ fn select(db: &Connection, cwd: &str, scope: Scope) -> Result<Vec<InsightTarget>
     let project = store::ensure_discovered_project_target(db, Path::new(cwd))?
         .filter(|t| t.enabled && t.kind == TargetKind::Project);
     let mut selected = Vec::new();
-    if !matches!(scope, Scope::Explicit(_))
+    if matches!(scope, Scope::Default | Scope::Project(_))
         && let Some(root) = project
     {
         selected.push(root);
@@ -60,7 +61,7 @@ fn select(db: &Connection, cwd: &str, scope: Scope) -> Result<Vec<InsightTarget>
                     .collect::<Vec<_>>(),
             );
         }
-        Scope::Project(ids) | Scope::Explicit(ids) => {
+        Scope::Project(ids) | Scope::Explicit(ids) | Scope::Configured(ids) => {
             ensure!(ids.len() <= 64, "select at most 64 directories");
             for id in ids {
                 let target = all
@@ -82,18 +83,21 @@ async fn prepare(
     scope: Scope,
 ) -> Result<(Vec<InsightTarget>, staging::Material)> {
     let cwd = digest.cwd.clone();
+    // Only reviewed selections and newly authorized rules opt into expanded
+    // shared folder coverage. Preserve CLI and existing rule file selection.
+    let reviewed = matches!(scope, Scope::Project(_) | Scope::Explicit(_));
     let (targets, existing) = store
         .call(move |db| {
             let tx = db.transaction()?;
             let targets = select(&tx, &cwd, scope)?;
-            let existing = store::list_proposals(&tx, &store::ProposalFilter::default())?;
+            let existing = store::prior_suggestions(&tx, &targets)?;
             tx.commit()?;
             Ok((targets, existing))
         })
         .await?;
     let digest = digest.clone();
     tokio::task::spawn_blocking(move || {
-        let material = staging::material(&digest, &targets, &existing)?;
+        let material = staging::material(&digest, &targets, &existing, reviewed)?;
         Ok((targets, material))
     })
     .await?

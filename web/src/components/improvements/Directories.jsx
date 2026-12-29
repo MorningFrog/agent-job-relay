@@ -83,7 +83,7 @@ export function Directories({ onRefresh }) {
   }
   return <Dialog busy={action.busy} title={t("Manage folders")}>
     <p>{t("Projects are detected when a summary is created. Add shared documents or skills here if you want AI to consider them. Adding a folder does not start a task or grant permission to edit.")}</p>
-    {!!dynamic.length && <p className="rv-note warn">{t("Existing rules that include all enabled shared folders will also use newly enabled ones. Review these rules first: {names}", { names: dynamic.map(r => r.name).join(" · ") })}</p>}
+    {!!dynamic.length && <p className="rv-note warn">{t("These rules include all enabled shared folders, even ones you add later. Review them first — {names}", { names: dynamic.map(r => r.name).join(" · ") })}</p>}
     <fieldset disabled={action.busy} className="rv-stack">
       {form ? <form className="rv-inset rv-stack" onSubmit={e => {
         e.preventDefault();
@@ -96,7 +96,9 @@ export function Directories({ onRefresh }) {
           </select>
         </label>
         <p className="rv-muted">{form.kind === "skill_root"
-          ? t("Select the folder containing individual skill folders. AI can read their SKILL.md and Markdown references.")
+          ? t("Select a single skill or a folder of skills. AI can read SKILL.md and Markdown files under references.")
+          : form.kind === "doc_root"
+          ? t("When you select this folder for analysis, AI can read Markdown files here and directly under docs. Hidden files are skipped.")
           : t("AI can review AGENTS.md, README.md, TODO.md, SKILL.md and Markdown files directly under docs.")}</p>
         <label>{t("Full folder path")}
           <input value={form.root_path} required onChange={e => setForm({ ...form, root_path: e.target.value })} />

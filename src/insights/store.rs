@@ -82,6 +82,14 @@ pub fn list_targets(db: &Connection, include_disabled: bool) -> Result<Vec<Insig
 }
 
 pub fn add_target(tx: &Connection, input: &NewTargetInput) -> Result<InsightTarget> {
+    register_target(tx, input, true)
+}
+
+pub(super) fn register_target(
+    tx: &Connection,
+    input: &NewTargetInput,
+    replace: bool,
+) -> Result<InsightTarget> {
     let canonical = normalize_root_path(&input.root_path)?;
     let root_str = canonical.to_string_lossy().into_owned();
     let is_git = is_git_root(&canonical);
@@ -115,6 +123,7 @@ pub fn add_target(tx: &Connection, input: &NewTargetInput) -> Result<InsightTarg
         )
         .optional()?;
     let target_id = if let Some(eid) = existing {
+        ensure!(replace, "folder already listed");
         tx.execute(
             "UPDATE insight_targets SET kind=?, name=?, is_git_repo=?, auto_discovered=0, include_globs_json=?, enabled=?, updated_at=? WHERE id=?",
             params![
@@ -909,6 +918,22 @@ pub struct ProposalFilter {
     pub category: Option<ProposalCategory>,
     #[serde(default)]
     pub limit: Option<u32>,
+}
+
+/// Scope first, then limit. Activity in other projects must not displace an
+/// ignored suggestion in the selected project. No transcript lookup needed.
+pub(super) fn prior_suggestions(
+    db: &Connection,
+    targets: &[InsightTarget],
+) -> Result<Vec<InsightProposal>> {
+    let roots: Vec<_> = targets.iter().map(|t| &t.root_path).collect();
+    let mut stmt = db.prepare(&format!(
+        "SELECT {PROPOSAL_COLS} FROM insight_proposals WHERE target_root IN (SELECT value FROM json_each(?))
+         ORDER BY updated_at DESC,id LIMIT 64"
+    ))?;
+    Ok(stmt
+        .query_map([serde_json::to_string(&roots)?], row_to_proposal)?
+        .collect::<rusqlite::Result<Vec<_>>>()?)
 }
 
 pub fn list_proposals(db: &Connection, filter: &ProposalFilter) -> Result<Vec<InsightProposal>> {

@@ -570,6 +570,46 @@ async fn reviewed_analysis_pins_material_and_rejects_other_registered_directorie
     assert_eq!(first["targets"][0]["root_path"], json!(project));
     assert_eq!(first["documents"][0]["text"], "run tests here");
     assert!(!first.to_string().contains("PRIVATE OTHER DOCUMENT"));
+    fs::write(other.join("tests.md"), "run from root").unwrap();
+    fs::write(other.join(".private.md"), "private").unwrap();
+    let shared = panel(
+        &r,
+        json!({"op":"preview_analysis","digest_id":did,
+        "target_ids":[outside["id"]]}),
+    )
+    .await;
+    let copies = shared["documents"].as_array().unwrap();
+    assert_eq!(copies.len(), 2);
+    assert!(copies.iter().any(|f| f["text"] == "run from root"));
+    for n in 0..34 {
+        fs::write(other.join(format!("example{n}.md")), "test").unwrap();
+    }
+    let limited = panel(
+        &r,
+        json!({"op":"preview_analysis","digest_id":did,
+        "target_ids":[outside["id"]]}),
+    )
+    .await;
+    assert!(limited["omitted"].as_u64().unwrap() > 0);
+    let skill = r.dir.path().join("one-skill");
+    fs::create_dir_all(skill.join("references")).unwrap();
+    fs::write(skill.join("SKILL.md"), "test skill").unwrap();
+    fs::write(skill.join("references/check.md"), "steps").unwrap();
+    let skill_id = panel(
+        &r,
+        json!({"op":"add_target","target":{
+        "kind":"skill_root","root_path":skill}}),
+    )
+    .await["target"]["id"]
+        .clone();
+    let chosen = panel(
+        &r,
+        json!({"op":"preview_analysis","digest_id":did,
+        "target_ids":[skill_id]}),
+    )
+    .await;
+    assert_eq!(chosen["documents"][0]["text"], "test skill");
+    assert_eq!(chosen["documents"][1]["text"], "steps");
     let submit = |review: &Value| Request::Insights {
         payload: json!({
             "op":"start_analysis","digest_id":did,"review":review["review"],

@@ -37,7 +37,13 @@ pub(super) async fn handle(State(state): State<Web>, Json(op): Json<Operation>) 
             "Reload the panel to review this action",
         );
     }
-    match api::handle(&state.store, op).await {
+    // The browser offers an Add button, never an implicit conversion or
+    // reactivation of a registered folder reached via another spelling.
+    let result = match op {
+        Operation::AddTarget { target } => api::add_target(&state.store, target, false).await,
+        _ => api::handle(&state.store, op).await,
+    };
+    match result {
         Ok(v) => Json(v).into_response(),
         Err(e) => error(StatusCode::BAD_REQUEST, &format!("{e:#}")),
     }

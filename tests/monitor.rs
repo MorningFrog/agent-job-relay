@@ -1001,6 +1001,27 @@ while [ ! -f release ]; do sleep .05; done
             assert!(response.starts_with("HTTP/1.1 403"), "{body} -> {response}");
         }
         let browse = json!({"op":"browse","page":{"section":"sessions"}});
+        let folder = rig.dir.path().join("docs");
+        std::fs::create_dir(&folder).unwrap();
+        let register = |root, kind| {
+            http(
+                url,
+                "/api/insights",
+                Some(token),
+                None,
+                Some(json!({"op":"add_target","target":{"root_path":root,"kind":kind}})),
+            )
+        };
+        assert!(
+            register(folder.clone(), "doc_root")
+                .await
+                .starts_with("HTTP/1.1 200")
+        );
+        assert!(
+            register(folder.join("."), "skill_root")
+                .await
+                .starts_with("HTTP/1.1 400")
+        );
         assert!(
             http(url, "/api/insights", Some(token), None, Some(browse))
                 .await
