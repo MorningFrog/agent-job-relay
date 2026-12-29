@@ -979,6 +979,55 @@ while [ ! -f release ]; do sleep .05; done
         String::from_utf8_lossy(&bytes).into()
     }
     #[tokio::test]
+    async fn insights_folder_picker_requires_auth_and_distinguishes_cancel_from_failure() {
+        use std::{fs, os::unix::fs::PermissionsExt};
+        let mut rig = common::runtime::Rig::new().await;
+        rig.crash();
+        let root = rig.dir.path();
+        let folder = root.join("目标 folder");
+        fs::create_dir(&folder).unwrap();
+        let helper = root.join("zenity");
+        fs::write(
+            &helper,
+            r#"#!/bin/sh
+test "$*" = "--file-selection --directory" || exit 2
+read -r action < "$FIXTURE/mode"
+case "$action" in
+  cancel) exit "$ZENITY_CANCEL" ;;
+  fail) exit 1 ;;
+  select) echo "$FIXTURE/目标 folder" ;;
+  *) echo "$FIXTURE/zenity" ;;
+esac
+"#,
+        )
+        .unwrap();
+        fs::set_permissions(&helper, fs::Permissions::from_mode(0o700)).unwrap();
+        let mode = root.join("mode");
+        let path = root.as_os_str().to_owned();
+        rig.boot_with_env(&[("PATH", &path), ("FIXTURE", &path)])
+            .await;
+        let info = rig.call(Request::UiInfo).await;
+        let (url, token) = info["access_url"]
+            .as_str()
+            .unwrap()
+            .split_once("#token=")
+            .unwrap();
+        let endpoint = "/api/insights/pick-directory";
+        let pick = |token| http(url, endpoint, token, None, Some(json!({})));
+        assert!(pick(None).await.starts_with("HTTP/1.1 401"));
+        for (action, expected) in [("select", json!(folder)), ("cancel", Value::Null)] {
+            fs::write(&mode, action).unwrap();
+            let response = pick(Some(token)).await;
+            assert!(response.starts_with("HTTP/1.1 200"), "{response}");
+            assert!(response.ends_with(&json!({"path": expected}).to_string()));
+        }
+        for action in ["fail", "file"] {
+            fs::write(&mode, action).unwrap();
+            assert!(pick(Some(token)).await.starts_with("HTTP/1.1 503"));
+        }
+    }
+
+    #[tokio::test]
     async fn shared_web_streams_keep_task_selection_and_observe_direct_stops() {
         use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines};
         type Feed = Lines<BufReader<tokio::net::TcpStream>>;

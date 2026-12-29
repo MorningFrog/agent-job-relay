@@ -901,10 +901,27 @@ button.insights-kpi-card:hover {
 
 .insights-target-form label {
   display: grid;
+  min-width: 0;
   gap: 5px;
   font-size: 11.5px;
   font-weight: 500;
   color: #4b5770;
+}
+
+.insights-target-directory {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 6px;
+}
+
+.insights-target-form .button {
+  min-height: 34px;
+}
+
+.insights-target-form .error {
+  grid-column: 1 / -1;
+  margin: 0;
 }
 
 .insights-target-form input,

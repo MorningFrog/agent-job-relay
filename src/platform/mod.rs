@@ -1,6 +1,6 @@
 mod desktop;
 use anyhow::{Result, bail};
-pub(crate) use desktop::notify_quota;
+pub(crate) use desktop::{notify_quota, pick_directory};
 #[cfg(not(windows))]
 use std::fs::OpenOptions;
 use std::{fs::File, path::Path};

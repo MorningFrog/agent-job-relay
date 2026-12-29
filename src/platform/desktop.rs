@@ -1,8 +1,103 @@
-//! Best-effort submission to the interactive desktop. Never pass workload or account text.
+//! Interactive desktop helpers. Never pass workload or account text.
 use anyhow::Result;
+
+#[cfg(windows)]
+fn powershell() -> Result<tokio::process::Command> {
+    let system =
+        std::env::var_os("SystemRoot").ok_or_else(|| anyhow::anyhow!("missing SystemRoot"))?;
+    Ok(tokio::process::Command::new(
+        std::path::PathBuf::from(system).join(r"System32\WindowsPowerShell\v1.0\powershell.exe"),
+    ))
+}
+
+// Browsers cannot supply the absolute path required by a local target. Only
+// return the directory the user selects, without accepting any command arguments.
+#[cfg(any(target_os = "linux", target_os = "macos", windows))]
+pub(crate) async fn pick_directory() -> Result<Option<String>> {
+    #[cfg(target_os = "linux")]
+    let mut cmd = {
+        let mut c = tokio::process::Command::new("zenity");
+        // GTK startup failures also exit with 1, Zenity's default Cancel code.
+        c.args(["--file-selection", "--directory"])
+            .env("ZENITY_CANCEL", "42")
+            .env("ZENITY_ESC", "42");
+        c
+    };
+    #[cfg(target_os = "macos")]
+    let mut cmd = {
+        let mut c = tokio::process::Command::new("/usr/bin/osascript");
+        c.args([
+            "-e",
+            "try",
+            "-e",
+            "return POSIX path of (choose folder)",
+            "-e",
+            "on error number -128",
+            "-e",
+            "return \"\"",
+            "-e",
+            "end try",
+        ]);
+        c
+    };
+    #[cfg(windows)]
+    let mut cmd = {
+        let mut c = powershell()?;
+        c.args([
+            "-NoLogo",
+            "-NoProfile",
+            "-NonInteractive",
+            "-STA",
+            "-Command",
+            r#"
+            $ErrorActionPreference = 'Stop'
+            [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+            Add-Type -AssemblyName System.Windows.Forms
+            $dialog = [Windows.Forms.FolderBrowserDialog]::new()
+            try {
+                if ($dialog.ShowDialog() -eq [Windows.Forms.DialogResult]::OK) {
+                    [Console]::WriteLine($dialog.SelectedPath)
+                }
+            } finally { $dialog.Dispose() }
+        "#,
+        ]);
+        c
+    };
+    super::supervised_helper(cmd.as_std_mut());
+    cmd.kill_on_drop(true)
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    let output = tokio::time::timeout(std::time::Duration::from_secs(300), cmd.output()).await??;
+    #[cfg(target_os = "linux")]
+    if output.status.code() == Some(42) {
+        return Ok(None);
+    }
+    anyhow::ensure!(output.status.success(), "folder picker failed");
+    let text = std::str::from_utf8(&output.stdout)?;
+    let path = text
+        .strip_suffix(if cfg!(windows) { "\r\n" } else { "\n" })
+        .unwrap_or(text);
+    if path.is_empty() {
+        return Ok(None);
+    }
+    anyhow::ensure!(
+        !path.contains(['\r', '\n'])
+            && std::path::Path::new(path).is_absolute()
+            && tokio::fs::metadata(path).await?.is_dir(),
+        "invalid folder selection"
+    );
+    Ok(Some(path.to_owned()))
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
+pub(crate) async fn pick_directory() -> Result<Option<String>> {
+    anyhow::bail!("unsupported desktop")
+}
+
 #[cfg(any(target_os = "linux", target_os = "macos", windows))]
 pub(crate) async fn notify_quota(chinese: bool, message: &str) -> Result<()> {
     use std::{process::Stdio, time::Duration};
+    #[cfg(not(windows))]
     use tokio::process::Command;
     let title = if chinese {
         "AgentJobRelay · 周额度即将重置"
@@ -32,12 +127,7 @@ pub(crate) async fn notify_quota(chinese: bool, message: &str) -> Result<()> {
     };
     #[cfg(windows)]
     let mut cmd = {
-        let system =
-            std::env::var_os("SystemRoot").ok_or_else(|| anyhow::anyhow!("missing SystemRoot"))?;
-        let mut c = Command::new(
-            std::path::PathBuf::from(system)
-                .join(r"System32\WindowsPowerShell\v1.0\powershell.exe"),
-        );
+        let mut c = powershell()?;
         c.env("AJR_QUOTA_TITLE", title)
             .env("AJR_QUOTA_MESSAGE", message);
         c.args(["-NoLogo","-NonInteractive","-NoProfile","-Command",r#"

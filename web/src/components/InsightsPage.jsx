@@ -527,8 +527,27 @@ export function InsightsPage({ token, openJob }) {
     name: "",
     root_path: "",
   });
+  const [pickingDirectory, setPickingDirectory] = useState(false);
+  const [pickerError, setPickerError] = useState("");
   const [scanDistillTool, setScanDistillTool] = useState("");
   const [scanDistillModel, setScanDistillModel] = useState("");
+
+  async function pickDirectory() {
+    setPickingDirectory(true);
+    setPickerError("");
+    try {
+      const { path } = await postJson("/api/insights/pick-directory", {}, token);
+      if (path) setTargetForm((form) => ({ ...form, root_path: path }));
+    } catch (e) {
+      setPickerError(
+        e.status === 409
+          ? "A folder picker is already open."
+          : "Could not open the folder picker. Enter the absolute path manually.",
+      );
+    } finally {
+      setPickingDirectory(false);
+    }
+  }
 
   const load = useCallback(async () => {
     if (!token) return;
@@ -1391,10 +1410,10 @@ export function InsightsPage({ token, openJob }) {
                     }
                   >
                     <div className="insights-preset-top">
-                      <span>{preset.name}</span>
+                      <span>{t(preset.name)}</span>
                       <span className="insights-preset-add">+ {t("Add preset")}</span>
                     </div>
-                    <span className="insights-preset-desc">{preset.description}</span>
+                    <span className="insights-preset-desc">{t(preset.description)}</span>
                   </button>
                 ))}
               </div>
@@ -1929,13 +1948,14 @@ export function InsightsPage({ token, openJob }) {
               className="insights-target-form"
               onSubmit={async (e) => {
                 e.preventDefault();
+                if (pickingDirectory) return;
                 const res = await mutate(
                   {
                     op: "add_target",
                     target: {
                       kind: targetForm.kind,
                       name: targetForm.name.trim() || null,
-                      root_path: targetForm.root_path.trim(),
+                      root_path: targetForm.root_path,
                       include_globs: [],
                       enabled: true,
                     },
@@ -1960,17 +1980,30 @@ export function InsightsPage({ token, openJob }) {
                   <option value="project">{t("Project")}</option>
                 </select>
               </label>
-              <label>
-                {t("Absolute directory path")}
-                <input
-                  value={targetForm.root_path}
-                  onChange={(e) =>
-                    setTargetForm({ ...targetForm, root_path: e.target.value })
-                  }
-                  placeholder="/path/to/skills"
-                  required
-                />
-              </label>
+              <div className="insights-target-directory">
+                <label>
+                  {t("Absolute directory path")}
+                  <input
+                    value={targetForm.root_path}
+                    disabled={pickingDirectory}
+                    onChange={(e) => {
+                      setPickerError("");
+                      setTargetForm({ ...targetForm, root_path: e.target.value });
+                    }}
+                    placeholder="/path/to/skills"
+                    required
+                  />
+                </label>
+                <button
+                  type="button"
+                  className="button"
+                  disabled={busy || pickingDirectory}
+                  onClick={pickDirectory}
+                >
+                  <Icon name="folder" size={15} />
+                  {pickingDirectory ? t("Choosing…") : t("Browse…")}
+                </button>
+              </div>
               <label>
                 {t("Display name (optional)")}
                 <input
@@ -1980,10 +2013,11 @@ export function InsightsPage({ token, openJob }) {
                   }
                 />
               </label>
-              <button type="submit" className="button primary" disabled={busy}>
+              <button type="submit" className="button primary" disabled={busy || pickingDirectory}>
                 <Icon name="plus" size={14} />
                 {t("Register target")}
               </button>
+              {pickerError && <p className="error" role="alert">{t(pickerError)}</p>}
             </form>
 
             {targets.length === 0 ? (

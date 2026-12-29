@@ -4,6 +4,7 @@ import { names } from "../view.js";
 export function Icon({ name, size = 19 }) {
   const paths = {
     menu: <path d="M4 6h16M4 12h16M4 18h16" />,
+    folder: <path d="M3 7V5a1 1 0 0 1 1-1h5l3 3h8a1 1 0 0 1 1 1v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z" />,
     grid: (
       <>
         <rect x="3" y="3" width="7" height="7" rx="1.5" />

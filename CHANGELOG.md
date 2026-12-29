@@ -6,6 +6,7 @@ All notable changes to AgentJobRelay are documented in this file. The format fol
 
 ### Added
 
+- **Workflow insights** now offers a folder picker beside the target path field.
 - Pre-release update support (`ajr update --pre-release` and `--to <x.y.z-rcN>`): install release candidates from npm's `next` channel (always preferring a newer stable release over an older RC), with `-rcN` semver support across CLI updates, daemon handover, and Codex marketplace installation.
 - Pre-release preparation and publishing (`scripts/finalize_release.py --pre-release` and the **Release All** / **Prepare Release** `pre_release` option): automatically increment `rc` numbers (`x.y.z-rc1`, `x.y.z-rc2`, ...) from existing tags, GitHub releases, and npm versions, and publish to npm `next` and GitHub Pre-releases using `CHANGELOG.md` notes.
 
@@ -13,6 +14,10 @@ All notable changes to AgentJobRelay are documented in this file. The format fol
 
 - **Release All** and standalone release workflows now enable allowlisted release-tooling/documentation candidate recovery automatically (removing the `recover_candidate` toggle) and accept either a **Release All** or **Prepare Release** Run ID in `candidate_run_id`.
 - Standardized `CHANGELOG.md` section headings to `## <version> (<YYYY-MM-DD>)`.
+
+### Fixed
+
+- **Workflow insights** starter preset names and descriptions now follow the selected interface language.
 
 ## 0.6.0 (2026-12-28)
 

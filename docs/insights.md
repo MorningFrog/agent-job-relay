@@ -20,7 +20,11 @@ AgentJobRelay can monitor local Codex sessions through its existing `codex app-s
 
 ## Quick start (CLI and Web UI)
 
-Open the bundled Web UI (`ajr ui`) and select **Workflow insights** in the sidebar to manage proposals, trigger policies, and registered targets, or use `ajr insights`:
+Run `ajr ui` and select **Workflow insights**. Under **Trigger policies**, the three starter presets follow the interface language. Switching languages leaves saved policies unchanged.
+
+Under **Targets & digests**, choose a target type and click **Browse…** beside **Absolute directory path**. Review the path and click **Register target** to save it. Cancelling keeps the previous path. The picker needs an interactive desktop on the machine running Relay and uses Zenity on Linux, Windows PowerShell with Windows Forms on Windows, or `osascript` on macOS. You can always type the absolute path.
+
+The same workflow is available from the CLI.
 
 ```bash
 ajr insights target add --kind skill-root --path /path/to/skills --name shared-skills

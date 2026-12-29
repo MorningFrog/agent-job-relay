@@ -78,6 +78,10 @@ pub(crate) async fn start(
             "/api/insights",
             post(insights::handle).layer(DefaultBodyLimit::max(131072)),
         )
+        .route(
+            "/api/insights/pick-directory",
+            post(insights::pick_directory),
+        )
         .route("/api/quota", post(quota))
         .route("/api/request", post(request))
         .route("/api/events", get(events))
