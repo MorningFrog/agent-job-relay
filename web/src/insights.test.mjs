@@ -4,6 +4,7 @@ import {
   analysisReasons,
   buildPolicyPayload,
   emptyPolicyForm,
+  fileListIssue,
   formatBytesCompact,
   formatDurationCompact,
   policyToForm,
@@ -118,4 +119,15 @@ test("session labels stay short and distinguish matching project names on the sa
   assert.equal(names[6], "/");
   assert.equal(names[7], "");
   assert.notEqual(names[8], names[9]);
+});
+
+test("file adjustments report the line to fix and match the server's UTF-8 path limit", () => {
+  const t = translator("en");
+  const limit = "案".repeat(169) + "xy.md";
+  assert.equal(fileListIssue(["docs/项目 测试.md", limit], t), "");
+  assert.match(fileListIssue(["ok.md", limit + "a"], t), /2.*512/);
+  for (const file of ["../README.md", "a/.GiT/log", "nested//test", "./test.md", "/docs/file.md", "a\\test.md", "bad\0name"]) {
+    assert.match(fileListIssue(["ok.md", file], translator("zh-CN")), /2/);
+  }
+  for (const paths of [[], Array(9).fill("a")]) assert.ok(fileListIssue(paths, t));
 });

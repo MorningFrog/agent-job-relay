@@ -280,16 +280,28 @@
 .rv .rv-materials .rv-facts { margin-block: 12px }
 .rv .rv-document { padding: 0 10px }
 .rv .rv-heading { justify-content: flex-start }
-.rv .rv-suggestion { gap: 15px }
-.rv .rv-suggestion h3 { font-size: 21px }
+.rv .rv-context h2 { font-size: 18px; color: #4e556e; font-weight: 560 }
+.rv .rv-suggestion { gap: 16px }
+.rv .rv-suggestion-title { display: flex; gap: 12px; align-items: baseline; flex: 1 1 180px }
+.rv .rv-suggestion-title input { align-self: flex-start; margin-top: 6px }
+.rv .rv-suggestion h3 { font-size: 22px; line-height: 1.4; font-weight: 690 }
+.rv .rv-suggestion h4 { font-size: 17px }
+.rv .rv-suggestion .rv-file-block { margin-top: -6px }
+.rv .rv-suggestion .rv-instructions { border-top: 1px solid #dedcf2; padding-top: 10px; margin-top: 12px }
 .rv .rv-suggestion.chosen { border-color: #9f93e4; box-shadow: 0 0 0 1px #cec9f0 }
 .rv .rv-suggestion .rv-file-block { display: flex; gap: 6px 12px; align-items: center; flex-wrap: wrap }
 .rv .rv-reason p, .rv .rv-wording p, .rv-edit-item p { white-space: pre-wrap }
 .rv .rv-wording { background: #f7f6ff; border-left: 3px solid #9585e8; padding: 13px 16px; border-radius: 5px }
 .rv .rv-wording p, .rv .rv-reason p { margin-top: 5px }
 .rv .rv-evidence { font-size: var(--support); color: #474f6a }
-.rv .rv-evidence blockquote { font-size: var(--body) }
-.rv .rv-review-actions { border-top: 1px solid var(--line); padding-top: 14px }
+.rv .rv-evidence h4 { color: var(--ink) }
+.rv .rv-evidence blockquote { font-size: var(--body); background: transparent; padding: 4px 12px; border-radius: 0 }
+.rv .rv-evidence summary { color: var(--muted); font-weight: 490 }
+.rv .rv-evidence summary time { margin-inline-start: 8px }
+.rv .rv-review-actions { border-top: 1px solid var(--line); padding-top: 16px; gap: 10px 22px }
+.rv .rv-review-actions .rv-link { min-height: 40px; font-size: var(--body); font-weight: 550 }
+.rv .rv-review-actions .rv-decisions { margin-right: auto }
+.rv .rv-review-actions .rv-decisions .button { flex: auto }
 .rv .rv-batch { position: sticky; top: 8px; z-index: 3; padding-block: 12px; box-shadow: 0 4px 18px #25224716 }
 .rv .rv-filters { gap: 10px }
 .rv .rv-filters details { position: relative }
@@ -404,7 +416,12 @@ body:has(.rv-dialog[open]) { overflow: hidden }
   .rv .rv-dialog-actions .button { min-height: 44px; padding-inline: 12px }
   .rv .rv-dialog-actions .button.primary { flex: 1; min-width: 120px }
   .rv .rv-dialog-actions .rv-confirm-meta { order: -1; flex-basis: 100% }
-  .rv .rv-suggestion .rv-row { gap: 9px }
+  .rv .rv-suggestion { gap: 13px }
+  .rv .rv-review-actions .rv-decisions { flex: 1 0 100%; gap: 9px }
+  .rv .rv-review-actions .rv-decisions .button { padding-inline: 10px }
+  .rv .rv-review-actions .rv-link { min-height: 44px }
+  .rv .rv-context h2 { font-size: 16px }
+  .rv .rv-suggestion-title { gap: 8px }
   .rv .rv-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); background: #e9eaf3; border-radius: 12px; padding: 4px }
   .rv:lang(zh) .rv-tabs { grid-template-columns: repeat(4, minmax(0, 1fr)) }
   .rv:lang(zh) .rv-tabs button { padding-inline: 0 }

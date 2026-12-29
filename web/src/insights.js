@@ -173,6 +173,20 @@ export function parseLines(text) {
     .filter(Boolean);
 }
 
+// Give feedback before saving. The server also validates the actual path
+// against the platform and the selected folder before allowing any edit.
+export function fileListIssue(files, t) {
+  if (!files.length || files.length > 8) return t("Enter 1–8 files, one per line.");
+  const bytes = new TextEncoder();
+  for (const [i, path] of files.entries()) {
+    if (bytes.encode(path).length > 512)
+      return t("File {n} exceeds 512 bytes. Shorten its path.", { n: i + 1 });
+    if (/[\\\0\r\n]/.test(path) || path.split("/").some(part => !part || [".", "..", ".git"].includes(part.toLowerCase())))
+      return t("File {n} needs a path inside this folder, such as docs/testing.md.", { n: i + 1 });
+  }
+  return "";
+}
+
 function optionalInt(raw) {
   const s = String(raw ?? "").trim();
   if (!s) return null;
