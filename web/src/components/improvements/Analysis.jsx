@@ -104,6 +104,14 @@ function Materials({ preview, heading }) {
   </div>;
 }
 
+// Launch errors and saved rule failures use the existing plain-text error
+// field. This label is only appropriate before an AI job has been admitted.
+function inputFailure(message) {
+  const prefix = "cannot read file or directory ";
+  if (!message?.startsWith(prefix)) return null;
+  return message.slice(prefix.length).replace(/: [^:\n]* \(os error \d+\)$/, "").split(": cannot access target root ")[0];
+}
+
 export function AnalysisReview({ row, previous = false, onStart }) {
   const { t, locale } = useLocale();
   const { dismiss, show, openPage, refresh } = useDesk();
@@ -119,6 +127,7 @@ export function AnalysisReview({ row, previous = false, onStart }) {
   const selected = ids ?? query.data?.targets.map(item => item.id) ?? [];
   const validTime = Number.isInteger(Number(seconds)) && Number(seconds) >= 30 && Number(seconds) <= 1800;
   const unknown = action.error && !action.error.status;
+  const failedInput = action.error?.status === 400 && inputFailure(action.error.message);
   const ready = model.ready && validTime && selected.length > 0 && preview && !query.updating && !query.error && !action.busy && !action.error;
   function checkAnalysis() {
     dismiss();
@@ -177,10 +186,13 @@ export function AnalysisReview({ row, previous = false, onStart }) {
         {!validTime && <p className="rv-warning">{t("Enter a whole number in the range shown.")}</p>}
       </details>
     </fieldset>
-    <Problem error={action.error} action>
+    <Problem error={action.error} action hint={failedInput && <>
+      {t("Cannot read the selected material. Nothing was sent. Check the path and permissions, then choose Refresh preview.")}
+      <br /><Path path={failedInput} />
+    </>}>
       {unknown ? <button className="button primary" type="button" onClick={checkAnalysis}>{t("Check this analysis")}</button>
         : <button className="button" type="button" onClick={() => { action.clear(); query.retry(); refresh(); }}>{t("Refresh preview")}</button>}
-      {!unknown && /model|tool|installation|instance|login|provider/i.test(action.error?.message) && <button className="button" type="button" onClick={() => openPage("ai")}>{t("AI task delegation")}</button>}
+      {!unknown && !failedInput && /model|tool|installation|instance|login|provider/i.test(action.error?.message) && <button className="button" type="button" onClick={() => openPage("ai")}>{t("AI task delegation")}</button>}
     </Problem>
   </Dialog>;
 }
@@ -211,6 +223,7 @@ export function AnalysisCard({ row, expanded = false, onStart, previous = false 
   const finished = row.status === "distilled";
   const failed = row.status === "distill_failed";
   const skipped = row.status?.startsWith("skipped_");
+  const failedInput = failed && !row.distill_job_id && inputFailure(row.error);
   const prior = (row.attempts || []).filter(a => a.job_id !== row.distill_job_id);
   const source = row.session_name || row.cwd || date(row.created_at);
   return <article className={"rv-stack rv-record" + (expanded ? " expanded" : "")}>
@@ -242,8 +255,12 @@ export function AnalysisCard({ row, expanded = false, onStart, previous = false 
       <button className="rv-link" type="button" onClick={() => openJob(row.distill_job_id)}>{t("View AI task")}</button>
     </div>}
     {finished && <Outcome outcome={row.outcome || {}} label={source} />}
-    {failed && <Problem error={row.error || "No analysis output"} action>
-      <button type="button" className="rv-link" onClick={() => openPage("ai")}>{t("AI task delegation")}</button>
+    {failed && <Problem error={row.error || "No analysis output"} action hint={failedInput && <>
+      {t("Summary saved. Nothing was sent to AI. Check the path and read permissions before trying again, or update the rule.")}
+      <br /><Path path={failedInput} />
+    </>}>
+      {failedInput ? <button type="button" className="rv-link" onClick={() => jump("automation")}>{t("Review rules")}</button>
+        : <button type="button" className="rv-link" onClick={() => openPage("ai")}>{t("AI task delegation")}</button>}
     </Problem>}
     {skipped && <p className="rv-note warn">{t("Your summary is saved. Wait for quota to recover or review a manual analysis when ready.")}
       {" "}<button className="rv-link" type="button" onClick={() => openPage("quota")}>{t("Quota")}</button>

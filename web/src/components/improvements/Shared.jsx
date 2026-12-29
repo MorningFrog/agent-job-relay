@@ -80,8 +80,6 @@ function reason(error, t, action) {
   if (/suggestion changed since review/i.test(raw)) return t("This suggestion changed in another review. Your last action was not applied. Check the latest version first.");
   if (/automatic analysis already pending/i.test(raw)) return t("Automatic analysis is pending. Check analysis history before starting a new request.");
   if (/folder already listed/i.test(raw)) return t("This folder is already listed. Check whether it is enabled below.");
-  if (/cannot read file or directory/i.test(raw))
-    return t("Cannot read the selected material. Nothing was sent. Choose Refresh preview to see the file or folder.");
   if (/not connected|could not read the selected|session not found|thread not found|app-server/i.test(raw))
     return t("Could not read this session. Check the Codex connection, refresh the session list and try again.");
   if (/active Codex|active session|busy session|in progress in|active job/i.test(raw))

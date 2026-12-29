@@ -757,3 +757,20 @@ test("rule previews disclose the actual scope, shared cooldown, sensitive inputs
     distill_target: { target: { tool: "agy", model: "local-model" } } }, "zh-CN");
   for (const value of ["/project", "48 小时", "local-model", "24 小时", "3", "30%", "/shared", "忽略"]) assert.ok(ai.includes(value));
 });
+
+test("an automatic input failure shows the affected path and rules without claiming a submitted task was never sent", async () => {
+  const { Desk } = await server.ssrLoadModule("/src/components/improvements/Shared.jsx");
+  const { AnalysisCard } = await server.ssrLoadModule("/src/components/improvements/Analysis.jsx");
+  const render = distill_job_id => renderToStaticMarkup(React.createElement(Desk.Provider, { value: {} },
+    React.createElement(AnalysisCard, { row: {
+      status: "distill_failed", rule_name: "Daily", distill_job_id, created_at: 1,
+      error: "cannot read file or directory project/AGENTS.md: Permission denied (os error 13)",
+    } })), "en").replace(/<details[\s\S]*?<\/details>/g, "");
+  const before = render(null);
+  assert.match(before, /project\/AGENTS\.md/);
+  assert.match(before, /Review rules/);
+  assert.match(before, /Nothing was sent/);
+  const after = render("submitted");
+  assert.match(after, /View AI task/);
+  assert.doesNotMatch(after, /Nothing was sent|Refresh preview/);
+});

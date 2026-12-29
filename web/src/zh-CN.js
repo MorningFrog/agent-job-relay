@@ -1320,7 +1320,7 @@ export default {
   "Session excerpts, commands, file activity, tool counts, folder and session identifiers, and recent Relay task details from the session folder and its subfolders.": "会话摘录、命令、文件活动、工具使用次数、目录和会话标识，以及会话工作目录和子目录下近期的 Relay 任务详情。",
   "This page could not load. Check that Relay is running and reload the panel. Submitted tasks will continue.": "这个页面未能加载。请检查 Relay 是否在运行，然后重新加载面板。已提交的任务会继续。",
   "Reload panel": "重新加载面板",
-  "New activity qualified for the {duration} interval": "有新活动，符合每 {duration} 一次的间隔要求",
+  "New activity qualified for the {duration} interval": "有新活动，符合每 {duration}一次的间隔要求",
   "No new activity for {duration}": "已有 {duration} 没有新活动",
   "New turns reached the threshold of {count}": "新增对话达到 {count} 轮",
   "Context compactions reached the threshold of {count}": "会话上下文压缩达到 {count} 次",
@@ -1333,5 +1333,6 @@ export default {
   "Preview unavailable. Nothing has been sent.": "无法预览，尚未发送给 AI。",
   "Cannot read this file or folder. Check its location and permissions, then retry or choose another folder.": "无法读取以下文件或目录。请检查路径和读取权限后重试，也可以改选其他目录。",
   "Show the file or folder": "查看无法读取的文件或目录",
-  "Cannot read the selected material. Nothing was sent. Choose Refresh preview to see the file or folder.": "无法读取所选材料，尚未发送给 AI。点「重新核对」查看无法读取的文件或目录。",
+  "Cannot read the selected material. Nothing was sent. Check the path and permissions, then choose Refresh preview.": "无法读取所选材料，尚未发送给 AI。请检查路径和读取权限，再点「重新核对」。",
+  "Summary saved. Nothing was sent to AI. Check the path and read permissions before trying again, or update the rule.": "已保存本地摘要，尚未发送给 AI。请检查以下路径和读取权限后重试，或修改规则。",
 };
