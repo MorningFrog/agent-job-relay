@@ -307,6 +307,15 @@ echo '{{"event":"result","result":{{"status":"SUCCESS","response":"applied","con
     .await;
     let groups = preview["groups"].as_array().unwrap();
     assert_eq!(groups.len(), 2);
+    for group in groups {
+        let suggestion = &group["suggestions"][0];
+        let expected = if suggestion["id"] == first["items"][0]["id"] {
+            "approved"
+        } else {
+            "pending"
+        };
+        assert_eq!(suggestion["status"], expected);
+    }
     assert!(
         groups
             .iter()
@@ -847,6 +856,10 @@ echo '{{"event":"result","result":{{"status":"SUCCESS","response":"edited","conv
     let retry = failures["items"][0]["retry_ids"].clone();
     assert_eq!(retry, json!([ids[1]]));
     let plan = panel(&r, json!({"op":"preview_dispatch","proposal_ids":retry})).await;
+    assert_eq!(
+        plan["groups"][0]["suggestions"][0]["status"],
+        "apply_failed"
+    );
     let next = panel(&r, request(retry, plan["review"].clone())).await;
     r.state(
         next["dispatch"]["group_jobs"][0]["job_id"]

@@ -69,7 +69,8 @@ Choose **Review edits** on one suggestion or select several and choose **Review 
 |---|---|
 | Edit a separate copy | Git projects use an independent worktree by default. Applying the changes to the original project requires a separate merge. |
 | Edit original files directly | Applies to Git projects when you choose direct edits and to folders with no `.git` of their own. Confirmation authorizes changes in place with no merge step. Back up important files first. |
-| Tasks and quota | Confirming accepts the suggestions and starts one AI task per folder. Each may use quota. Mixed batches require an extra check of the folders that will change directly. |
+| Decision | Check which suggestions you will accept, which were already accepted and which edits you are retrying. |
+| Tasks and quota | Confirmation starts one AI task per folder. Each may use quota. Mixed batches require an extra check of the folders that will change directly. |
 | Tool permissions | The tool can read the project. Wider permissions may allow access elsewhere. Relay checks files after execution and cannot prevent or undo every write. It checks hashes of authorized paths in ordinary folders. |
 
 Open **Edit history** to check each folder. After a failure, inspect files for partial changes before reviewing a retry for that folder. Other submitted tasks continue.

@@ -27,7 +27,11 @@ export function EditLocations({ groups, mode, remove }) {
         <p>{t("Back up important files first. Relay cannot undo these edits.")}</p>
       </div>}
       {group.suggestions.map(s => <div className="rv-stack tight rv-edit-item" key={s.id}>
-        <div className="rv-row"><h4>{s.title}</h4><Paths paths={s.paths} /></div>
+        <div className="rv-between">
+          <div className="rv-row"><h4>{s.title}</h4><Paths paths={s.paths} /></div>
+          <Badge>{s.status === "approved" ? t("Already accepted")
+            : s.status === "apply_failed" ? t("Retry edit") : t("Accept on confirmation")}</Badge>
+        </div>
         <p>{s.change}</p>
         {s.note && <div><strong>{t("Your instructions")}</strong><p>{s.note}</p></div>}
         {s.summary && <details>
@@ -72,9 +76,10 @@ export function EditReview({ ids }) {
     ? t("Edit original files directly") : copies > 1 ? t("Edit separate copies") : t("Edit a separate copy");
   return <Dialog title={t("Review edits")} wide busy={action.busy} footer={<>
     {review.data && <div className="rv-confirm-meta">
-      <strong className="rv-recipient">{t("Accept {suggestions} and start {tasks}", {
-        suggestions: proposalCountLabel(chosen.length, t), tasks: groups.length === 1 ? t("1 AI task") : t("{count} AI tasks", { count: groups.length }),
-      })}</strong>
+      <div className="rv-row rv-recipient">
+        <strong>{groups.length === 1 ? t("Starts 1 AI task") : t("Starts {count} AI tasks", { count: groups.length })}</strong>
+        {chosen.length > 1 && <span>{proposalCountLabel(chosen.length, t)}</span>}
+      </div>
       {model.ready ? <div className="rv-row">
         <span>{toolName(model.target.tool, t)} · {model.target.model}</span>
         <span>{groups.length > 1 ? t("Each task may use quota.") : t("May use quota")}</span>

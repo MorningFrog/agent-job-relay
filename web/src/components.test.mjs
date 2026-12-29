@@ -676,22 +676,30 @@ test("selecting too many active runs refuses the whole change without losing a r
 
 test("mixed edits label the location of each suggestion and render untrusted text literally", async () => {
   const { EditLocations } = await server.ssrLoadModule("/src/components/improvements/EditReview.jsx");
-  const group = (root, git) => ({
+  const group = (root, git, status) => ({
     target_root: root, is_git_repo: git, proposal_ids: [root],
-    suggestions: [{ id: root, title: root, paths: ["AGENTS.md"], change: "<script>bad()</script>" }],
+    suggestions: [{ id: root, status, title: root, paths: ["AGENTS.md"], change: "<script>bad()</script>" }],
   });
-  const groups = [group("project", true), group("shared", false)];
+  const groups = [group("project", true, "approved"), group("shared", false, "pending")];
   const render = mode => renderToStaticMarkup(React.createElement(EditLocations, { groups, mode }), "en");
   const mixed = render("isolated");
   const [first, second] = mixed.split("</article>");
   assert.match(first, /Independent Git copy/);
+  assert.match(first, /Already accepted/);
+  assert.doesNotMatch(first, /Accept on confirmation/);
   assert.match(second, /Edits original files/);
+  assert.match(second, /Accept on confirmation/);
   assert.match(second, /cannot undo/);
   assert.doesNotMatch(mixed, /<script>/);
   assert.equal(render("workspace-edit").match(/Edits original files/g).length, 2);
   const direct = renderToStaticMarkup(React.createElement(EditLocations, { groups, mode: "workspace-edit" }));
   assert.equal(direct.split(chinese("Edits original files")).length - 1, 2);
   assert.ok(!direct.includes(chinese("Independent Git copy")));
+  const retry = renderToStaticMarkup(React.createElement(EditLocations, {
+    groups: [group("retry", true, "apply_failed")], mode: "isolated",
+  }));
+  assert.match(retry, /重试修改/);
+  assert.doesNotMatch(retry, /确认后采纳/);
 });
 
 test("merge preview counts patch content separately from file headers and displays dangerous characters", async () => {

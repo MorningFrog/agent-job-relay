@@ -267,7 +267,7 @@ pub async fn preview_groups(store: &Store, ids: Vec<String>) -> Result<Value> {
                 "proposal_ids":g.ids(), "write_paths":g.files, "count":g.proposals.len(),
                 "suggestions":g.proposals.iter().map(|p| json!({
                     "id":p.id,"title":p.title,"change":p.proposed_change,"summary":p.summary,
-                    "paths":p.target_paths,"note":p.reviewer_note,
+                    "paths":p.target_paths,"note":p.reviewer_note,"status":p.status,
                 })).collect::<Vec<_>>(),
             })
         })
