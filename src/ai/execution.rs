@@ -64,6 +64,7 @@ fn codex_exec(
     model: &str,
     effort: Option<&str>,
     session: Option<&str>,
+    snapshot_audit: bool,
 ) -> Result<()> {
     cmd.args(["exec", "--json"]);
     match permission {
@@ -78,6 +79,11 @@ fn codex_exec(
     // exec declines interactive requests when there is no human reviewer.
     if permission != Permission::FullAccess {
         cmd.args(["--approvals-reviewer", "user"]);
+    }
+    // Snapshot-audited jobs run in a private staging directory or an explicitly
+    // authorized non-Git folder. Permit this invocation without saving trust.
+    if snapshot_audit {
+        cmd.arg("--skip-git-repo-check");
     }
     cmd.args(["--model", model]);
     if let Some(effort) = effort {
@@ -113,6 +119,7 @@ pub(crate) fn command(config: &Config, job: &Job) -> Result<Command> {
                 &plan.model,
                 plan.effort.as_deref(),
                 plan.session_id.as_deref(),
+                task(job)?.snapshot_audit,
             )?;
         }
         "agy" => {
@@ -626,7 +633,7 @@ mod tests {
         ] {
             for session in [None, Some("pinned-id")] {
                 let mut cmd = Command::new("codex");
-                codex_exec(&mut cmd, permission, "model", Some("high"), session).unwrap();
+                codex_exec(&mut cmd, permission, "model", Some("high"), session, false).unwrap();
                 let args: Vec<_> = cmd.get_args().filter_map(|s| s.to_str()).collect();
                 let mut expected = vec!["exec", "--json"];
                 expected.extend_from_slice(policy);
@@ -649,9 +656,26 @@ mod tests {
                 Permission::Turbo,
                 "model",
                 None,
-                None
+                None,
+                false,
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn codex_snapshot_tasks_allow_non_git_folders_without_changing_sandbox_or_trust() {
+        for (permission, sandbox) in [
+            (Permission::ReadOnly, "read-only"),
+            (Permission::Edit, "workspace-write"),
+        ] {
+            let mut cmd = Command::new("codex");
+            codex_exec(&mut cmd, permission, "model", None, None, true).unwrap();
+            let args: Vec<_> = cmd.get_args().filter_map(|s| s.to_str()).collect();
+            assert!(args.contains(&"--skip-git-repo-check"));
+            assert!(args.windows(2).any(|a| a == ["--sandbox", sandbox]));
+            assert!(!args.contains(&"--trust"));
+            assert!(!args.contains(&"--dangerously-bypass-approvals-and-sandbox"));
+        }
     }
 }

@@ -220,6 +220,8 @@ Rule previews and the worker use the same recent session window and folder match
 
 The analysis preview and the read-only task share a material builder. One database transaction records the admitted AI job, selected directories and analysis attempt. Completion checks the recorded job and directory scope before updating suggestions.
 
+Staged analyses and non-Git edits request snapshot verification. Codex execution allows those tasks outside a repository without persisting trust or changing the selected sandbox. Git-backed tasks retain the repository check.
+
 Each authorized edit group has its own job and result. Applying edits from an independent Git copy to the original project requires a separate, confirmed merge. The filesystem and SQLite cannot commit atomically, so a recording failure after applying a patch requires inspection.
 
 SQLite v20 adds `insight_analyses`, `insight_rule_progress` and `insight_rule_settings` to the v19 tables. Backups include these rows. Restore prevents replay of pending analyses and edits. See the [protocol](protocol.md#doc-and-skill-improvements) and [ADR 0027](adr/0027-workflow-insights-proposal-ledger.md).

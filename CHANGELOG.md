@@ -11,6 +11,7 @@ All notable changes to AgentJobRelay are documented in this file. The format fol
 
 ### Fixed
 
+- Codex can analyze document copies outside a Git repository and edit approved files in ordinary folders without saving project trust.
 - A completed plugin installation or repair now releases its lock immediately even when another process is starting.
 
 ## 0.7.0 (2026-12-29)
