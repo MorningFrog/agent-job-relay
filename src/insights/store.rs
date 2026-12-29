@@ -935,10 +935,14 @@ pub(super) fn prior_suggestions(
     let roots: Vec<_> = targets.iter().map(|t| &t.root_path).collect();
     let mut stmt = db.prepare(&format!(
         "SELECT {PROPOSAL_COLS} FROM insight_proposals WHERE target_root IN (SELECT value FROM json_each(?))
+         AND (status<>'rejected' OR suppressed_until IS NULL OR suppressed_until>?)
          ORDER BY updated_at DESC,id LIMIT 64"
     ))?;
     Ok(stmt
-        .query_map([serde_json::to_string(&roots)?], row_to_proposal)?
+        .query_map(
+            params![serde_json::to_string(&roots)?, now()],
+            row_to_proposal,
+        )?
         .collect::<rusqlite::Result<Vec<_>>>()?)
 }
 
@@ -1405,14 +1409,43 @@ mod tests {
             .unwrap();
         assert_eq!(p3, UpsertOutcome::Suppressed(pid.clone()));
 
-        // Adjusting a suggestion to a different project must not send new
-        // evidence from the old project to the new one.
         let other = target_dir.join("other");
         std::fs::create_dir(&other).unwrap();
         let next = cand("d4", "TODO 200KB");
         store
             .call(move |db| {
+                let targets = [add_target(
+                    db,
+                    &NewTargetInput {
+                        kind: TargetKind::SkillRoot,
+                        name: None,
+                        root_path: target_dir,
+                        include_globs: vec![],
+                        enabled: true,
+                    },
+                )?];
+                assert_eq!(
+                    prior_suggestions(db, &targets)?[0].reject_reason.as_deref(),
+                    Some("not needed")
+                );
                 set_proposal_status(db, &pid, ProposalStatus::Pending, None, None)?;
+                // "At the next analysis" must stop sharing this reason with
+                // the model without losing the user's review history.
+                set_proposal_status(
+                    db,
+                    &pid,
+                    ProposalStatus::Rejected,
+                    Some("only once"),
+                    Some(0),
+                )?;
+                assert!(prior_suggestions(db, &targets)?.is_empty());
+                assert_eq!(
+                    get_proposal(db, &pid)?.unwrap().reject_reason.as_deref(),
+                    Some("only once")
+                );
+                set_proposal_status(db, &pid, ProposalStatus::Pending, None, None)?;
+                // Retargeting must not send new evidence from the old
+                // project to the new one.
                 edit_proposal(
                     db,
                     &pid,

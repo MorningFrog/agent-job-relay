@@ -145,7 +145,8 @@ function Source({ entry }) {
   const { show } = useDesk();
   return <div className="rv-evidence">
     <div className="rv-between">
-      <span>{entry.quoted ? t("Session excerpt") : t("AI interpretation · check against the summary")}</span>
+      <span>{!entry.excerpt ? t("No excerpt was supplied. Check the source summary.")
+        : entry.quoted ? t("Session excerpt") : t("AI interpretation · check against the summary")}</span>
       {entry.digest_id && <button type="button" className="rv-link" onClick={() => show(SummaryDialog, { id: entry.digest_id })}>
         {t("View source summary")}
       </button>}
@@ -199,9 +200,9 @@ function Suggestion({ item }) {
       </details>}
     </> : <p className="rv-muted">{t("This earlier suggestion has no saved excerpt. Check the project documents before editing.")}</p>}
     {status === "rejected" && <div className="rv-note">
-      <p>{item.suppressed_until
-        ? t("Similar suggestions can return after {date}.", { date: date(item.suppressed_until) })
-        : t("Similar suggestions are hidden until you reopen this one.")}</p>
+      <p>{!item.suppressed_until ? t("Similar suggestions are hidden until you reopen this one.")
+        : item.suppressed_until > Date.now() ? t("Similar suggestions can return after {date}.", { date: date(item.suppressed_until) })
+        : t("Similar suggestions can appear again. This reason is no longer shared with AI.")}</p>
       {item.reject_reason && <p>{item.reject_reason}</p>}
     </div>}
     {editable && !available && <div className="rv-note warn">

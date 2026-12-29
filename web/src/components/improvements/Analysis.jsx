@@ -118,6 +118,10 @@ export function AnalysisReview({ row, previous = false, onStart }) {
   const validTime = Number.isInteger(Number(seconds)) && Number(seconds) >= 30 && Number(seconds) <= 1800;
   const unknown = action.error && !action.error.status;
   const ready = model.ready && validTime && selected.length > 0 && preview && !query.updating && !query.error && !action.busy && !action.error;
+  function checkAnalysis() {
+    dismiss();
+    show(SummaryDialog, { id: row.id });
+  }
   function submit() {
     if (!ready) return;
     action.run({
@@ -125,7 +129,7 @@ export function AnalysisReview({ row, previous = false, onStart }) {
       distill_target: { target: model.target, timeout_seconds: Number(seconds) },
     }, () => {
       if (onStart) { dismiss(); onStart(row.id); }
-      else { dismiss(); show(SummaryDialog, { id: row.id }); }
+      else checkAnalysis();
     });
   }
   return <Dialog title={t("Review before AI analysis")} busy={action.busy}
@@ -164,10 +168,10 @@ export function AnalysisReview({ row, previous = false, onStart }) {
       </details>
     </fieldset>
     <Problem error={action.error} action>
-      <button className="button" type="button" onClick={() => { action.clear(); query.retry(); refresh(); }}>{t("Refresh preview")}</button>
-      <button className="button" type="button" onClick={() => openPage("ai")}>{t("AI task delegation")}</button>
+      {unknown ? <button className="button primary" type="button" onClick={checkAnalysis}>{t("Check this analysis")}</button>
+        : <button className="button" type="button" onClick={() => { action.clear(); query.retry(); refresh(); }}>{t("Refresh preview")}</button>}
+      {!unknown && <button className="button" type="button" onClick={() => openPage("ai")}>{t("AI task delegation")}</button>}
     </Problem>
-    {unknown && <p className="rv-warning">{t("Check analysis history before starting another request.")}</p>}
   </Dialog>;
 }
 

@@ -45,7 +45,7 @@ export function DirectoryChoices({ values, onChange, skip = [], items = [], expa
       </div>;
     })}
     <div className="rv-between">
-      <span className="rv-muted">{t("Other folders are optional. Only checked folders are included.")}</span>
+      <span className="rv-muted">{t("Folder choices control which documents to share and where AI can suggest changes. The session summary is always included.")}</span>
       <button type="button" className="rv-link" onClick={() => show(Directories, { onRefresh })}>{t("Manage folders")}</button>
     </div>
     {available.length > 0 && <details open={expanded || undefined}>
