@@ -85,6 +85,9 @@ if [ -f digest.json ] && [ -f targets.json ]; then
   exit 0
 fi
 if [ -f adaptive-planning/SKILL.md ]; then
+  # An isolated editor should receive relative paths in its own checkout.
+  # Refuse an instruction pointing it at the original project.
+  case "$data" in *"{skills}"*) exit 34;; esac
   printf '\n- Periodically archive completed TODO entries.\n' >> adaptive-planning/SKILL.md
 fi
 if [ -f AGENTS.md ]; then
@@ -241,6 +244,14 @@ echo '{{"event":"result","result":{{"status":"SUCCESS","response":"applied","con
     )
     .await;
     assert_eq!(first["total"], 2);
+    for (query, expected) in [("OPERational", 1), ("TINY-low", 2), ("AGENTS.md", 1)] {
+        let results = panel(
+            &r,
+            json!({"op":"browse","page":{"section":"suggestions","query":query},"limit":1}),
+        )
+        .await;
+        assert_eq!(results["total"], expected, "{query}");
+    }
     let version = first["items"][0]["review"].as_str().unwrap();
     let second = panel(&r, json!({"op":"browse","page":{"section":"suggestions","status":"pending"},"offset":1,"limit":1})).await;
     assert_ne!(first["items"][0]["id"], second["items"][0]["id"]);

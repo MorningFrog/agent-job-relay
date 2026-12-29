@@ -143,7 +143,7 @@ pub fn browse(db: &Connection, page: Page, offset: u32, limit: u32) -> Result<Va
                 );
             }
             filter(
-                "instr(lower(title||char(10)||summary||char(10)||proposed_change||char(10)||target_root||char(10)||target_paths_json||char(10)||evidence_json),lower(?))>0",
+                "instr(lower(title||char(10)||summary||char(10)||proposed_change||char(10)||category||char(10)||target_root||char(10)||target_paths_json||char(10)||evidence_json),lower(?))>0",
                 term(query)?,
             );
             ("id", "insight_proposals", "updated_at DESC,rowid DESC")
