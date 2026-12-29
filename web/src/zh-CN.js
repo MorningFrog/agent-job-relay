@@ -1417,4 +1417,6 @@ export default {
   "Show selected folders only ({count})": "只看已选目录（{count}）",
   "No more matches. Clear the search to see all folders.": "没有其他匹配项。清空搜索可查看全部目录。",
   "Select {folder} and return": "选择 {folder} 并返回",
+  "This rule changed. Close this window and check the latest settings.": "规则已变更。请关闭窗口，核对最新设置。",
+  "The folder settings changed. Check the latest list and try again.": "目录设置已变更。请核对最新列表后重试。",
 };

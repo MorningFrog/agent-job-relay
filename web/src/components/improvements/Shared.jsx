@@ -78,6 +78,8 @@ export function useAction() {
 function reason(error, t, action) {
   const raw = error.message || String(error);
   if (error.status === 401) return t("Access credentials expired. Run ui in your terminal to reopen the panel.");
+  if (/folder changed since review/i.test(raw)) return t("The folder settings changed. Check the latest list and try again.");
+  if (/rule changed/i.test(raw)) return t("This rule changed. Close this window and check the latest settings.");
   if (/suggestion changed since review/i.test(raw)) return t("This suggestion changed in another review. Your last action was not applied. Check the latest version first.");
   if (/automatic analysis already pending/i.test(raw)) return t("Automatic analysis is pending. Check analysis history before starting a new request.");
   if (/scope_paths must contain absolute paths/i.test(raw)) return t("Choose a project folder or enter a full path.");

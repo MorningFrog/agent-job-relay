@@ -998,6 +998,9 @@ while [ ! -f release ]; do sleep .05; done
             json!({"op":"merge_worktree","id":"old"}),
             json!({"op":"save_policy","policy":{"name":"legacy","triggers":{"min_new_turns":1}}}),
             json!({"op":"set_policy_enabled","id":"old","enabled":true}),
+            json!({"op":"delete_policy","id":"old"}),
+            json!({"op":"set_target_enabled","id":"old","enabled":true}),
+            json!({"op":"remove_target","id":"old"}),
         ] {
             let response = http(url, "/api/insights", Some(token), None, Some(body.clone())).await;
             assert!(response.starts_with("HTTP/1.1 403"), "{body} -> {response}");

@@ -89,7 +89,7 @@ export function Directories({ onRefresh, onChoose }) {
   const action = useAction();
   const [search, setSearch] = useState("");
   const [form, setForm] = useState(null);
-  const [removing, setRemoving] = useState("");
+  const [removing, setRemoving] = useState(null);
   const [notice, setNotice] = useState(null);
   const confirmation = useRef(null);
   const kind = useRef(null);
@@ -108,7 +108,7 @@ export function Directories({ onRefresh, onChoose }) {
     setNotice(null);
     action.run(body, result => {
       setForm(null);
-      setRemoving("");
+      setRemoving(null);
       setSearch("");
       setNotice({ message: success, added: body.op === "add_target" ? result.target : null });
       onRefresh?.();
@@ -184,11 +184,11 @@ export function Directories({ onRefresh, onChoose }) {
           ? t("Git project · edits default to an independent copy.")
           : t("No Git repository at this level · approved edits write to the original files.")}</p>
         <div className="rv-row">
-          <button type="button" className="rv-link" onClick={() => run({ op: "set_target_enabled", id: item.id, enabled: !item.enabled },
+          <button type="button" className="rv-link" onClick={() => run({ op: "set_target_enabled", id: item.id, updated_at: item.updated_at, enabled: !item.enabled },
             item.enabled ? "Folder disabled. Check rules that use it." : "Folder enabled.")}>{item.enabled ? t("Disable") : t("Enable")}</button>
-          <button type="button" className="rv-link" onClick={() => setRemoving(item.id)}>{t("Remove folder…")}</button>
+          <button type="button" className="rv-link" onClick={() => setRemoving(item)}>{t("Remove folder…")}</button>
         </div>
-        {removing === item.id && <div className="rv-note warn">
+        {removing?.id === item.id && <div className="rv-note warn">
           <strong>{t("Remove this folder from the list?")}</strong>
           <ul>
             <li>{t("Files and history are kept.")}</li>
@@ -196,8 +196,8 @@ export function Directories({ onRefresh, onChoose }) {
             {item.kind === "project" && <li>{t("Projects can be detected again. Disable the folder to keep it excluded.")}</li>}
           </ul>
           <div className="rv-row">
-            <button className="button" type="button" onClick={() => setRemoving("")}>{t("Cancel")}</button>
-            <button className="button" type="button" onClick={() => run({ op: "remove_target", id: item.id }, "Folder removed. Files are unchanged.")}>{t("Remove listing")}</button>
+            <button className="button" type="button" onClick={() => setRemoving(null)}>{t("Cancel")}</button>
+            <button className="button" type="button" onClick={() => run({ op: "remove_target", id: removing.id, updated_at: removing.updated_at }, "Folder removed. Files are unchanged.")}>{t("Remove listing")}</button>
           </div>
         </div>}
       </div>)}

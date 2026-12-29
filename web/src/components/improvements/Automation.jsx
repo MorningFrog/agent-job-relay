@@ -8,15 +8,16 @@ import { RuleEditor, templates } from "./Rules.jsx";
 function RuleAction({ rule, remove }) {
   const { t } = useLocale();
   const { workspace, close, notify } = useDesk();
+  const changed = !workspace.policies.some(item => item.id === rule.id && item.updated_at === rule.updated_at);
   const action = useAction();
   const ai = rule.action_mode === "auto_distill";
   const label = remove ? t("Delete rule") : ai ? t("Enable automatic AI analysis") : t("Enable local summaries");
-  const submit = () => action.run(remove ? { op: "delete_policy", id: rule.id }
+  const submit = () => action.run(remove ? { op: "delete_policy", id: rule.id, updated_at: rule.updated_at }
     : { op: "set_rule_enabled", id: rule.id, updated_at: rule.updated_at, enabled: true }, () => {
     close();
     notify(remove ? "Rule deleted. Previous results are still available." : "Rule enabled. Look for results in Analysis history.");
   });
-  return <Dialog title={label} busy={action.busy} footer={<button className="button primary" type="button" disabled={action.busy} onClick={submit}>{label}</button>}>
+  return <Dialog title={label} busy={action.busy} footer={<button className="button primary" type="button" disabled={action.busy || changed} onClick={submit}>{label}</button>}>
     <h3>{rule.name}</h3>
     {remove ? <>
       <p className="rv-warning">{t("This rule will be permanently deleted.")}</p>
@@ -32,7 +33,8 @@ function RuleAction({ rule, remove }) {
       </div>
       <p className="rv-muted">{t("Turning this rule off stops future runs. Submitted tasks continue.")}</p>
     </>}
-    <Problem action error={action.error} />
+    {changed ? <p className="rv-note warn" role="alert">{t("This rule changed. Close this window and check the latest settings.")}</p>
+      : <Problem action error={action.error} />}
   </Dialog>;
 }
 

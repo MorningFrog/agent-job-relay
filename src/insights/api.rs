@@ -121,6 +121,8 @@ pub enum Operation {
     },
     DeletePolicy {
         id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        updated_at: Option<i64>,
     },
     ListTargets {
         #[serde(default)]
@@ -131,9 +133,13 @@ pub enum Operation {
     },
     RemoveTarget {
         id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        updated_at: Option<i64>,
     },
     SetTargetEnabled {
         id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        updated_at: Option<i64>,
         enabled: bool,
     },
     ListDigests {
@@ -430,11 +436,18 @@ pub async fn handle(store: &Store, op: Operation) -> Result<Value> {
             store.insights_wake.notify_one();
             Ok(json!({"policy": saved}))
         }
-        Operation::DeletePolicy { id } => {
+        Operation::DeletePolicy { id, updated_at } => {
             let deleted = store
                 .call(move |db| {
                     let tx =
                         db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+                    if let Some(expected) = updated_at {
+                        anyhow::ensure!(
+                            store::get_policy(&tx, &id)?
+                                .is_some_and(|rule| rule.updated_at == expected),
+                            "rule changed since review"
+                        );
+                    }
                     let ok = store::delete_policy(&tx, &id)?;
                     tx.commit()?;
                     Ok(ok)
@@ -449,13 +462,18 @@ pub async fn handle(store: &Store, op: Operation) -> Result<Value> {
             Ok(json!({"targets": rows}))
         }
         Operation::AddTarget { target } => add_target(store, target, true).await,
-        Operation::SetTargetEnabled { id, enabled } => {
+        Operation::SetTargetEnabled {
+            id,
+            enabled,
+            updated_at,
+        } => {
             let saved = store
                 .call(move |db| {
                     let tx =
                         db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+                    store::check_target_review(&tx, &id, updated_at)?;
                     tx.execute(
-                        "UPDATE insight_targets SET enabled=?, updated_at=? WHERE id=?",
+                        "UPDATE insight_targets SET enabled=?, updated_at=MAX(updated_at + 1, ?) WHERE id=?",
                         rusqlite::params![enabled, crate::core::now(), id],
                     )?;
                     let target = store::get_target(&tx, &id)?.context("directory not found")?;
@@ -465,11 +483,12 @@ pub async fn handle(store: &Store, op: Operation) -> Result<Value> {
                 .await?;
             Ok(json!({"target":saved}))
         }
-        Operation::RemoveTarget { id } => {
+        Operation::RemoveTarget { id, updated_at } => {
             let deleted = store
                 .call(move |db| {
                     let tx =
                         db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+                    store::check_target_review(&tx, &id, updated_at)?;
                     let ok = store::remove_target(&tx, &id)?;
                     tx.commit()?;
                     Ok(ok)

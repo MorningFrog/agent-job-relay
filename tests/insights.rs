@@ -869,3 +869,54 @@ echo '{{"event":"result","result":{{"status":"SUCCESS","response":"edited","conv
         );
     }
 }
+
+#[tokio::test]
+async fn improvements_web_rejects_stale_folder_and_rule_confirmations() {
+    let dir = tempfile::tempdir_in(common::root()).unwrap();
+    let config = agent_job_relay::config::Config::new(Some(dir.path().join("profile"))).unwrap();
+    config.prepare().unwrap();
+    let store = Store::new(config);
+    store.init().await.unwrap();
+    let send = |body: Value| api::handle(&store, serde_json::from_value(body).unwrap());
+
+    let before =
+        send(json!({"op":"add_target","target":{"kind":"doc_root","root_path":dir.path()}}))
+            .await
+            .unwrap();
+    let target = &before["target"];
+    let toggle = |enabled| json!({"op":"set_target_enabled","id":target["id"],"updated_at":target["updated_at"],"enabled":enabled});
+    let remove =
+        |row: &Value| json!({"op":"remove_target","id":row["id"],"updated_at":row["updated_at"]});
+    let after = send(toggle(false)).await.unwrap();
+    assert!(send(toggle(true)).await.is_err());
+    assert!(send(remove(target)).await.is_err());
+    let workspace = send(json!({"op":"workspace"})).await.unwrap();
+    assert_eq!(workspace["targets"][0]["enabled"], false);
+    assert_eq!(
+        send(remove(&after["target"])).await.unwrap()["deleted"],
+        true
+    );
+
+    let before = send(json!({"op":"save_rule","include_project":true,
+        "policy":{"name":"First","triggers":{"min_new_turns":3}}}))
+    .await
+    .unwrap();
+    let rule = &before["policy"];
+    let after = send(
+        json!({"op":"save_rule","include_project":true,"updated_at":rule["updated_at"],
+        "policy":{"id":rule["id"],"name":"Edited","triggers":{"min_new_turns":2}}}),
+    )
+    .await
+    .unwrap();
+    let delete =
+        |row: &Value| json!({"op":"delete_policy","id":row["id"],"updated_at":row["updated_at"]});
+    assert!(send(delete(rule)).await.is_err());
+    assert_eq!(
+        send(json!({"op":"workspace"})).await.unwrap()["policies"][0]["name"],
+        "Edited"
+    );
+    assert_eq!(
+        send(delete(&after["policy"])).await.unwrap()["deleted"],
+        true
+    );
+}

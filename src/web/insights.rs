@@ -29,6 +29,15 @@ pub(super) async fn handle(State(state): State<Web>, Json(op): Json<Operation>) 
         | Operation::EditProposal { review: None, .. }
         | Operation::Dispatch { .. }
         | Operation::MergeWorktree { .. }
+        | Operation::RemoveTarget {
+            updated_at: None, ..
+        }
+        | Operation::SetTargetEnabled {
+            updated_at: None, ..
+        }
+        | Operation::DeletePolicy {
+            updated_at: None, ..
+        }
         | Operation::SavePolicy { .. }
         | Operation::SetPolicyEnabled { .. } => false,
         _ => true,

@@ -503,7 +503,16 @@ pub(super) async fn run(config: &Config, command: Action) -> Result<()> {
             PolicyAction::Disable { id } => {
                 send(config, Operation::SetPolicyEnabled { id, enabled: false }).await?
             }
-            PolicyAction::Delete { id } => send(config, Operation::DeletePolicy { id }).await?,
+            PolicyAction::Delete { id } => {
+                send(
+                    config,
+                    Operation::DeletePolicy {
+                        id,
+                        updated_at: None,
+                    },
+                )
+                .await?
+            }
         },
         Action::Target { command } => match command {
             TargetAction::List { include_disabled } => {
@@ -529,7 +538,16 @@ pub(super) async fn run(config: &Config, command: Action) -> Result<()> {
                 )
                 .await?
             }
-            TargetAction::Remove { id } => send(config, Operation::RemoveTarget { id }).await?,
+            TargetAction::Remove { id } => {
+                send(
+                    config,
+                    Operation::RemoveTarget {
+                        id,
+                        updated_at: None,
+                    },
+                )
+                .await?
+            }
         },
         Action::Digests { status, limit } => {
             send(

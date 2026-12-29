@@ -125,7 +125,7 @@ pub(super) fn register_target(
     let target_id = if let Some(eid) = existing {
         ensure!(replace, "folder already listed");
         tx.execute(
-            "UPDATE insight_targets SET kind=?, name=?, is_git_repo=?, auto_discovered=0, include_globs_json=?, enabled=?, updated_at=? WHERE id=?",
+            "UPDATE insight_targets SET kind=?, name=?, is_git_repo=?, auto_discovered=0, include_globs_json=?, enabled=?, updated_at=MAX(updated_at + 1, ?) WHERE id=?",
             params![
                 input.kind.as_str(),
                 name,
@@ -177,7 +177,7 @@ pub fn ensure_discovered_project_target(
         .optional()?
     {
         tx.execute(
-            "UPDATE insight_targets SET is_git_repo=?1, updated_at=?2 WHERE id=?3 AND is_git_repo<>?1",
+            "UPDATE insight_targets SET is_git_repo=?1, updated_at=MAX(updated_at + 1, ?2) WHERE id=?3 AND is_git_repo<>?1",
             params![i64::from(is_git), t, existing_id],
         )?;
         return get_target(tx, &existing_id);
@@ -217,6 +217,20 @@ pub fn get_target(db: &Connection, target_id: &str) -> Result<Option<InsightTarg
             row_to_target,
         )
         .optional()?)
+}
+
+pub(super) fn check_target_review(
+    tx: &Connection,
+    id: &str,
+    updated_at: Option<i64>,
+) -> Result<()> {
+    if let Some(expected) = updated_at {
+        ensure!(
+            get_target(tx, id)?.is_some_and(|item| item.updated_at == expected),
+            "folder changed since review"
+        );
+    }
+    Ok(())
 }
 
 pub fn remove_target(tx: &Connection, target_id: &str) -> Result<bool> {
