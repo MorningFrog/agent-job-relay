@@ -111,6 +111,7 @@ fn build_unified_prompt(
 struct Group {
     root: String,
     git: bool,
+    registration: Option<String>,
     proposals: Vec<InsightProposal>,
     files: Vec<String>,
 }
@@ -126,15 +127,19 @@ impl Group {
             normalize_root_path(root)? == root && self.git == is_git_root(root),
             "directory or Git status changed; review edits again"
         );
-        for p in &self.proposals {
-            if let Some(tid) = &p.target_id {
-                ensure!(
-                    store::get_target(db, tid)?
-                        .is_some_and(|t| t.enabled && t.root_path == self.root),
-                    "selected directory unavailable; review directories"
-                );
-            }
+        if let Some(tid) = &self.registration {
+            ensure!(
+                store::get_target(db, tid)?.is_some_and(|t| t.enabled && t.root_path == self.root),
+                "selected directory unavailable; review directories"
+            );
         }
+        ensure!(
+            self.proposals
+                .iter()
+                .filter_map(|p| p.target_id.as_ref())
+                .all(|id| Some(id) == self.registration.as_ref()),
+            "selected directory unavailable; review directories"
+        );
         for path in &self.files {
             validate_edit_path(root, path)?;
         }
@@ -207,6 +212,7 @@ async fn plan(store: &Store, ids: Vec<String>) -> Result<(Vec<Group>, String)> {
         .read(move |db| {
             let tx = db.transaction()?;
             let mut groups = BTreeMap::new();
+            let targets = store::list_targets(&tx, true)?;
             for id in ids {
                 let prop = store::get_proposal(&tx, &id)?.context("suggestion missing")?;
                 ensure!(
@@ -223,6 +229,10 @@ async fn plan(store: &Store, ids: Vec<String>) -> Result<(Vec<Group>, String)> {
                 let root = prop.target_root.clone();
                 let group = groups.entry(root.clone()).or_insert_with(|| Group {
                     git: is_git_root(Path::new(&root)),
+                    registration: targets
+                        .iter()
+                        .find(|t| t.root_path == root)
+                        .map(|t| t.id.clone()),
                     root,
                     proposals: vec![],
                     files: vec![],
@@ -258,7 +268,7 @@ pub async fn preview_groups(store: &Store, ids: Vec<String>) -> Result<Value> {
         .iter()
         .map(|g| {
             json!({
-                "target_root":g.root, "is_git_repo":g.git,
+                "target_root":g.root, "is_git_repo":g.git, "registered":g.registration.is_some(),
                 "recommended_mode":if g.git {"isolated"} else {"workspace-edit"},
                 "verification":if g.git {"git_worktree"} else {"snapshot_hash"},
                 "proposal_ids":g.ids(), "write_paths":g.files, "count":g.proposals.len(),
@@ -373,6 +383,10 @@ pub(super) async fn submit(
     req.validate()?;
     let (groups, stamp) = plan(store, req.proposal_ids.clone()).await?;
     if let Some(expected) = review {
+        ensure!(
+            groups.iter().all(|g| g.registration.is_some()),
+            "selected directory unavailable; review directories"
+        );
         ensure!(
             stamp == expected,
             "suggestion or directory changed; review edits again"

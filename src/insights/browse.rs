@@ -273,6 +273,7 @@ fn analysis(db: &Connection, id: &str) -> Result<Value> {
 fn suggestion(db: &Connection, id: &str) -> Result<Value> {
     let p = store::get_proposal(db, id)?.context("suggestion missing")?;
     let mut item = serde_json::to_value(&p)?;
+    item["review"] = json!(store::review_version(&p)?);
     for (i, e) in p.evidence.iter().enumerate() {
         item["evidence"][i]["session_name"] = json!(name(db, &e.thread_id)?);
         let verified: bool = db.query_row("SELECT EXISTS(SELECT 1 FROM insight_digests d, json_tree(d.digest_json) j
@@ -308,6 +309,11 @@ fn change(db: &Connection, id: &str, index: usize, state: String) -> Result<Valu
     let mut retry = Vec::new();
     for pid in &group.proposal_ids {
         if let Some(p) = store::get_proposal(db, pid)? {
+            if p.status == ProposalStatus::AppliedInWorktree
+                && p.apply_job_id.as_deref() == Some(&group.job_id)
+            {
+                view["ready_id"] = json!(p.id);
+            }
             titles.push(p.title);
             if p.dispatch_id.as_deref() == Some(id) && p.status == ProposalStatus::ApplyFailed {
                 retry.push(pid);

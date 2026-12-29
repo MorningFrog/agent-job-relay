@@ -241,11 +241,13 @@ echo '{{"event":"result","result":{{"status":"SUCCESS","response":"applied","con
     )
     .await;
     assert_eq!(first["total"], 2);
+    let version = first["items"][0]["review"].as_str().unwrap();
     let second = panel(&r, json!({"op":"browse","page":{"section":"suggestions","status":"pending"},"offset":1,"limit":1})).await;
     assert_ne!(first["items"][0]["id"], second["items"][0]["id"]);
     call_insights(
         &r,
         Operation::SetProposalStatus {
+            review: None,
             id: first["items"][0]["id"].as_str().unwrap().to_owned(),
             status: ProposalStatus::Approved,
             reason: None,
@@ -257,6 +259,17 @@ echo '{{"event":"result","result":{{"status":"SUCCESS","response":"applied","con
         call_insights(&r, Operation::Summary).await["pending_count"],
         1
     );
+    for mut stale in [
+        json!({"op":"edit_proposal","edit":{"title":"Stale version"}}),
+        json!({"op":"set_proposal_status","status":"rejected"}),
+    ] {
+        stale["id"] = first["items"][0]["id"].clone();
+        stale["review"] = json!(version);
+        let err = agent_job_relay::ipc::call(&r.config, Request::Insights { payload: stale })
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("suggestion changed"), "{err}");
+    }
     let pending = panel(
         &r,
         json!({"op":"browse","page":{"section":"suggestions","status":"pending"}}),
@@ -300,6 +313,7 @@ echo '{{"event":"result","result":{{"status":"SUCCESS","response":"applied","con
     call_insights(
         &r,
         Operation::EditProposal {
+            review: None,
             id: pids[0].clone(),
             edit: agent_job_relay::insights::ProposalEditInput {
                 reviewer_note: Some("Follow the project's language.".into()),

@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import { useLocale } from "../../LocaleProvider.jsx";
 import { toolName } from "../../ai.js";
 import {
@@ -10,29 +10,66 @@ import { SummaryDialog } from "./Analysis.jsx";
 import { Directories } from "./Directories.jsx";
 import { EditReview } from "./EditReview.jsx";
 
+function LatestVersion({ id, compare }) {
+  const { t } = useLocale();
+  const page = usePage("suggestions", { ids: [id] }, 0, 1);
+  const current = page.data?.items[0];
+  return <div className="rv-stack tight">
+    <QueryState query={page} />
+    {current && <>
+      <strong>{t("Latest version · {status}", { status: proposalStatusLabel(current.status, t) })}</strong>
+      <p>{current.title}</p>
+      <p>{current.summary}</p>
+      <p>{current.proposed_change}</p>
+      <Path path={current.target_root} /><Paths paths={current.target_paths} />
+      {current.reviewer_note && <p>{t("Your instructions · {note}", { note: current.reviewer_note })}</p>}
+      {selectableForDispatch(current) ? <>
+        <p>{t("Keep what you typed and refresh untouched fields. Check the combined draft before saving again.")}</p>
+        <button type="button" className="button" onClick={() => compare(current)}>{t("Update draft and review")}</button>
+      </> : <p>{t("This suggestion is no longer editable. Copy any text you want to keep before closing.")}</p>}
+    </>}
+  </div>;
+}
+
 function Adjust({ item }) {
   const { t } = useLocale();
   const { show, close, workspace, notify } = useDesk();
   const action = useAction();
+  const [base, setBase] = useState(item);
+  const heading = useRef(null);
+  const stale = /suggestion changed since review/i.test(action.error?.message);
   const [edit, setEdit] = useState({
     title: item.title, summary: item.summary, proposed_change: item.proposed_change, reviewer_note: item.reviewer_note || "",
     target_kind: item.target_kind, target_root: item.target_root, category: item.category, severity: item.severity,
   });
   const [paths, setPaths] = useState(item.target_paths.join("\n"));
+  function compare(latest) {
+    setEdit(Object.fromEntries(Object.entries(edit).map(([key, draft]) =>
+      [key, draft === (base[key] ?? "") ? latest[key] ?? "" : draft])));
+    if (paths === base.target_paths.join("\n")) setPaths(latest.target_paths.join("\n"));
+    setBase(latest);
+    action.clear();
+    requestAnimationFrame(() => {
+      heading.current?.focus({ preventScroll: true });
+      heading.current?.scrollIntoView({ block: "start" });
+    });
+  }
   const files = parseLines(paths);
   const valid = files.length > 0 && files.length <= 8 && files.every(path => !/[\\\0]/.test(path)
     && !path.split("/").some(part => !part || [".", "..", ".git"].includes(part.toLowerCase())));
   const folders = workspace.targets.filter(d => d.enabled);
   const current = folders.find(f => f.root_path === edit.target_root);
   const field = key => ({ value: edit[key], onChange: e => setEdit({ ...edit, [key]: e.target.value }) });
-  const ready = valid && edit.title.trim() && edit.summary.trim() && edit.proposed_change.trim() && !!current;
-  const save = () => action.run({ op: "edit_proposal", id: item.id, edit: { ...edit, target_paths: files } }, () => {
+  const ready = !stale && valid && edit.title.trim() && edit.summary.trim() && edit.proposed_change.trim() && !!current;
+  const save = () => action.run({ op: "edit_proposal", id: item.id, review: base.review, edit: { ...edit, target_paths: files } }, () => {
     close();
     notify("Suggestion updated. No files changed.", null, item.id);
   });
   return <Dialog title={t("Adjust suggestion")} busy={action.busy}
     footer={<button className="button primary" type="button" disabled={!ready || action.busy} onClick={save}>{t("Save suggestion only")}</button>}>
-    <p>{t("These changes update the suggestion. Review edits separately to change files.")}</p>
+    <p tabIndex={-1} ref={heading} className={base !== item ? "rv-note" : ""}>{base !== item
+      ? t("Draft updated. Review all fields, especially the destination folder. Nothing has been saved yet.")
+      : t("These changes update the suggestion. Review edits separately to change files.")}</p>
     <fieldset className="rv-stack" disabled={action.busy}>
       <label>{t("Suggestion title")}<input {...field("title")} maxLength={160} required /></label>
       <label>{t("Why change this?")}<textarea {...field("summary")} maxLength={1600} rows={3} required /></label>
@@ -67,7 +104,9 @@ function Adjust({ item }) {
         </div>
       </details>
     </fieldset>
-    <Problem error={action.error} action />
+    <Problem error={action.error} action>
+      {stale && <LatestVersion id={item.id} compare={compare} />}
+    </Problem>
   </Dialog>;
 }
 
@@ -76,7 +115,7 @@ function Ignore({ item }) {
   const { close, notify, setSelection } = useDesk();
   const action = useAction();
   const [reason, setReason] = useState(""), [period, setPeriod] = useState("30");
-  const submit = () => action.run({ op: "set_proposal_status", id: item.id, status: "rejected",
+  const submit = () => action.run({ op: "set_proposal_status", id: item.id, review: item.review, status: "rejected",
     reason: reason.trim() || null, suppress_days: period === "forever" ? null : Number(period) }, () => {
     close();
     setSelection(ids => ids.filter(id => id !== item.id));
@@ -118,14 +157,15 @@ function Source({ entry }) {
 
 function Suggestion({ item }) {
   const { t, date } = useLocale();
-  const { show, selection, setSelection, jump, notify } = useDesk();
+  const { show, selection, setSelection, jump, notify, workspace } = useDesk();
   const action = useAction();
   const selected = selection.includes(item.id);
   const editable = selectableForDispatch(item);
+  const available = workspace.targets.some(row => row.enabled && row.root_path === item.target_root);
   const status = item.status;
   const evidence = [...(item.evidence || [])].reverse();
   function change(status, message) {
-    action.run({ op: "set_proposal_status", id: item.id, status }, () => {
+    action.run({ op: "set_proposal_status", id: item.id, review: item.review, status }, () => {
       setSelection(prev => prev.filter(id => id !== item.id));
       notify(message, null, item.id);
     });
@@ -133,7 +173,7 @@ function Suggestion({ item }) {
   return <article className={"rv-panel rv-stack rv-suggestion" + (selected ? " chosen" : "")}>
     <div className="rv-between">
       <div className="rv-row">
-        {editable && <input type="checkbox" checked={selected} disabled={action.busy || !selected && selection.length >= 32}
+        {editable && <input type="checkbox" checked={selected} disabled={action.busy || !selected && (!available || selection.length >= 32)}
           aria-label={t("Select {title} for batch editing", { title: item.title })}
           onChange={() => setSelection(prev => selected ? prev.filter(id => id !== item.id) : [...prev, item.id])} />}
         <h3>{item.title}</h3>
@@ -164,11 +204,15 @@ function Suggestion({ item }) {
         : t("Similar suggestions are hidden until you reopen this one.")}</p>
       {item.reject_reason && <p>{item.reject_reason}</p>}
     </div>}
+    {editable && !available && <div className="rv-note warn">
+      <span>{t("This folder is disabled or no longer listed. Adjust the destination or enable the folder before reviewing edits.")}</span>{" "}
+      <button className="rv-link" type="button" onClick={() => show(Directories)}>{t("Manage folders")}</button>
+    </div>}
     {status === "apply_failed" && <Problem action error={item.apply_error} />}
     <Problem action error={action.error} />
     <fieldset disabled={action.busy} className="rv-row rv-review-actions">
       {editable && <>
-        <button type="button" className="button primary" onClick={() => show(EditReview, { ids: [item.id] })}>{t("Review edits")}</button>
+        <button type="button" className="button primary" disabled={!available} onClick={() => show(EditReview, { ids: [item.id] })}>{t("Review edits")}</button>
         <button type="button" className="button" onClick={() => show(Adjust, { item })}>{t("Adjust")}</button>
         {status !== "approved" && <button type="button" className="button" onClick={() => change("approved",
           "Accepted. Files are unchanged. Choose Review edits when you want to make the change.")}>{t("Accept only · no edits")}</button>}

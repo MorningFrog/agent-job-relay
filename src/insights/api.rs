@@ -53,9 +53,13 @@ pub enum Operation {
     EditProposal {
         id: String,
         edit: ProposalEditInput,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        review: Option<String>,
     },
     SetProposalStatus {
         id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        review: Option<String>,
         status: ProposalStatus,
         #[serde(default)]
         reason: Option<String>,
@@ -267,11 +271,12 @@ pub async fn handle(store: &Store, op: Operation) -> Result<Value> {
                 .context("proposal not found")?;
             Ok(json!({"proposal": prop}))
         }
-        Operation::EditProposal { id, edit } => {
+        Operation::EditProposal { id, edit, review } => {
             let prop = store
                 .call(move |db| {
                     let tx =
                         db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+                    store::check_review(&tx, &id, review.as_deref())?;
                     let p = store::edit_proposal(&tx, &id, &edit)?;
                     tx.commit()?;
                     Ok(p)
@@ -281,6 +286,7 @@ pub async fn handle(store: &Store, op: Operation) -> Result<Value> {
         }
         Operation::SetProposalStatus {
             id,
+            review,
             status,
             reason,
             suppress_days,
@@ -294,6 +300,7 @@ pub async fn handle(store: &Store, op: Operation) -> Result<Value> {
                 .call(move |db| {
                     let tx =
                         db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+                    store::check_review(&tx, &id, review.as_deref())?;
                     let p = store::set_proposal_status(
                         &tx,
                         &id,

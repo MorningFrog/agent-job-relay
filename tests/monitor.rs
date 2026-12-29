@@ -992,6 +992,8 @@ while [ ! -f release ]; do sleep .05; done
             json!({"op":"scan","thread_id":" "}),
             json!({"op":"scan","thread_id":"only","distill_target":{}}),
             json!({"op":"distill_digest","digest_id":"old","distill_target":{}}),
+            json!({"op":"set_proposal_status","id":"missing","status":"approved"}),
+            json!({"op":"edit_proposal","id":"missing","edit":{"title":"stale"}}),
             json!({"op":"dispatch","request":{"proposal_ids":[],"target":{"tool":"agy"},"user_authorized":true}}),
             json!({"op":"merge_worktree","id":"old"}),
             json!({"op":"save_policy","policy":{"name":"legacy","triggers":{"min_new_turns":1}}}),

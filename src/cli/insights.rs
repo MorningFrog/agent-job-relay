@@ -310,7 +310,15 @@ pub(super) async fn run(config: &Config, command: Action) -> Result<()> {
                 category,
                 severity,
             };
-            send(config, Operation::EditProposal { id, edit }).await?
+            send(
+                config,
+                Operation::EditProposal {
+                    id,
+                    edit,
+                    review: None,
+                },
+            )
+            .await?
         }
         Action::Approve(a) => {
             if a.dispatch {
@@ -337,6 +345,7 @@ pub(super) async fn run(config: &Config, command: Action) -> Result<()> {
                     let v = send(
                         config,
                         Operation::SetProposalStatus {
+                            review: None,
                             id,
                             status: ProposalStatus::Approved,
                             reason: None,
@@ -359,6 +368,7 @@ pub(super) async fn run(config: &Config, command: Action) -> Result<()> {
                 let v = send(
                     config,
                     Operation::SetProposalStatus {
+                        review: None,
                         id,
                         status: ProposalStatus::Rejected,
                         reason: reason.clone(),
@@ -376,6 +386,7 @@ pub(super) async fn run(config: &Config, command: Action) -> Result<()> {
                 let v = send(
                     config,
                     Operation::SetProposalStatus {
+                        review: None,
                         id,
                         status: ProposalStatus::Snoozed,
                         reason: None,
@@ -393,6 +404,7 @@ pub(super) async fn run(config: &Config, command: Action) -> Result<()> {
                 let v = send(
                     config,
                     Operation::SetProposalStatus {
+                        review: None,
                         id,
                         status: ProposalStatus::Pending,
                         reason: None,

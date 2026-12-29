@@ -827,8 +827,8 @@ pub fn upsert_proposal(tx: &Connection, cand: &ValidatedCandidate) -> Result<Ups
     // 1. Check rejection suppression for the same dedupe_key.
     let rejected: Option<(String, Option<i64>)> = tx
         .query_row(
-            "SELECT id, suppressed_until FROM insight_proposals WHERE dedupe_key=? AND status='rejected' ORDER BY updated_at DESC LIMIT 1",
-            [&cand.dedupe_key],
+            "SELECT id, suppressed_until FROM insight_proposals WHERE dedupe_key=? AND target_root=? AND status='rejected' ORDER BY updated_at DESC LIMIT 1",
+            [&cand.dedupe_key, &cand.target_root],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )
         .optional()?;
@@ -841,8 +841,8 @@ pub fn upsert_proposal(tx: &Connection, cand: &ValidatedCandidate) -> Result<Ups
     // 2. Merge into an existing open proposal if one shares the dedupe_key.
     let existing: Option<InsightProposal> = tx
         .query_row(
-            &format!("SELECT {PROPOSAL_COLS} FROM insight_proposals WHERE dedupe_key=? AND status IN ('pending','snoozed','approved') ORDER BY updated_at DESC LIMIT 1"),
-            [&cand.dedupe_key],
+            &format!("SELECT {PROPOSAL_COLS} FROM insight_proposals WHERE dedupe_key=? AND target_root=? AND status IN ('pending','snoozed','approved') ORDER BY updated_at DESC LIMIT 1"),
+            [&cand.dedupe_key, &cand.target_root],
             row_to_proposal,
         )
         .optional()?;
@@ -1005,6 +1005,21 @@ pub fn count_pending_proposals(db: &Connection) -> Result<u32> {
         |r| r.get(0),
     )?;
     Ok(count as u32)
+}
+
+pub(super) fn review_version(proposal: &InsightProposal) -> Result<String> {
+    Ok(crate::archive::hash(&serde_json::to_vec(proposal)?))
+}
+
+pub(super) fn check_review(tx: &Connection, id: &str, review: Option<&str>) -> Result<()> {
+    if let Some(expected) = review {
+        let current = get_proposal(tx, id)?.context("suggestion missing")?;
+        ensure!(
+            review_version(&current)? == expected,
+            "suggestion changed since review"
+        );
+    }
+    Ok(())
 }
 
 pub fn edit_proposal(
@@ -1388,7 +1403,33 @@ mod tests {
             })
             .await
             .unwrap();
-        assert_eq!(p3, UpsertOutcome::Suppressed(pid));
+        assert_eq!(p3, UpsertOutcome::Suppressed(pid.clone()));
+
+        // Adjusting a suggestion to a different project must not send new
+        // evidence from the old project to the new one.
+        let other = target_dir.join("other");
+        std::fs::create_dir(&other).unwrap();
+        let next = cand("d4", "TODO 200KB");
+        store
+            .call(move |db| {
+                set_proposal_status(db, &pid, ProposalStatus::Pending, None, None)?;
+                edit_proposal(
+                    db,
+                    &pid,
+                    &ProposalEditInput {
+                        target_root: Some(other.to_string_lossy().into_owned()),
+                        ..Default::default()
+                    },
+                )?;
+                assert!(matches!(
+                    upsert_proposal(db, &next)?,
+                    UpsertOutcome::Created(_)
+                ));
+                assert_eq!(get_proposal(db, &pid)?.unwrap().evidence_count, 2);
+                Ok(())
+            })
+            .await
+            .unwrap();
     }
 
     #[tokio::test]

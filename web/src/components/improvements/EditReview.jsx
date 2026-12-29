@@ -44,6 +44,7 @@ export function EditReview({ ids }) {
   const review = useData({ op: "preview_dispatch", proposal_ids: chosen }, { live: false });
   const model = useModel({ edit: true });
   const groups = review.data?.groups || [];
+  const missing = groups.some(g => !g.registered);
   const git = groups.some(g => g.is_git_repo);
   const { copies, direct } = editImpact(groups, mode);
   const gitCommit = commit && git;
@@ -52,7 +53,7 @@ export function EditReview({ ids }) {
     reviewer_note: note.trim() || null, git_commit: gitCommit, timeout_seconds: Number(seconds) };
   const stamp = JSON.stringify([request, review.data?.review]);
   const validTime = Number.isInteger(Number(seconds)) && Number(seconds) >= 60 && Number(seconds) <= 3600;
-  const ready = model.ready && validTime && !!review.data && !review.updating && !action.busy && !action.error && (!extra || granted === stamp);
+  const ready = !missing && model.ready && validTime && !!review.data && !review.updating && !action.busy && !action.error && (!extra || granted === stamp);
   function submit() {
     if (!ready) return;
     action.run({ op: "dispatch_reviewed", request: { ...request, user_authorized: true }, review: review.data.review }, ({ dispatch }) => {
@@ -78,7 +79,8 @@ export function EditReview({ ids }) {
   </>}>
     <p>{t("Confirming accepts these suggestions and starts one AI task per folder. Cancel to leave suggestions and files as they are.")}</p>
     <QueryState query={review}>{t("Checking folders and files…")}</QueryState>
-    {review.error && <button type="button" className="rv-link" onClick={() => show(Directories, { onRefresh: reload })}>{t("Manage folders")}</button>}
+    {missing && <p role="alert" className="rv-note warn">{t("A folder is no longer listed. Add it again or adjust the suggestion’s destination.")}</p>}
+    {(review.error || missing) && <button type="button" className="rv-link" onClick={() => show(Directories, { onRefresh: reload })}>{t("Manage folders")}</button>}
     {review.data && <fieldset className="rv-stack" disabled={action.busy}>
       <div className="rv-between">
         <h3>{proposalCountLabel(chosen.length, t)} · {groups.length === 1 ? t("1 AI task") : t("{count} AI tasks", { count: groups.length })}</h3>

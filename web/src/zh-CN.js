@@ -1318,4 +1318,12 @@ export default {
   "These changes conflict with files in the original project. Compare both folders and resolve the conflict before reviewing again.": "副本改动与原项目中的文件冲突。请对照两个目录解决冲突，然后重新核对。",
   "This preview supports up to 512 KiB of text changes. Check large or non-text files in the copy before continuing.": "这里只能预览不超过 512 KiB 的文本改动。请先在独立副本中检查大文件或非文本文件。",
   "Commit or stash the unfinished changes in the original project, then check again.": "原项目有未提交的改动。请先提交或暂存到 Git stash，再重新检查。",
+  "Latest version · {status}": "最新版本 · {status}",
+  "Keep what you typed and refresh untouched fields. Check the combined draft before saving again.": "保留你填写的内容，其他字段使用最新值。请核对合并后的草稿，再决定是否保存。",
+  "Update draft and review": "更新草稿并核对",
+  "This suggestion is no longer editable. Copy any text you want to keep before closing.": "此建议已不能编辑，关闭前可先复制要保留的文字。",
+  "Draft updated. Review all fields, especially the destination folder. Nothing has been saved yet.": "草稿已更新。请核对各项内容，尤其是目标目录。目前尚未保存。",
+  "This folder is disabled or no longer listed. Adjust the destination or enable the folder before reviewing edits.": "此目录已停用或已移除。核对修改前，请调整目标目录，或在目录管理中启用它。",
+  "This suggestion changed in another review. Your last action was not applied. Check the latest version first.": "这条建议已有更新，此次操作未生效。请先核对最新版本。",
+  "A folder is no longer listed. Add it again or adjust the suggestion’s destination.": "有目录已被移除。请重新添加，或调整建议的目标目录。",
 };

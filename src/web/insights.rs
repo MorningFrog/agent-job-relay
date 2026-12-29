@@ -25,6 +25,8 @@ pub(super) async fn handle(State(state): State<Web>, Json(op): Json<Operation>) 
             distill_target,
         } => thread_id.as_ref().is_some_and(|s| !s.trim().is_empty()) && distill_target.is_none(),
         Operation::DistillDigest { .. }
+        | Operation::SetProposalStatus { review: None, .. }
+        | Operation::EditProposal { review: None, .. }
         | Operation::Dispatch { .. }
         | Operation::MergeWorktree { .. }
         | Operation::SavePolicy { .. }
