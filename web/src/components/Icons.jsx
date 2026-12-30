@@ -67,6 +67,14 @@ export function Icon({ name, size = 19 }) {
         <path d="M19 16v4M17 18h4" />
       </>
     ),
+    workflow: (
+      <>
+        <circle cx="6" cy="6" r="2.5" />
+        <circle cx="18" cy="6" r="2.5" />
+        <circle cx="12" cy="18" r="2.5" />
+        <path d="M6 8.5v2a3 3 0 0 0 3 3h6a3 3 0 0 0 3-3v-2M12 13.5v2" />
+      </>
+    ),
   };
   return (
     <svg

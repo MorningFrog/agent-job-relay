@@ -300,6 +300,7 @@ export default function App() {
       selected={selected}
       token={token}
       detail={detail}
+      knownJobs={jobs}
       busy={busy}
       tab={tab}
       streamName={streamName}

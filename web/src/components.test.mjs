@@ -926,11 +926,36 @@ test("workflow DAG tasks display waiting-on-upstream, multi-upstream joins, root
   }), "en");
   assert.match(waitingHtml, /Waiting for upstream task/);
   assert.doesNotMatch(waitingHtml, /Deadline/);
-  assert.match(waitingHtml, /Workflow Train pipeline/);
+  assert.match(waitingHtml, /Workflow<\/span><span class="breadcrumb-name">Train pipeline<\/span>/);
   assert.match(waitingHtml, /1\/3 completed/);
-  assert.match(waitingHtml, /Workflow step \(depth 1\)/);
-  assert.match(waitingHtml, /all upstream/);
+  assert.doesNotMatch(waitingHtml, /depth 1/);
+  assert.doesNotMatch(waitingHtml, /all upstream/);
+  assert.match(waitingHtml, /Upstream \(2\)/);
   assert.match(waitingHtml, /Upstream job-remo/);
+
+  const anyJoinHtml = renderToStaticMarkup(React.createElement(TaskDetail, {
+    selected: waitingJob.job_id,
+    detail: {
+      job: {
+        ...waitingJob,
+        deps: {
+          ...waitingJob.deps,
+          join: "any",
+          edges: [
+            { after_job_id: "job-remote-1234", after_run_id: "run-remote-1234", on: "failed", state: "waiting" },
+            { after_job_id: "job-remote-5678", after_run_id: "run-remote-5678", on: "terminal", state: "matched", outcome: { status: "completed" } },
+          ],
+        },
+      },
+      downstream: [],
+    },
+    tab: "output",
+    grace: 5,
+    onSelectJob: () => {},
+  }), "en");
+  assert.match(anyJoinHtml, /Any upstream \(2\)/);
+  assert.match(anyJoinHtml, /on failure/);
+  assert.match(anyJoinHtml, /on end/);
 
   const skippedLeaf = {
     ...waitingJob,
@@ -962,7 +987,7 @@ test("workflow DAG tasks display waiting-on-upstream, multi-upstream joins, root
     grace: 5,
     onSelectJob: () => {},
   }), "en");
-  assert.match(skippedEn, /Workflow step \(depth 2\)/);
+  assert.doesNotMatch(skippedEn, /depth 2/);
   assert.match(skippedEn, /Skipped by upstream/);
   assert.match(skippedEn, /Root cause: Failed/);
   assert.match(skippedEn, /Exit code 7/);
@@ -980,8 +1005,7 @@ test("workflow DAG tasks display waiting-on-upstream, multi-upstream joins, root
     grace: 5,
     onSelectJob: () => {},
   }), "zh-CN");
-  assert.match(skippedZh, /工作流 训练流水线/);
-  assert.match(skippedZh, /工作流步骤（深度 2）/);
+  assert.match(skippedZh, /工作流<\/span><span class="breadcrumb-name">训练流水线<\/span>/);
   assert.match(skippedZh, /因上游结果已跳过/);
   assert.match(skippedZh, /根因：失败/);
   assert.match(skippedZh, /下游任务（1）/);
