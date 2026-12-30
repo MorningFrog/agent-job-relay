@@ -7,6 +7,7 @@ All notable changes to AgentJobRelay are documented in this file. The format fol
 ### Changed
 
 - **Doc and skill improvements** replaces Workflow insights. Choose one Codex session, preview AI input, review suggestions and authorize edits by folder. Check line changes before merging an independent Git copy.
+- The Web UI uses consistent type sizes and navigation across all pages. Local summaries show counts beside failed commands and file names. Expand a row for the saved command excerpt or full path.
 - Automatic analysis starts off for new users. Saved rules and history carry forward. Finish older jobs before upgrading to SQLite schema v20. Older runtimes cannot reopen the upgraded database.
 
 ### Fixed

@@ -26,9 +26,16 @@ You can start without IDs, rules or registering a recognized project.
 | Confirm sending | Send to AI for suggestions | The selected tool starts a read-only analysis. It may send the material to its provider and use quota. You can leave and return to **Analysis history** to see progress, results and linked suggestions. |
 | Keep a useful suggestion | Accept only · no edits | Relay records your decision. Filter by accepted suggestions in **Review suggestions** when you are ready to review edits. |
 
+### Read the local summary
+
+Start with the latest saved request. Expand a section to see what happened.
+
+- **Commands that failed** groups failures by command prefix. Expand a row for the saved excerpt (up to 80 characters) and the last exit code when available.
+- **File activity** shows names and counts. Extra folder names distinguish files with the same name. Expand a row to see its full path.
+
 ## Review what you share
 
-Choose **Inspect what will be sent** to open the preview. Check excerpts and documents for sensitive information before confirming.
+Collapsing a section leaves the AI input unchanged. Choose **Inspect what will be sent** to check excerpts and documents for sensitive information before confirming.
 
 | Source | What to check |
 |---|---|
