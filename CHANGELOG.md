@@ -4,9 +4,15 @@ All notable changes to AgentJobRelay are documented in this file. The format fol
 
 ## [Unreleased]
 
+## 0.8.1 (2026-12-30)
+
 ### Added
 
 - Stop tasks without messaging bound sessions: uncheck **Notify session** in task details or **Notify bound sessions when tasks stop** in batch stop review, or pass `--no-notify` (`notify=false` in MCP/IPC) to `stop` and `stop-batch`.
+
+### Changed
+
+- **Select tasks** in the Web UI now uses a dedicated selection toolbar above the task table, aligns active and inactive rows under a consistent checkbox column, and highlights checked rows across their full width.
 
 ## 0.8.0 (2026-12-30)
 
