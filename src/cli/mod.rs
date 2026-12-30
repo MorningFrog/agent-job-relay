@@ -748,6 +748,7 @@ pub(super) async fn run() -> Result<()> {
             wait_goal,
             after,
             after_on,
+            after_join,
             no_notify,
             idempotency_key,
             monitor,
@@ -773,9 +774,15 @@ pub(super) async fn run() -> Result<()> {
             let spec = StartSpec {
                 title,
                 background_server,
-                after: after.map(|run| {
-                    agent_job_relay::chain::AfterSpec::pinned_run(run.job_id, run.run_id, after_on)
-                }),
+                after: after
+                    .into_iter()
+                    .map(|run| {
+                        agent_job_relay::workflow::DepSpec::pinned_run(
+                            run.job_id, run.run_id, after_on,
+                        )
+                    })
+                    .collect(),
+                after_join,
                 notify_terminal: !no_notify,
                 command,
                 cwd,
@@ -817,6 +824,9 @@ pub(super) async fn run() -> Result<()> {
             file,
             wake,
             wait_goal,
+            workflow,
+            workflow_title,
+            fail_fast,
         } => {
             use std::io::Read;
             let reader: Box<dyn Read> = if file == std::path::Path::new("-") {
@@ -832,12 +842,44 @@ pub(super) async fn run() -> Result<()> {
                 bytes.len() <= agent_job_relay::batch::MAX_BYTES,
                 "batch input exceeds 128 KiB"
             );
-            let specs = serde_json::from_slice(&bytes)
-                .context("batch input must be a JSON array of start specifications")?;
-            let result = if wait_goal {
-                agent_job_relay::client::start_waiting(&config, specs, true).await?
+            #[derive(serde::Deserialize)]
+            #[serde(deny_unknown_fields)]
+            struct BatchFile {
+                specs: Vec<StartSpec>,
+                #[serde(default)]
+                workflow: Option<agent_job_relay::workflow::WorkflowSpec>,
+            }
+            let raw_val: serde_json::Value = serde_json::from_slice(&bytes).context(
+                "batch input must be a JSON array or {\"specs\":[...],\"workflow\":{...}}",
+            )?;
+            let (specs, mut wf_spec): (
+                Vec<StartSpec>,
+                Option<agent_job_relay::workflow::WorkflowSpec>,
+            ) = if raw_val.is_object() {
+                let parsed: BatchFile = serde_json::from_value(raw_val).context(
+                    "invalid batch object; expected {\"specs\":[...],\"workflow\":{...}}",
+                )?;
+                (parsed.specs, parsed.workflow)
             } else {
-                agent_job_relay::client::start_batch(&config, specs, wake).await?
+                (
+                    serde_json::from_value(raw_val)
+                        .context("batch input must be a JSON array of start specifications")?,
+                    None,
+                )
+            };
+            if workflow || workflow_title.is_some() || fail_fast {
+                let wf = wf_spec.get_or_insert_with(Default::default);
+                if let Some(title) = workflow_title {
+                    wf.title = Some(title);
+                }
+                if fail_fast {
+                    wf.fail_fast = true;
+                }
+            }
+            let result = if wait_goal {
+                agent_job_relay::client::start_waiting_workflow(&config, specs, wf_spec).await?
+            } else {
+                agent_job_relay::client::start_batch_workflow(&config, specs, wake, wf_spec).await?
             };
             println!("{}", serde_json::to_string_pretty(&result)?);
             return Ok(());
@@ -1007,15 +1049,26 @@ pub(super) async fn run() -> Result<()> {
         },
         Commands::Stop {
             job_id,
+            workflow,
             grace,
             wait,
             no_notify,
-        } => Request::Stop {
-            job_id,
-            grace_seconds: grace,
-            wait_seconds: wait,
-            notify: !no_notify,
-        },
+        } => {
+            if let Some(workflow_id) = workflow {
+                Request::StopWorkflow {
+                    workflow_id,
+                    grace_seconds: grace,
+                    notify: !no_notify,
+                }
+            } else {
+                Request::Stop {
+                    job_id: job_id.context("job_id or --workflow is required")?,
+                    grace_seconds: grace,
+                    wait_seconds: wait,
+                    notify: !no_notify,
+                }
+            }
+        }
         Commands::Monitor { command } => {
             use agent_job_relay::monitor::Mutation;
             let (job_id, mutation) = match command {
@@ -1079,6 +1132,7 @@ pub(super) async fn run() -> Result<()> {
         }
         Commands::Inspect {
             job_id,
+            workflow,
             watch,
             json,
             compact,
@@ -1087,13 +1141,12 @@ pub(super) async fn run() -> Result<()> {
             limit,
         } => {
             loop {
-                let value = agent_job_relay::monitor::inspect_client(
-                    &config,
-                    job_id.clone(),
-                    before,
-                    limit,
-                )
-                .await?;
+                let value = if let Some(workflow_id) = workflow.clone() {
+                    agent_job_relay::monitor::inspect_workflow_client(&config, workflow_id).await?
+                } else {
+                    agent_job_relay::monitor::inspect_client(&config, job_id.clone(), before, limit)
+                        .await?
+                };
                 let value = if compact {
                     agent_job_relay::output::compact_inspect(value, include_output.then_some(true))
                 } else {

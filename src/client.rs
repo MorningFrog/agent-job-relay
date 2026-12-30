@@ -676,6 +676,7 @@ pub async fn start_waiting(
             Request::StartGoalBatch {
                 specs,
                 goal_wait_id,
+                workflow: None,
             }
         } else {
             Request::StartGoal {
@@ -772,12 +773,65 @@ pub async fn start(config: &Config, mut spec: StartSpec, wake_me: bool) -> Resul
     }
     Ok(result)
 }
-pub async fn start_batch(
+pub async fn start_waiting_workflow(
+    config: &Config,
+    specs: Vec<StartSpec>,
+    workflow: Option<crate::workflow::WorkflowSpec>,
+) -> Result<Value> {
+    let mut specs = specs;
+    let cwd = specs
+        .first()
+        .map(|s| s.cwd.clone())
+        .unwrap_or(std::env::current_dir()?);
+    let binding = connect_with_goal(config, cwd).await?;
+    if matches!(
+        binding["status"].as_str(),
+        Some("needs_confirmation" | "request_closed" | "goal_not_active" | "goal_wait_pending")
+    ) {
+        return Ok(brief_binding(binding));
+    }
+    let health = ipc::call(config, Request::Doctor).await?;
+    verify_queue_runtime(&health)?;
+    for spec in &specs {
+        verify_remote_feedback(&health, &spec.monitor_rules)?;
+        if spec.command.is_external() {
+            verify_external_runtime(&health, &spec.command)?;
+        }
+    }
+    let key = binding["session"]["key"]
+        .as_str()
+        .context("missing session")?;
+    for spec in &mut specs {
+        spec.session = Some(key.into());
+    }
+    let goal_wait_id = binding["goal_wait"]["goal_wait_id"]
+        .as_str()
+        .context("missing goal wait")?
+        .into();
+    call(
+        config,
+        Request::StartGoalBatch {
+            specs,
+            goal_wait_id,
+            workflow,
+        },
+    )
+    .await
+}
+
+pub async fn start_batch(config: &Config, specs: Vec<StartSpec>, wake_me: bool) -> Result<Value> {
+    start_batch_workflow(config, specs, wake_me, None).await
+}
+pub async fn start_batch_workflow(
     config: &Config,
     mut specs: Vec<StartSpec>,
     wake_me: bool,
+    workflow: Option<crate::workflow::WorkflowSpec>,
 ) -> Result<Value> {
     crate::batch::validate(&specs)?;
+    if let Some(wf) = &workflow {
+        wf.validate()?;
+    }
     ensure!(
         !wake_me || specs.iter().all(|spec| spec.session.is_none()),
         "choose automatic wake_me/--wake or explicit sessions, not both"
@@ -824,13 +878,14 @@ pub async fn start_batch(
                 Request::StartGoalBatch {
                     specs,
                     goal_wait_id: wait.into(),
+                    workflow,
                 },
             )
             .await;
         }
     }
     crate::batch::validate(&specs)?;
-    let mut value = ipc::call(config, Request::StartBatch { specs }).await?;
+    let mut value = ipc::call(config, Request::StartBatch { specs, workflow }).await?;
     if wake_me {
         for item in value["results"]
             .as_array_mut()
@@ -917,7 +972,9 @@ pub async fn call(config: &Config, request: Request) -> Result<Value> {
             crate::search::client(config, request).await
         }
         Request::Start { spec } => start(config, spec, false).await,
-        Request::StartBatch { specs } => start_batch(config, specs, false).await,
+        Request::StartBatch { specs, workflow } => {
+            start_batch_workflow(config, specs, false, workflow).await
+        }
         request @ (Request::StartGoal { .. }
         | Request::StartGoalBatch { .. }
         | Request::PrepareGoalWait { .. }
@@ -1020,6 +1077,9 @@ pub async fn call(config: &Config, request: Request) -> Result<Value> {
             Ok(report)
         }
         Request::Shutdown => stop_daemon(config).await,
+        Request::InspectWorkflow { workflow_id } => {
+            crate::monitor::inspect_workflow_client(config, workflow_id).await
+        }
         Request::Inspect {
             job_id,
             before,
@@ -1049,6 +1109,7 @@ pub async fn call(config: &Config, request: Request) -> Result<Value> {
             mutation: Some(_), ..
         }
         | Request::Stop { .. }
+        | Request::StopWorkflow { .. }
         | Request::StopBatch { .. }) => {
             ensure_daemon(config).await?;
             if let Request::Monitor {

@@ -19,9 +19,9 @@ Commands are grouped below by task: [tasks](#start-and-read-tasks), [search](#se
 
 | Command | Purpose and common options |
 |---|---|
-| `start -- <program> <args...>` | Run explicit `argv` with optional [`--background-server`](runtime-monitoring.md#task-types), `--title <purpose>`, `--cwd`, `--timeout <sec>`, `--queue-timeout <dur>` / `--no-queue`, `--after <job-id>:<run-id>` (`--after-on completed\|failed\|terminal`), `--no-notify`, `--idempotency-key`, `--session`, or current-terminal `--wake` |
+| `start -- <program> <args...>` | Run explicit `argv` with optional [`--background-server`](runtime-monitoring.md#task-types), `--title <purpose>`, `--cwd`, `--timeout <sec>`, `--queue-timeout <dur>` / `--no-queue`, repeatable `--after <job-id>:<run-id>` (`--after-on completed\|failed\|terminal`, `--after-join all\|any`), `--no-notify`, `--idempotency-key`, `--session`, or current-terminal `--wake` |
 | `start --shell '<script>'` | Run an explicit shell command; `--interpreter` selects the shell |
-| `start-batch --file <json\|->` | Submit 1–16 specs with distinct `idempotency_key`s (including nested chains via `after.key`); `--wake` binds all items |
+| `start-batch --file <json\|->` | Submit 1–16 specs (JSON array or `{"workflow":{...},"specs":[...]}`) with distinct `idempotency_key`s and DAG `after[].key` links; `--workflow`, `--workflow-title`, `--fail-fast`, and `--wake` |
 | `start-spec --file <json\|->` | Submit one JSON `StartSpec` (including remote launch/attach or GitHub Actions observation) |
 | `ai list` / `ai models` / `ai refresh` / `ai doctor` | Discover tools and compatible model/effort pairs, optionally filter by `--tool` or `--instance` |
 | `ai configure` / `ai delegate` / `ai continue` | Set policy, delegate authorized tasks or continue a pinned session. See [AI delegation](ai-delegation.md) |
@@ -33,7 +33,7 @@ Commands are grouped below by task: [tasks](#start-and-read-tasks), [search](#se
 | `logs <job-id>` | Read stdout/stderr (`--stream`, byte `--cursor`, `--tail`, `--limit` default 4096, `--follow`, or `--export <new-file>`) |
 | `events <job-id>` | Read durable event log (`--after`, `--limit`) |
 | `wait <job-id>` | Wait up to 30 seconds for new events (`--after`, `--seconds`) |
-| `stop <job-id>` | Request idempotent stop (`--grace <0..300s>`, `--wait <0..30s>`, `--no-notify`); read-only remote/CI jobs stop observation only |
+| `stop <job-id> \| --workflow <wf-id>` | Request idempotent stop for one job or an entire workflow (`--grace <0..300s>`, `--wait <0..30s>`, `--no-notify`); workflow stop cancels waiting handlers first; read-only remote/CI jobs stop observation only |
 | `stop-batch <job-id>:<run-id> ...` | Request stops for [1–100 reviewed runs](runtime-monitoring.md#review-and-stop-several-tasks) together (`--grace <0..300s>`, `--no-notify`, Relay 0.4.0+) |
 
 Jobs wait in submission order for up to 24 hours by default. Use `--queue-timeout` to adjust the deadline or `--no-queue` to reject immediately if no slot is available.
@@ -51,7 +51,7 @@ Both commands are read-only, work on stopped profiles without starting a daemon,
 
 | Command | Purpose |
 |---|---|
-| `inspect [job-id]` | Show overview or bounded task snapshot (`--watch`, `--json`, `--compact`, `--include-output`, `--before`, `--limit`) |
+| `inspect [job-id] \| --workflow <wf-id>` | Show overview, bounded task snapshot, or workflow DAG status (`--watch`, `--json`, `--compact`, `--include-output`, `--before`, `--limit`) |
 | `ui [job-id]` | Open the embedded Web UI (`--no-open` prints the credentialed URL; `--install-root` selects an offline install) |
 | `monitor list <job-id>` | Show rule revisions, runner application state, and trigger evidence |
 | `monitor add <job-id>` | Add one persistent rule |

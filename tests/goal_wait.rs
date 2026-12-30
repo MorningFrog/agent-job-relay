@@ -295,7 +295,8 @@ impl Fixture {
     fn spec(&self, key: &str) -> StartSpec {
         StartSpec {
             background_server: false,
-            after: None,
+            after: vec![],
+            after_join: Default::default(),
             notify_terminal: true,
             title: None,
             command: CommandSpec::Exec {
@@ -1402,6 +1403,7 @@ async fn batch_freezes_partial_admission_waits_for_every_run_and_merges_notifica
     let request = || Request::StartGoalBatch {
         specs: vec![a.clone(), bad.clone(), b.clone()],
         goal_wait_id: wait.clone(),
+        workflow: None,
     };
     let mut result = ipc::dispatch(&f.store, request()).await.unwrap();
     assert_eq!(result["accepted"], 2);
@@ -3558,6 +3560,7 @@ async fn default_approval_survives_the_old_job_limit_and_an_idle_session() {
         Request::StartGoalBatch {
             goal_wait_id: wait.into(),
             specs: (0..16).map(|i| spec(&format!("persistent-{i}"))).collect(),
+            workflow: None,
         },
     )
     .await
@@ -3778,6 +3781,7 @@ async fn queued_goal_members_keep_original_consent_budget_and_wait_for_terminal_
     let submit = || Request::StartGoalBatch {
         specs: specs.clone(),
         goal_wait_id: wait.into(),
+        workflow: None,
     };
     let first = ipc::dispatch(&f.store, submit()).await.unwrap();
     assert_eq!(first["accepted"], 2);
@@ -3835,30 +3839,32 @@ async fn queued_goal_members_keep_original_consent_budget_and_wait_for_terminal_
 
 #[tokio::test]
 async fn goal_wait_chained_batch_merges_single_delivery_even_with_silent_members_and_root_cause() {
-    use agent_job_relay::chain::{AfterSpec, LinkState, Trigger};
+    use agent_job_relay::workflow::{DepSpec, NodeState, Trigger, WorkflowSpec};
     let f = Fixture::new().await;
     let wait = f.prepare().await;
     let mut a = f.spec("gw-chain-a");
     a.notify_terminal = false;
     let mut b = f.spec("gw-chain-b");
     b.notify_terminal = false;
-    b.after = Some(AfterSpec::batch_key(
-        "gw-chain-a".into(),
-        Trigger::Completed,
-    ));
+    b.after = vec![DepSpec::batch_key("gw-chain-a".into(), Trigger::Completed)];
     let mut c = f.spec("gw-chain-c");
     // Even if every member sets notify_terminal=false, Goal wait still emits one merged delivery.
     c.notify_terminal = false;
-    c.after = Some(AfterSpec::batch_key(
-        "gw-chain-b".into(),
-        Trigger::Completed,
-    ));
+    c.after = vec![DepSpec::batch_key("gw-chain-b".into(), Trigger::Completed)];
 
-    let submitted =
-        agent_job_relay::batch::submit_for_goal(&f.store, vec![a, b, c], Some(wait.clone()))
-            .await
-            .unwrap();
+    let submitted = agent_job_relay::batch::submit_for_goal(
+        &f.store,
+        vec![a, b, c],
+        Some(wait.clone()),
+        Some(WorkflowSpec {
+            title: Some("Goal workflow".into()),
+            ..Default::default()
+        }),
+    )
+    .await
+    .unwrap();
     assert_eq!(submitted["accepted"], 3, "{submitted}");
+    assert!(submitted["workflow"]["workflow_id"].as_str().is_some());
     assert_eq!(f.pause_and_confirm(&wait).await["status"], "waiting");
 
     let a_id = submitted["results"][0]["result"]["job"]["job_id"]
@@ -3886,14 +3892,14 @@ async fn goal_wait_chained_batch_merges_single_delivery_even_with_silent_members
         .await
         .unwrap();
     assert_eq!(
-        f.store.status(b_id).await.unwrap().chain.unwrap().state,
-        LinkState::Skipped
+        f.store.status(b_id).await.unwrap().deps.unwrap().state,
+        NodeState::Skipped
     );
     let c_job = f.store.status(c_id.clone()).await.unwrap();
     assert_eq!(c_job.status, JobState::Cancelled);
     assert_eq!(
         c_job
-            .chain
+            .deps
             .as_ref()
             .unwrap()
             .root_cause
@@ -3912,7 +3918,7 @@ async fn goal_wait_chained_batch_merges_single_delivery_even_with_silent_members
     let results = claim.event["results"].as_array().unwrap();
     assert_eq!(results.len(), 3, "{results:?}");
     let leaf = results.iter().find(|r| r["job_id"] == c_id).unwrap();
-    assert_eq!(leaf["chain_state"], "skipped");
+    assert_eq!(leaf["deps_state"], "skipped");
     assert_eq!(leaf["root_cause"]["job_id"], a_id);
     assert_eq!(leaf["root_cause"]["status"], "failed");
     assert_eq!(leaf["root_cause"]["exit_code"], 4);

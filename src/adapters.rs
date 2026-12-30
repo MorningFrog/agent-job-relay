@@ -865,7 +865,7 @@ async fn check_desktop_catalog(
     Ok(advertised("read_thread"))
 }
 
-pub(crate) fn notification_prompt(event: &Value) -> String {
+pub fn notification_prompt(event: &Value) -> String {
     format_notification_prompt(event, false)
 }
 
@@ -917,58 +917,143 @@ fn format_notification_prompt(event: &Value, legacy: bool) -> String {
     } else {
         ordinary_header()
     };
-    if let Some(results) = event["results"].as_array() {
-        for result in results {
-            let job = result["job_id"].as_str().unwrap_or("unknown");
-            let run = result["run_id"].as_str().unwrap_or("unknown");
-            let status = result["status"].as_str().unwrap_or_else(|| {
-                if wait.is_none() {
-                    event["kind"].as_str().unwrap_or("unknown")
-                } else {
-                    "outcome unavailable"
-                }
-            });
-            let separator = if wait.is_some() { "\n" } else { " " };
-            let observation = if result["read_only_observation"] == true {
-                " (read-only observation)"
-            } else {
-                ""
-            };
-            let _ = write!(
-                prompt,
-                "{separator}Job {job}, run {run}{observation}: {status}"
-            );
-            if let Some(code) = result["exit_code"].as_i64() {
-                let _ = write!(prompt, ", exit {code}");
-            }
-            if let Some(signal) = result["signal"].as_i64() {
-                let _ = write!(prompt, ", signal {signal}");
-            }
-            if let Some(duration) = result["duration_seconds"].as_u64() {
-                let _ = write!(prompt, ", {duration}s");
-            }
-            if !legacy
-                && result["chain_state"] == "skipped"
-                && let Some(root) = result.get("root_cause").filter(|r| r.is_object())
-            {
-                let root_job = root["job_id"].as_str().unwrap_or("unknown");
-                let root_status = root["status"].as_str().unwrap_or("unknown");
-                let _ = write!(prompt, " (skipped; root cause job {root_job} {root_status}");
-                if let Some(code) = root["exit_code"].as_i64() {
-                    let _ = write!(prompt, ", exit {code}");
-                }
-                if let Some(sig) = root["signal"].as_i64() {
-                    let _ = write!(prompt, ", signal {sig}");
-                }
-                prompt.push(')');
-            }
-            prompt.push('.');
-        }
-    }
     let results = event["results"]
         .as_array()
         .map(Vec::as_slice)
         .unwrap_or_default();
+    if !legacy
+        && wait.is_none()
+        && let Some(wf) = event.get("workflow").filter(|w| w.is_object())
+    {
+        let wf_id = wf["workflow_id"].as_str().unwrap_or("unknown");
+        let wf_status = wf["status"].as_str().unwrap_or("unknown");
+        let total = wf["total"].as_u64().unwrap_or(results.len() as u64);
+        let title = wf["title"]
+            .as_str()
+            .map(|t| format!(" ({t})"))
+            .unwrap_or_default();
+        let dur = wf["duration_seconds"]
+            .as_u64()
+            .map(|d| format!(", {d}s"))
+            .unwrap_or_default();
+        let has_ai = results.iter().any(|r| r["ai_task"] == true);
+        if wf_status == "completed"
+            && !results.is_empty()
+            && !has_ai
+            && results.iter().all(|r| {
+                r["status"] == "completed" && r["exit_code"].as_i64().is_none_or(|c| c == 0)
+            })
+        {
+            let _ = write!(
+                prompt,
+                " Workflow {wf_id}{title}: completed ({total}/{total} exit 0{dur}). Exit status is sufficient unless specific output was requested; do not read logs."
+            );
+            return prompt;
+        }
+        let completed = results
+            .iter()
+            .filter(|r| r["status"] == "completed")
+            .count();
+        let skipped = results
+            .iter()
+            .filter(|r| r["deps_state"] == "skipped")
+            .count();
+        let failed: Vec<&Value> = results
+            .iter()
+            .filter(|r| {
+                matches!(
+                    r["status"].as_str(),
+                    Some("failed" | "timeout" | "orphaned")
+                )
+            })
+            .collect();
+        let _ = write!(
+            prompt,
+            " Workflow {wf_id}{title}: {wf_status} ({completed}/{total} completed"
+        );
+        if !failed.is_empty() {
+            let _ = write!(prompt, ", {} failed", failed.len());
+        }
+        if skipped > 0 {
+            let _ = write!(prompt, ", {skipped} skipped");
+        }
+        let _ = write!(prompt, "{dur}).");
+        for r in failed.iter().take(4) {
+            let jid = r["job_id"].as_str().unwrap_or("unknown");
+            let st = r["status"].as_str().unwrap_or("failed");
+            let key = r["key"]
+                .as_str()
+                .map(|k| format!(" [{k}]"))
+                .unwrap_or_default();
+            let _ = write!(prompt, " Failed: job {jid}{key} {st}");
+            if let Some(code) = r["exit_code"].as_i64() {
+                let _ = write!(prompt, ", exit {code}");
+            }
+            if let Some(sig) = r["signal"].as_i64() {
+                let _ = write!(prompt, ", signal {sig}");
+            }
+            prompt.push('.');
+        }
+        if results.iter().any(|r| r["shared_read_only"] == true) {
+            prompt.push_str(" Wait for all read-only tasks sharing this workspace to finish before editing or committing.");
+        }
+        if has_ai {
+            prompt.push_str(" Review AI outputs with ai_transcript and job_inspect.");
+        } else if !failed.is_empty() {
+            prompt.push_str(
+                " Use job_inspect, job_search_logs or job_logs(tail=true) on the failed job only.",
+            );
+        } else {
+            prompt.push_str(" Use job_inspect(workflow_id) only if details are needed.");
+        }
+        return prompt;
+    }
+    for result in results {
+        let job = result["job_id"].as_str().unwrap_or("unknown");
+        let run = result["run_id"].as_str().unwrap_or("unknown");
+        let status = result["status"].as_str().unwrap_or_else(|| {
+            if wait.is_none() {
+                event["kind"].as_str().unwrap_or("unknown")
+            } else {
+                "outcome unavailable"
+            }
+        });
+        let separator = if wait.is_some() { "\n" } else { " " };
+        let observation = if result["read_only_observation"] == true {
+            " (read-only observation)"
+        } else {
+            ""
+        };
+        let _ = write!(
+            prompt,
+            "{separator}Job {job}, run {run}{observation}: {status}"
+        );
+        if let Some(code) = result["exit_code"].as_i64() {
+            let _ = write!(prompt, ", exit {code}");
+        }
+        if let Some(signal) = result["signal"].as_i64() {
+            let _ = write!(prompt, ", signal {signal}");
+        }
+        if let Some(duration) = result["duration_seconds"].as_u64() {
+            let _ = write!(prompt, ", {duration}s");
+        }
+        if !legacy
+            && result["deps_state"] == "skipped"
+            && let Some(root) = result.get("root_cause").filter(|r| r.is_object())
+        {
+            let root_job = root["job_id"].as_str().unwrap_or("unknown");
+            let root_status = root["status"].as_str().unwrap_or("unknown");
+            let _ = write!(prompt, " (skipped; root cause job {root_job} {root_status}");
+            if let Some(code) = root["exit_code"].as_i64() {
+                let _ = write!(prompt, ", exit {code}");
+            }
+            if let Some(sig) = root["signal"].as_i64() {
+                let _ = write!(prompt, ", signal {sig}");
+            }
+            prompt.push(')');
+        }
+        prompt.push('.');
+    }
     if wait.is_none() && results.iter().any(|r| r["shared_read_only"] == true) {
         prompt.push_str(" Wait for all read-only tasks sharing this workspace to finish before editing or committing. Yield for outstanding notifications.");
     }
@@ -1099,7 +1184,7 @@ mod prompt_tests {
                 "job_id": "job-2",
                 "run_id": "run-2",
                 "status": "cancelled",
-                "chain_state": "skipped",
+                "deps_state": "skipped",
                 "root_cause": {
                     "job_id": "upstream",
                     "run_id": "up-run",
@@ -1119,5 +1204,46 @@ mod prompt_tests {
         assert!(
             legacy.contains("Summarize the outcome. Use job_inspect only for needed evidence.")
         );
+
+        let wf_ok = json!({
+            "event_id": "evt-wf-ok",
+            "delivery_id": "del-wf-ok",
+            "job_id": "job-3",
+            "run_id": "run-3",
+            "kind": "completed",
+            "workflow": {"workflow_id": "wf-1", "title": "Train & eval", "status": "completed", "total": 3, "duration_seconds": 19},
+            "results": [
+                {"job_id": "job-1", "run_id": "run-1", "key": "train", "status": "completed", "exit_code": 0},
+                {"job_id": "job-2", "run_id": "run-2", "key": "pull", "status": "completed", "exit_code": 0},
+                {"job_id": "job-3", "run_id": "run-3", "key": "eval", "status": "completed", "exit_code": 0}
+            ]
+        });
+        let wf_ok_text = notification_prompt(&wf_ok);
+        assert!(wf_ok_text.contains("Workflow wf-1 (Train & eval): completed (3/3 exit 0, 19s)."));
+        assert!(wf_ok_text.contains(
+            "Exit status is sufficient unless specific output was requested; do not read logs."
+        ));
+
+        let wf_fail = json!({
+            "event_id": "evt-wf-fail",
+            "delivery_id": "del-wf-fail",
+            "job_id": "job-3",
+            "run_id": "run-3",
+            "kind": "cancelled",
+            "workflow": {"workflow_id": "wf-2", "title": "Deploy", "status": "failed", "total": 3, "duration_seconds": 8},
+            "results": [
+                {"job_id": "job-1", "run_id": "run-1", "key": "build", "status": "completed", "exit_code": 0},
+                {"job_id": "job-2", "run_id": "run-2", "key": "test", "status": "failed", "exit_code": 2},
+                {"job_id": "job-3", "run_id": "run-3", "key": "ship", "status": "cancelled", "deps_state": "skipped"}
+            ]
+        });
+        let wf_fail_text = notification_prompt(&wf_fail);
+        assert!(
+            wf_fail_text.contains(
+                "Workflow wf-2 (Deploy): failed (1/3 completed, 1 failed, 1 skipped, 8s)."
+            )
+        );
+        assert!(wf_fail_text.contains("Failed: job job-2 [test] failed, exit 2."));
+        assert!(wf_fail_text.contains("on the failed job only."));
     }
 }

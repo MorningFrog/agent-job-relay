@@ -77,7 +77,8 @@ impl Fixture {
     fn spec(&self, key: &str, session: Option<String>) -> StartSpec {
         StartSpec {
             background_server: false,
-            after: None,
+            after: vec![],
+            after_join: Default::default(),
             notify_terminal: true,
             title: None,
             command: CommandSpec::Exec {

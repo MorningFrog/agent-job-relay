@@ -190,9 +190,9 @@ pub(crate) fn load(db: &Connection, job: &str) -> Result<Option<Snapshot>> {
                     if let Some(queue) = &snapshot.job.queue {
                         let base = snapshot
                             .job
-                            .chain
+                            .deps
                             .as_ref()
-                            .and_then(|c| c.ready_at)
+                            .and_then(|d| d.ready_at)
                             .unwrap_or(snapshot.job.created_at);
                         ensure!(
                             queue.expires_at

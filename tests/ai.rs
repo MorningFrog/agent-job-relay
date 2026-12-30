@@ -290,6 +290,7 @@ async fn parallel_reviews_resolve_only_authorized_candidates_and_keep_pinned_ret
     let response = r
         .call(Request::StartBatch {
             specs: vec![spec.clone(), peer],
+            workflow: None,
         })
         .await;
     assert_eq!(response["accepted"], 2);

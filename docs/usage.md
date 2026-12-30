@@ -126,43 +126,50 @@ ajr start-batch --file batch.json
 ```
 
 - Use `--file -` to read stdin. Inside a ChatGPT Desktop chat terminal, `--wake` binds every item to that chat; MCP takes `{"specs":[...],"binding":<fresh-binding>}`.
-- Invalid envelopes, missing/duplicate keys, forward/unknown `after.key` links, or conflicting bindings reject the whole request before admission. Otherwise items are admitted in order, returning `{accepted, rejected, results: [{index, idempotency_key, accepted, result|error}]}`; if an upstream batch item is rejected, dependent items referencing its `after.key` fail admission with that propagated error.
+- Invalid envelopes, missing/duplicate keys, forward/unknown `after[].key` links, or conflicting bindings reject the whole request before admission. Without `workflow`, items are admitted in order returning `{accepted, rejected, results: [{index, idempotency_key, accepted, result|error}]}` (propagating upstream rejections to dependent `after[].key` items); with `workflow`, all 1–16 items validate and commit atomically in one transaction.
 - `accepted` counts both newly admitted and identical pre-existing jobs. After a lost response, retry the exact same keys and specifications to retrieve committed IDs and retry uncommitted items.
 
-### Chain dependent tasks (including nested chains)
+### Orchestrate multi-step DAG workflows
 
-To run a deterministic follow-up immediately after an upstream task finishes—such as running a pinned `remote` job and pulling its outputs locally—keep each step in its own task type and link them with `spec.after` (or CLI `--after <job-id>:<run-id> --after-on completed|failed|terminal`):
+To run deterministic multi-step pipelines—such as parallel `remote` jobs feeding a local `rsync` pull and evaluation, with optional `terminal` cleanup—keep each step in its own task type and link them with `after` edges (`[{"key":"<earlier>","on":"completed|failed|terminal"}]` and `after_join: "all"|"any"`) inside `job_start_batch` / `start-batch` with top-level `workflow`:
 
 ```json
-[
-  {
-    "title": "Remote training",
-    "command": {"kind": "remote", "remote": {"target_id": "<target-uuid>", "transport": {"program": "ssh", "args": ["..."]}, "intent": {"kind": "launch", "spec": {"command": {"kind": "exec", "program": "python", "args": ["train.py"]}, "cwd": "<remote-dir>"}}}},
-    "cwd": "<local-dir>",
-    "idempotency_key": "train-001",
-    "notify_terminal": false
-  },
-  {
-    "title": "Pull checkpoints",
-    "command": {"kind": "exec", "program": "rsync", "args": ["-a", "training-host:/data/out/", "./out/"]},
-    "cwd": "<local-dir>",
-    "idempotency_key": "pull-001",
-    "after": {"key": "train-001", "on": "completed"},
-    "notify_terminal": false
-  },
-  {
-    "title": "Local evaluation",
-    "command": {"kind": "exec", "program": "python", "args": ["eval.py", "./out"]},
-    "cwd": "<local-dir>",
-    "idempotency_key": "eval-001",
-    "after": {"key": "pull-001", "on": "completed"}
-  }
-]
+{
+  "workflow": {"title": "Train and evaluate", "fail_fast": true},
+  "specs": [
+    {
+      "title": "Remote shard A",
+      "command": {"kind": "remote", "remote": {"target_id": "<target-uuid>", "transport": {"program": "ssh", "args": ["..."]}, "intent": {"kind": "launch", "spec": {"command": {"kind": "exec", "program": "python", "args": ["train.py", "--shard", "a"]}, "cwd": "<remote-dir>"}}}},
+      "cwd": "<local-dir>",
+      "idempotency_key": "train-a"
+    },
+    {
+      "title": "Remote shard B",
+      "command": {"kind": "remote", "remote": {"target_id": "<target-uuid>", "transport": {"program": "ssh", "args": ["..."]}, "intent": {"kind": "launch", "spec": {"command": {"kind": "exec", "program": "python", "args": ["train.py", "--shard", "b"]}, "cwd": "<remote-dir>"}}}},
+      "cwd": "<local-dir>",
+      "idempotency_key": "train-b"
+    },
+    {
+      "title": "Pull & evaluate",
+      "command": {"kind": "exec", "program": "python", "args": ["pull_and_eval.py"]},
+      "cwd": "<local-dir>",
+      "idempotency_key": "eval-all",
+      "after": [{"key": "train-a"}, {"key": "train-b"}]
+    },
+    {
+      "title": "Cleanup remote scratch",
+      "command": {"kind": "exec", "program": "ssh", "args": ["training-host", "rm -rf /tmp/scratch"]},
+      "cwd": "<local-dir>",
+      "idempotency_key": "cleanup",
+      "after": [{"key": "train-a", "on": "terminal"}, {"key": "train-b", "on": "terminal"}]
+    }
+  ]
+}
 ```
 
-- **Nested & branching chains:** Each job can pin one upstream `(job_id, run_id)`—or an earlier batch item's `idempotency_key` via `after.key`—including another chained job, up to 16 upstream hops (`MAX_DEPTH = 16`).
-- **Triggers & error propagation:** `on` defaults to `completed` (also accepts `failed` and `terminal`). Non-matching outcomes (`failed`, `cancelled`, `timeout`, `orphaned`) skip unstarted descendants atomically (`status=cancelled`, `chain.state=skipped`) without launching them, preserving both immediate `upstream_outcome` and the originating `root_cause` across every nested hop, event payload, and notification.
-- **Single-wake & queues:** Set `notify_terminal: false` (CLI `--no-notify`) on upstream steps so ordinary chats wake once from the downstream step (while Goal waits still merge into one final completion delivery). Waiting chained jobs do not occupy parallel slots or block ready FIFO tasks, and their `queue_timeout_seconds` clock starts when upstream resolves (`ready_at`).
+- **DAG topologies & joins:** Each job can declare 1–16 backward `after` edges (by `after[].key` in a batch or pinned `{job_id, run_id}` on existing runs, up to depth 16; CLI `start` accepts repeatable `--after <job-id>:<run-id>` and `--after-join all|any`). Default `after_join: "all"` releases when all edges match and fails fast to `skipped` with transitive `root_cause` on the first mismatch; `after_join: "any"` releases on the first matching edge (ideal for multi-branch `on: "failed"` handlers).
+- **Atomic admission, single wake & `fail_fast`:** Passing `workflow: {title?, fail_fast?, notify?}` validates and admits all steps in one SQLite transaction (rolling back cleanly on any error; identical retries return the same `workflow_id`) and sends **one** concise completion notification when the whole workflow settles (no manual `notify_terminal: false` needed on intermediate steps). With `fail_fast: true`, any failure/timeout/orphan cancels queued non-handler siblings and requests graceful stop on running siblings while still letting `on: failed` / `on: terminal` handlers run.
+- **One-call inspect & stop:** Inspect an entire workflow in one call via `job_inspect(workflow_id=...)` / `ajr inspect --workflow <id> --json --compact`, or abort it atomically via `job_stop(workflow_id=...)` / `ajr stop --workflow <id> [--no-notify]` (cancelling waiting handlers before stopping active runs). Waiting nodes never occupy parallel slots or block ready FIFO tasks, and their queue deadline starts at `ready_at`.
 
 ## Submit through MCP with same-chat notification
 

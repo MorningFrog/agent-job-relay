@@ -889,7 +889,7 @@ test("stop controls offer a session notification toggle only when a bound sessio
   assert.doesNotMatch(reviewUnbound, /Notify bound sessions when tasks stop/);
 });
 
-test("chained tasks display waiting-on-upstream, nested depth, root cause, and downstream links in both languages", () => {
+test("workflow DAG tasks display waiting-on-upstream, multi-upstream joins, root cause, and downstream links in both languages", () => {
   const waitingJob = {
     job_id: "job-pull-1234",
     run_id: "run-pull-1234",
@@ -900,27 +900,36 @@ test("chained tasks display waiting-on-upstream, nested depth, root cause, and d
     scheduling: { scope: "local", position: 0, reason: "waiting_on_upstream" },
     queue: { timeout_seconds: 86400, expires_at: Date.now() + 86400000, position: null },
     run: { started_at: null },
-    chain: {
-      after_job_id: "job-remote-1234",
-      after_run_id: "run-remote-1234",
-      on: "completed",
+    workflow_id: "wf-12345678",
+    deps: {
+      workflow_id: "wf-12345678",
+      join: "all",
       depth: 1,
-      root_job_id: "job-remote-1234",
-      root_run_id: "run-remote-1234",
       state: "waiting",
+      edges: [
+        { after_job_id: "job-remote-1234", after_run_id: "run-remote-1234", on: "completed", state: "waiting" },
+        { after_job_id: "job-remote-5678", after_run_id: "run-remote-5678", on: "completed", state: "matched" },
+      ],
     },
   };
   assert.equal(queueHint(waitingJob), "Waiting for upstream task");
   const waitingHtml = renderToStaticMarkup(React.createElement(TaskDetail, {
     selected: waitingJob.job_id,
-    detail: { job: waitingJob, downstream: [] },
+    detail: {
+      job: waitingJob,
+      workflow: { workflow_id: "wf-12345678", title: "Train pipeline", status: "running", counts: { total: 3, completed: 1 } },
+      downstream: [],
+    },
     tab: "output",
     grace: 5,
     onSelectJob: () => {},
   }), "en");
   assert.match(waitingHtml, /Waiting for upstream task/);
   assert.doesNotMatch(waitingHtml, /Deadline/);
-  assert.match(waitingHtml, /Chained step \(depth 1\)/);
+  assert.match(waitingHtml, /Workflow Train pipeline/);
+  assert.match(waitingHtml, /1\/3 completed/);
+  assert.match(waitingHtml, /Workflow step \(depth 1\)/);
+  assert.match(waitingHtml, /all upstream/);
   assert.match(waitingHtml, /Upstream job-remo/);
 
   const skippedLeaf = {
@@ -928,14 +937,13 @@ test("chained tasks display waiting-on-upstream, nested depth, root cause, and d
     job_id: "job-eval-9999",
     status: "cancelled",
     scheduling: null,
-    chain: {
-      after_job_id: "job-pull-1234",
-      after_run_id: "run-pull-1234",
-      on: "completed",
+    deps: {
+      join: "all",
       depth: 2,
-      root_job_id: "job-remote-1234",
-      root_run_id: "run-remote-1234",
       state: "skipped",
+      edges: [
+        { after_job_id: "job-pull-1234", after_run_id: "run-pull-1234", on: "completed", state: "mismatched" },
+      ],
       root_cause: {
         job_id: "job-remote-1234",
         run_id: "run-remote-1234",
@@ -954,7 +962,7 @@ test("chained tasks display waiting-on-upstream, nested depth, root cause, and d
     grace: 5,
     onSelectJob: () => {},
   }), "en");
-  assert.match(skippedEn, /Chained step \(depth 2\)/);
+  assert.match(skippedEn, /Workflow step \(depth 2\)/);
   assert.match(skippedEn, /Skipped by upstream/);
   assert.match(skippedEn, /Root cause: Failed/);
   assert.match(skippedEn, /Exit code 7/);
@@ -965,13 +973,15 @@ test("chained tasks display waiting-on-upstream, nested depth, root cause, and d
     selected: skippedLeaf.job_id,
     detail: {
       job: skippedLeaf,
+      workflow: { workflow_id: "wf-12345678", title: "训练流水线", status: "failed", counts: { total: 3, completed: 1 } },
       downstream: [{ job_id: "job-clean-5678", title: "Cleanup", status: "completed", state: "satisfied", on: "terminal" }],
     },
     tab: "output",
     grace: 5,
     onSelectJob: () => {},
   }), "zh-CN");
-  assert.match(skippedZh, /链式步骤（深度 2）/);
+  assert.match(skippedZh, /工作流 训练流水线/);
+  assert.match(skippedZh, /工作流步骤（深度 2）/);
   assert.match(skippedZh, /因上游结果已跳过/);
   assert.match(skippedZh, /根因：失败/);
   assert.match(skippedZh, /下游任务（1）/);

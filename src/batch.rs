@@ -88,9 +88,9 @@ pub fn validate(specs: &[StartSpec]) -> Result<()> {
             !key.is_empty() && key.len() <= 128,
             "every batch item requires an idempotency_key of 1..128 bytes"
         );
-        if let Some(after) = &spec.after {
-            after.validate(true)?;
-            if let Some(ref_key) = &after.key {
+        crate::workflow::validate_deps(&spec.after, spec.after_join, true)?;
+        for dep in &spec.after {
+            if let Some(ref_key) = &dep.key {
                 ensure!(
                     keys.contains(ref_key.as_str()),
                     "after.key '{ref_key}' must reference an earlier item's idempotency_key in this batch"
@@ -110,17 +110,54 @@ pub fn validate(specs: &[StartSpec]) -> Result<()> {
     Ok(())
 }
 
-pub async fn submit(store: &Store, specs: Vec<StartSpec>) -> Result<Value> {
-    submit_for_goal(store, specs, None).await
+pub async fn submit(
+    store: &Store,
+    specs: Vec<StartSpec>,
+    workflow: Option<crate::workflow::WorkflowSpec>,
+) -> Result<Value> {
+    submit_for_goal(store, specs, None, workflow).await
 }
 pub async fn submit_for_goal(
     store: &Store,
     specs: Vec<StartSpec>,
     goal_wait: Option<String>,
+    workflow: Option<crate::workflow::WorkflowSpec>,
 ) -> Result<Value> {
     validate(&specs)?;
     if let Some(id) = &goal_wait {
         crate::core::validate_id(id)?;
+    }
+    if let Some(wf) = workflow {
+        let keys: Vec<String> = specs
+            .iter()
+            .map(|s| s.idempotency_key.clone().unwrap_or_default())
+            .collect();
+        let (wf_id, jobs) = store
+            .start_workflow_batch(specs, wf, goal_wait.clone())
+            .await?;
+        let mut results = Vec::with_capacity(jobs.len());
+        for (index, (key, job)) in keys.into_iter().zip(jobs).enumerate() {
+            let result = crate::ipc::start_result(store, job).await;
+            results
+                .push(json!({"index":index,"idempotency_key":key,"accepted":true,"result":result}));
+        }
+        let wf_view = store.inspect_workflow(wf_id).await?;
+        let mut value = json!({
+            "workflow": wf_view["workflow"],
+            "accepted": results.len(),
+            "rejected": 0,
+            "results": results,
+        });
+        if let Some(id) = goal_wait {
+            value["goal_wait"] = match crate::goal_wait::seal(store, &id).await {
+                Ok(result) => result,
+                Err(error) => {
+                    json!({"goal_wait_id":id,"status":"attention","detail":format!("accepted jobs were retained; goal control failed: {error:#}")})
+                }
+            };
+            value["next_step"] = value["goal_wait"]["next_step"].clone();
+        }
+        return Ok(value);
     }
     enum Outcome {
         Admitted { job_id: String, run_id: String },
@@ -131,50 +168,43 @@ pub async fn submit_for_goal(
     let mut accepted = 0;
     for (index, mut spec) in specs.into_iter().enumerate() {
         let key = spec.idempotency_key.clone().unwrap_or_default();
-        if let Some(after) = &mut spec.after
-            && let Some(ref_key) = after.key.take()
-        {
-            match resolved.get(&ref_key) {
-                Some(Outcome::Admitted { job_id, run_id }) => {
-                    after.job_id = Some(job_id.clone());
-                    after.run_id = Some(run_id.clone());
-                }
-                Some(Outcome::Rejected {
-                    index: up_index,
-                    error: up_error,
-                }) => {
-                    let error = format!(
-                        "upstream batch item '{ref_key}' (index {up_index}) was rejected: {up_error}"
-                    );
-                    resolved.insert(
-                        key.clone(),
-                        Outcome::Rejected {
-                            index,
-                            error: error.clone(),
-                        },
-                    );
-                    results.push(
-                        json!({"index":index,"idempotency_key":key,"accepted":false,"error":error}),
-                    );
-                    continue;
-                }
-                None => {
-                    let error = format!(
-                        "after.key '{ref_key}' must reference an earlier item's idempotency_key in this batch"
-                    );
-                    resolved.insert(
-                        key.clone(),
-                        Outcome::Rejected {
-                            index,
-                            error: error.clone(),
-                        },
-                    );
-                    results.push(
-                        json!({"index":index,"idempotency_key":key,"accepted":false,"error":error}),
-                    );
-                    continue;
+        let mut dep_error = None;
+        for dep in &mut spec.after {
+            if let Some(ref_key) = dep.key.take() {
+                match resolved.get(&ref_key) {
+                    Some(Outcome::Admitted { job_id, run_id }) => {
+                        dep.job_id = Some(job_id.clone());
+                        dep.run_id = Some(run_id.clone());
+                    }
+                    Some(Outcome::Rejected {
+                        index: up_index,
+                        error: up_error,
+                    }) => {
+                        dep_error = Some(format!(
+                            "upstream batch item '{ref_key}' (index {up_index}) was rejected: {up_error}"
+                        ));
+                        break;
+                    }
+                    None => {
+                        dep_error = Some(format!(
+                            "after.key '{ref_key}' must reference an earlier item's idempotency_key in this batch"
+                        ));
+                        break;
+                    }
                 }
             }
+        }
+        if let Some(error) = dep_error {
+            resolved.insert(
+                key.clone(),
+                Outcome::Rejected {
+                    index,
+                    error: error.clone(),
+                },
+            );
+            results
+                .push(json!({"index":index,"idempotency_key":key,"accepted":false,"error":error}));
+            continue;
         }
         // Each start has its own IMMEDIATE transaction and existing quota fence.
         // A disconnected viewer cannot roll back or couple accepted jobs.

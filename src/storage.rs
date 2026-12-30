@@ -247,7 +247,7 @@ impl Store {
             if v < 18 { crate::budgets::migrate(db)?; }
             if v < 19 { crate::insights::store::migrate(db)?; }
             if v < 20 { db.execute_batch(include_str!("insights/review.sql"))?; }
-            if v < 21 { db.execute_batch(include_str!("chain.sql"))?; }
+            if v < 21 { db.execute_batch(include_str!("workflow.sql"))?; }
             Ok(())
         })
         .await
@@ -274,43 +274,111 @@ impl Store {
         let raw = serde_json::to_string(&spec)?;
         let plan = crate::ai::prepare(self, &spec).await;
         let disk_root = self.config.root.clone();
-        self.call(move |db|{
-            let tx=db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-            if let Some(key)=&spec.idempotency_key
-                && let Some((id,old))=tx.query_row("SELECT id,spec FROM jobs WHERE idem=?",[key],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?))).optional()? {
-                    ensure!(old==raw,"idempotency key already used with a different specification"); crate::goal_wait::check_retry(&tx, &id, goal_wait.as_deref())?; return read_job(&tx,&id);
-                }
-            if let Some(key)=&spec.idempotency_key
-                && let Some((id,hash))=tx.query_row("SELECT id,spec_hash FROM archive_jobs WHERE idem=?",[key],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?))).optional()? {
-                ensure!(hash==crate::archive::hash(raw.as_bytes()),"idempotency key already used with a different specification");crate::goal_wait::check_retry(&tx, &id, goal_wait.as_deref())?;return read_job(&tx,&id);
+        self.call(move |db| {
+            let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+            let (result, created) = admit_job_tx(
+                &tx,
+                &disk_root,
+                &spec,
+                &raw,
+                plan,
+                goal_wait.as_deref(),
+                None,
+            )?;
+            if created {
+                record(&tx, &result)?;
             }
-            crate::maintenance::admit_disk(&tx, &disk_root)?;
-            ensure!(tx.pragma_query_value::<i64, _>(None, "user_version", |r| r.get(0))? == SCHEMA_VERSION,
-                "default queuing requires schema {SCHEMA_VERSION}; finish older runs and upgrade this profile first");
-            let queue_timeout = spec.queue_timeout_seconds.unwrap_or(crate::scheduling::DEFAULT_QUEUE_TIMEOUT_SECONDS);
-            if goal_wait.is_none() && let Some(session)=&spec.session {
-                for related in crate::session::related_restarted_desktop_keys(&tx, session)? {
-                    ensure!(!tx.query_row("SELECT EXISTS(SELECT 1 FROM goal_consents WHERE session_key=? AND status IN ('pending','asking','approved') AND expires>? AND (job_limit=0 OR used<job_limit))",params![related,now()],|r|r.get::<_,bool>(0))?,"this request needs its approved goal-wait binding; ordinary submission cannot bypass pause consent");
-                    ensure!(!tx.query_row("SELECT EXISTS(SELECT 1 FROM goal_waits WHERE session_key=? AND (status IN ('prepared','sealed','pausing','waiting','resuming') OR (status='resumed' AND feedback_delivery IS NOT NULL)) AND expires>?)",params![related,now()],|r|r.get::<_,bool>(0))?,"this chat has a required goal handoff; preserve its goal_wait_id binding instead of submitting ordinary work");
+            tx.commit()?;
+            Ok(result)
+        })
+        .await
+    }
+    /// Atomically admit a multi-step DAG workflow in one SQLite transaction.
+    /// Every step either commits together or rolls back with zero launched runs.
+    pub(crate) async fn start_workflow_batch(
+        &self,
+        mut specs: Vec<StartSpec>,
+        workflow: crate::workflow::WorkflowSpec,
+        goal_wait: Option<String>,
+    ) -> Result<(String, Vec<Job>)> {
+        workflow.validate()?;
+        for spec in &mut specs {
+            spec.validate_batch_item()?;
+        }
+        let mut plans = Vec::with_capacity(specs.len());
+        for spec in &specs {
+            plans.push(crate::ai::prepare(self, spec).await);
+        }
+        let disk_root = self.config.root.clone();
+        self.call(move |db| {
+            let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+            let first_key = specs[0].idempotency_key.as_deref().unwrap_or_default();
+            let existing_wf = crate::workflow::existing_workflow_tx(&tx, first_key, &workflow)?;
+            let session_key = specs.iter().find_map(|s| s.session.as_deref());
+            let wf_id = match existing_wf {
+                Some(id) => id,
+                None => crate::workflow::create_workflow_tx(&tx, &workflow, session_key, now())?,
+            };
+            let mut resolved: std::collections::HashMap<String, (String, String)> =
+                std::collections::HashMap::with_capacity(specs.len());
+            let mut jobs = Vec::with_capacity(specs.len());
+            for (mut spec, plan) in specs.into_iter().zip(plans) {
+                let key = spec.idempotency_key.clone().unwrap_or_default();
+                for dep in &mut spec.after {
+                    if let Some(ref_key) = dep.key.take() {
+                        let (up_job, up_run) = resolved.get(&ref_key).with_context(|| {
+                            format!("after.key '{ref_key}' must reference an earlier item's idempotency_key in this batch")
+                        })?;
+                        dep.job_id = Some(up_job.clone());
+                        dep.run_id = Some(up_run.clone());
+                    }
                 }
+                spec.validate_options()?;
+                let raw = serde_json::to_string(&spec)?;
+                let (job, _) = admit_job_tx(
+                    &tx,
+                    &disk_root,
+                    &spec,
+                    &raw,
+                    plan,
+                    goal_wait.as_deref(),
+                    Some(crate::workflow::NodeContext {
+                        workflow_id: wf_id.clone(),
+                        key: Some(key.clone()),
+                    }),
+                )?;
+                ensure!(
+                    job.workflow_id.as_deref() == Some(wf_id.as_str()),
+                    "idempotency key '{key}' already belongs to a different workflow or standalone job"
+                );
+                resolved.insert(key, (job.job_id.clone(), job.run_id.clone()));
+                jobs.push(job);
             }
-            let key=crate::budgets::scope(&spec);
-            let t=now();
-            let chain=crate::chain::plan_admit(&tx,&spec,queue_timeout,t)?;
-            crate::budgets::Snapshot::load(&tx)?.admit(&key,queue_timeout>0)?;
-            let total:i64=tx.query_row("SELECT count(*) FROM jobs",[],|r|r.get(0))?;
-            ensure!(total<10000,"job history quota (10000) reached; archive state before starting more jobs");
-            let j=id(); let r=id(); let nonce=id();
-            let sequence=next_sequence(&tx,"jobs")?;
-            tx.execute("INSERT INTO jobs(rowid,id,run_id,spec,idem,status,created,updated,queue_timeout_seconds,budget_key) VALUES(?,?,?,?,?,'queued',?,?,?,?)",params![sequence,j,r,raw,spec.idempotency_key,t,t,(queue_timeout > 0).then_some(queue_timeout as u32),key])?;
-            tx.execute("INSERT INTO runs(id,job_id,attempt,nonce) VALUES(?,?,1,?)",params![r,j,nonce])?;
-            if let Some(plan)=chain {plan.record_tx(&tx,&j,&r)?;}
-            crate::ai::admit(&tx,&spec,plan?,&j,&r)?;
-            if let Some(wait) = &goal_wait { crate::goal_wait::attach(&tx, wait, &j, &r, &spec)?; }
-            if let Some(key)=&spec.session {crate::session::add_target(&tx,&j,key)?;}
-            for rule in &spec.monitor_rules { crate::monitor::add_rule(&tx, &j, rule)?; }
-            let result=read_job(&tx,&j)?; record(&tx,&result)?; tx.commit()?; Ok(result)
-        }).await
+            tx.commit()?;
+            Ok((wf_id, jobs))
+        })
+        .await
+    }
+    pub async fn inspect_workflow(&self, workflow_id: String) -> Result<serde_json::Value> {
+        let mut value = self
+            .read(move |db| crate::workflow::inspect_tx(db, &workflow_id))
+            .await?;
+        value["profile"] = serde_json::json!(self.config.root);
+        Ok(value)
+    }
+    pub async fn stop_workflow(
+        &self,
+        workflow_id: String,
+        grace_seconds: u32,
+        notify: bool,
+    ) -> Result<serde_json::Value> {
+        self.call(move |db| {
+            let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+            let result = crate::workflow::stop_tx(&tx, &workflow_id, grace_seconds, notify)?;
+            tx.commit()?;
+            Ok(result)
+        })
+        .await
     }
     pub async fn status(&self, j: String) -> Result<Job> {
         validate_id(&j)?;
@@ -339,7 +407,7 @@ impl Store {
             let snapshot=crate::budgets::Snapshot::load(&tx)?;
             let version: i64 = tx.pragma_query_value(None, "user_version", |r| r.get(0))?;
             let sql = if version >= 21 {
-                "SELECT j.id FROM jobs j WHERE j.status IN ('queued','launching','running') ORDER BY coalesce((SELECT c.ready_at FROM job_chains c WHERE c.job_id=j.id), j.created), j.rowid"
+                "SELECT j.id FROM jobs j WHERE j.status IN ('queued','launching','running') ORDER BY coalesce((SELECT n.ready_at FROM workflow_nodes n WHERE n.job_id=j.id), j.created), j.rowid"
             } else {
                 "SELECT id FROM jobs WHERE status IN ('queued','launching','running') ORDER BY rowid"
             };
@@ -504,11 +572,10 @@ pub(crate) fn read_scheduled(
     } else {
         None
     };
-    let chain = crate::chain::read(db, &job_id)?;
-    let queue_base = chain
-        .as_ref()
-        .and_then(|c| c.ready_at)
-        .unwrap_or(created_at);
+    let node = crate::workflow::read(db, &job_id)?;
+    let workflow_id = node.as_ref().and_then(|n| n.workflow_id.clone());
+    let queue_base = node.as_ref().and_then(|n| n.ready_at).unwrap_or(created_at);
+    let deps = node.filter(|n| !n.edges.is_empty() || n.root_cause.is_some());
     let queue = queue_timeout
         .filter(|seconds| *seconds > 0)
         .map(|seconds| QueueInfo {
@@ -532,7 +599,8 @@ pub(crate) fn read_scheduled(
         scheduling,
         title: spec.title,
         background_server: spec.background_server,
-        chain,
+        workflow_id,
+        deps,
         notify_terminal: spec.notify_terminal,
         run,
         sequence,
@@ -559,6 +627,122 @@ pub(crate) fn read_scheduled(
         detail,
     })
 }
+fn admit_job_tx(
+    tx: &Connection,
+    disk_root: &std::path::Path,
+    spec: &StartSpec,
+    raw: &str,
+    plan: Result<Option<crate::ai::Plan>>,
+    goal_wait: Option<&str>,
+    wf_ctx: Option<crate::workflow::NodeContext>,
+) -> Result<(Job, bool)> {
+    if let Some(key) = &spec.idempotency_key
+        && let Some((id, old)) = tx
+            .query_row("SELECT id,spec FROM jobs WHERE idem=?", [key], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+            })
+            .optional()?
+    {
+        ensure!(
+            old == raw,
+            "idempotency key already used with a different specification"
+        );
+        crate::goal_wait::check_retry(tx, &id, goal_wait)?;
+        return Ok((read_job(tx, &id)?, false));
+    }
+    if let Some(key) = &spec.idempotency_key
+        && let Some((id, hash)) = tx
+            .query_row(
+                "SELECT id,spec_hash FROM archive_jobs WHERE idem=?",
+                [key],
+                |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
+            )
+            .optional()?
+    {
+        ensure!(
+            hash == crate::archive::hash(raw.as_bytes()),
+            "idempotency key already used with a different specification"
+        );
+        crate::goal_wait::check_retry(tx, &id, goal_wait)?;
+        return Ok((read_job(tx, &id)?, false));
+    }
+    crate::maintenance::admit_disk(tx, disk_root)?;
+    ensure!(
+        tx.pragma_query_value::<i64, _>(None, "user_version", |r| r.get(0))? == SCHEMA_VERSION,
+        "default queuing requires schema {SCHEMA_VERSION}; finish older runs and upgrade this profile first"
+    );
+    let queue_timeout = spec
+        .queue_timeout_seconds
+        .unwrap_or(crate::scheduling::DEFAULT_QUEUE_TIMEOUT_SECONDS);
+    if goal_wait.is_none()
+        && let Some(session) = &spec.session
+    {
+        for related in crate::session::related_restarted_desktop_keys(tx, session)? {
+            ensure!(
+                !tx.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM goal_consents WHERE session_key=? AND status IN ('pending','asking','approved') AND expires>? AND (job_limit=0 OR used<job_limit))",
+                    params![related, now()],
+                    |r| r.get::<_, bool>(0)
+                )?,
+                "this request needs its approved goal-wait binding; ordinary submission cannot bypass pause consent"
+            );
+            ensure!(
+                !tx.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM goal_waits WHERE session_key=? AND (status IN ('prepared','sealed','pausing','waiting','resuming') OR (status='resumed' AND feedback_delivery IS NOT NULL)) AND expires>?)",
+                    params![related, now()],
+                    |r| r.get::<_, bool>(0)
+                )?,
+                "this chat has a required goal handoff; preserve its goal_wait_id binding instead of submitting ordinary work"
+            );
+        }
+    }
+    let scope_key = crate::budgets::scope(spec);
+    let t = now();
+    let graph = crate::workflow::plan_admit(tx, spec, queue_timeout, t, wf_ctx)?;
+    crate::budgets::Snapshot::load(tx)?.admit(&scope_key, queue_timeout > 0)?;
+    let total: i64 = tx.query_row("SELECT count(*) FROM jobs", [], |r| r.get(0))?;
+    ensure!(
+        total < 10000,
+        "job history quota (10000) reached; archive state before starting more jobs"
+    );
+    let j = id();
+    let r = id();
+    let nonce = id();
+    let sequence = next_sequence(tx, "jobs")?;
+    tx.execute(
+        "INSERT INTO jobs(rowid,id,run_id,spec,idem,status,created,updated,queue_timeout_seconds,budget_key) VALUES(?,?,?,?,?,'queued',?,?,?,?)",
+        params![
+            sequence,
+            j,
+            r,
+            raw,
+            spec.idempotency_key,
+            t,
+            t,
+            (queue_timeout > 0).then_some(queue_timeout as u32),
+            scope_key
+        ],
+    )?;
+    tx.execute(
+        "INSERT INTO runs(id,job_id,attempt,nonce) VALUES(?,?,1,?)",
+        params![r, j, nonce],
+    )?;
+    if let Some(plan) = graph {
+        plan.record_tx(tx, &j, &r)?;
+    }
+    crate::ai::admit(tx, spec, plan?, &j, &r)?;
+    if let Some(wait) = goal_wait {
+        crate::goal_wait::attach(tx, wait, &j, &r, spec)?;
+    }
+    if let Some(key) = &spec.session {
+        crate::session::add_target(tx, &j, key)?;
+    }
+    for rule in &spec.monitor_rules {
+        crate::monitor::add_rule(tx, &j, rule)?;
+    }
+    Ok((read_job(tx, &j)?, true))
+}
+
 pub fn finish_tx(
     tx: &Connection,
     j: &str,
@@ -567,83 +751,133 @@ pub fn finish_tx(
     signal: Option<i32>,
     detail: &str,
 ) -> Result<()> {
-    finish_with_chain_tx(tx, j, state, code, signal, detail, None)
-}
-fn finish_with_chain_tx(
-    tx: &Connection,
-    j: &str,
-    state: JobState,
-    code: Option<i32>,
-    signal: Option<i32>,
-    detail: &str,
-    chain_skip: Option<crate::chain::ChainSkip>,
-) -> Result<()> {
-    ensure!(state.is_terminal(), "invalid terminal state");
-    let job = read_job(tx, j)?;
-    if job.status.is_terminal() {
-        return Ok(());
+    struct FinishItem {
+        job_id: String,
+        state: JobState,
+        code: Option<i32>,
+        signal: Option<i32>,
+        detail: String,
+        skip: Option<crate::workflow::SkipInfo>,
     }
-    let t = now();
-    tx.execute(
-        "UPDATE jobs SET status=?,updated=? WHERE id=?",
-        params![state, t, j],
-    )?;
-    tx.execute(
-        "UPDATE runs SET exit_code=?,signal=?,detail=?,ended=?,status=? WHERE id=?",
-        params![code, signal, detail, t, state, job.run_id],
-    )?;
-    crate::chain::on_finish_self_tx(tx, j, chain_skip.as_ref())?;
-    crate::delivery::supersede_alerts(tx, Some(j), t)?;
-    let mut payload = serde_json::json!({"detail":detail,"exit_code":code,"signal":signal,"progress":crate::progress::final_summary(tx,j)?});
-    if let Some(skip) = &chain_skip {
-        payload["chain"] = serde_json::to_value(skip)?;
-    }
-    insert_event_with_notify(
-        tx,
-        j,
-        &job.run_id,
-        state.as_str(),
-        payload,
-        job.notify_terminal,
-    )?;
-    let children = crate::chain::waiting_children_tx(tx, j, &job.run_id)?;
-    if !children.is_empty() {
-        let this_outcome =
-            crate::chain::FailureCause::from_outcome(j, &job.run_id, state, code, signal, detail);
-        let propagated_root_cause = chain_skip
+    let mut worklist = std::collections::VecDeque::from([FinishItem {
+        job_id: j.to_owned(),
+        state,
+        code,
+        signal,
+        detail: detail.to_owned(),
+        skip: None,
+    }]);
+    let mut settled_workflows: std::collections::HashMap<String, (String, String, JobState)> =
+        std::collections::HashMap::new();
+    while let Some(item) = worklist.pop_front() {
+        ensure!(item.state.is_terminal(), "invalid terminal state");
+        let job = read_job(tx, &item.job_id)?;
+        if job.status.is_terminal() {
+            continue;
+        }
+        let t = now();
+        tx.execute(
+            "UPDATE jobs SET status=?,updated=? WHERE id=?",
+            params![item.state, t, item.job_id],
+        )?;
+        tx.execute(
+            "UPDATE runs SET exit_code=?,signal=?,detail=?,ended=?,status=? WHERE id=?",
+            params![
+                item.code,
+                item.signal,
+                item.detail,
+                t,
+                item.state,
+                job.run_id
+            ],
+        )?;
+        crate::workflow::on_finish_self_tx(tx, &item.job_id, item.skip.as_ref())?;
+        crate::delivery::supersede_alerts(tx, Some(&item.job_id), t)?;
+        let wf_meta = crate::workflow::job_workflow_tx(tx, &item.job_id)?;
+        let enqueue_now = match wf_meta.as_ref().map(|m| m.notify.as_str()) {
+            Some("workflow" | "none") => false,
+            _ => job.notify_terminal,
+        };
+        let mut payload = serde_json::json!({
+            "detail": item.detail,
+            "exit_code": item.code,
+            "signal": item.signal,
+            "progress": crate::progress::final_summary(tx, &item.job_id)?
+        });
+        if let Some(skip) = &item.skip {
+            payload["deps"] = serde_json::to_value(skip)?;
+        }
+        insert_event_with_notify(
+            tx,
+            &item.job_id,
+            &job.run_id,
+            item.state.as_str(),
+            payload,
+            enqueue_now,
+        )?;
+        let this_outcome = crate::workflow::FailureCause::from_outcome(
+            &item.job_id,
+            &job.run_id,
+            item.state,
+            item.code,
+            item.signal,
+            &item.detail,
+        );
+        let propagated_root = item
+            .skip
             .as_ref()
             .map(|skip| skip.root_cause.clone())
             .unwrap_or_else(|| this_outcome.clone());
-        for (child_id, child_run_id, trigger_on) in children {
-            if trigger_on.matches(state) {
-                crate::chain::satisfy_child_tx(
-                    tx,
-                    &child_id,
-                    &child_run_id,
-                    trigger_on,
-                    &this_outcome,
-                    t,
-                )?;
-            } else {
-                let child_detail =
-                    crate::chain::skip_detail(&this_outcome, &propagated_root_cause, trigger_on);
-                let skip = crate::chain::ChainSkip {
-                    state: crate::chain::LinkState::Skipped,
-                    required: trigger_on,
-                    upstream: this_outcome.clone(),
-                    root_cause: propagated_root_cause.clone(),
-                };
-                finish_with_chain_tx(
-                    tx,
-                    &child_id,
-                    JobState::Cancelled,
-                    None,
-                    None,
-                    &child_detail,
-                    Some(skip),
-                )?;
-            }
+        for child in crate::workflow::resolve_outgoing_tx(
+            tx,
+            &item.job_id,
+            &job.run_id,
+            item.state,
+            &this_outcome,
+            &propagated_root,
+            t,
+        )? {
+            worklist.push_back(FinishItem {
+                job_id: child.job_id,
+                state: JobState::Cancelled,
+                code: None,
+                signal: None,
+                detail: child.detail,
+                skip: Some(child.skip),
+            });
         }
+        if let Some(meta) = wf_meta {
+            if meta.fail_fast
+                && matches!(
+                    item.state,
+                    JobState::Failed | JobState::Timeout | JobState::Orphaned
+                )
+            {
+                for sib in crate::workflow::fail_fast_siblings_tx(
+                    tx,
+                    &meta.workflow_id,
+                    &item.job_id,
+                    &this_outcome,
+                )? {
+                    worklist.push_back(FinishItem {
+                        job_id: sib.job_id,
+                        state: JobState::Cancelled,
+                        code: None,
+                        signal: None,
+                        detail: sib.detail,
+                        skip: Some(sib.skip),
+                    });
+                }
+            }
+            settled_workflows.insert(
+                meta.workflow_id,
+                (item.job_id.clone(), job.run_id.clone(), item.state),
+            );
+        }
+    }
+    let t = now();
+    for (wf_id, (fin_job, fin_run, fin_state)) in settled_workflows {
+        crate::workflow::settle_workflow_tx(tx, &wf_id, &fin_job, &fin_run, fin_state, t)?;
     }
     Ok(())
 }

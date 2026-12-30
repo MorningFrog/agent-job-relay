@@ -1,32 +1,25 @@
-## Choose the caller
+## Bind the caller
 
-Use Relay for work that should survive the turn, persistent local services and user-requested AI work. Persistent mode alone requires no pause. For ongoing or interrupted work, first check the original IDs or read `instructions manage`.
+- **ChatGPT Desktop:** Run `connect --cwd <abs-dir> --request-label "<purpose>"` in this chat’s terminal (shared MCP cannot identify a chat). Submit only with `status=ready` and the full `binding`. For active native Goal, consent or pending handoff, read `instructions goal`. Persistent mode (∞) alone needs no pause.
+- **Claude Code:** Run the skill’s bind helper and pass `session_key` + absolute `cwd` (inbox-only).
+- **Standalone Codex CLI:** Run this launcher directly (no automatic wake); retain IDs. Never infer standalone mode from a failed Desktop call.
 
-- **ChatGPT Desktop** — Run `connect --cwd <absolute-project> --request-label "<purpose>"` in this chat’s terminal. Shared MCP cannot identify the caller. Submit only with status `ready` and the entire returned `binding`. Read `instructions goal` for an active native Goal, consent or pending handoff. Preserve request_id and goal_wait_id. If binding fails, report it before wake-dependent work.
-- **Claude Code** — Use the skill’s session helper. For MCP binding use its session_key and the absolute project cwd. Delivery is inbox-only.
-- **Standalone Codex CLI** — Without a Desktop tools pipe use the selected launcher. A normal CLI job has no automatic wake. Retain its Job ID for inspection. A failed Desktop call never establishes standalone mode.
+Read `instructions remote` for remote/CI tasks or `instructions ai` for user-requested model work.
 
-For user-requested work by another model, read `instructions ai` before submitting. For external work read `instructions remote`.
+## Submit a job or DAG workflow
 
-## Submit once
+Single job (`job_start`): pass full `binding`, short `title`, stable `idempotency_key`, and `command` (`exec` or `shell`). Set `background_server=true` for foreground local services.
 
-Call `job_start`. Replace the example binding with the complete object from the caller. Use a short title in the user’s language and a stable key for each logical task.
+Multi-step DAG (`job_start_batch`): pass 1–16 `specs` with distinct `idempotency_key`s, `after` edges (`[{"key":"<earlier>","on":"completed|failed|terminal"}]` or pinned `{"job_id","run_id"}`), optional `after_join` (`all` default, or `any`), and top-level `workflow:{"title":"...","fail_fast":false,"notify":"workflow"}`.
 
 ```json
-{"binding":{"session_key":"<caller-key>","cwd":"<absolute-project>"},"spec":{"title":"Project tests","command":{"kind":"exec","program":"cargo","args":["test"]},"idempotency_key":"<stable-key>"}}
+{"binding":"<from connect>","workflow":{"title":"Train and eval","fail_fast":true},"specs":[{"idempotency_key":"train","command":{"kind":"remote","remote":"<spec>"}},{"idempotency_key":"pull","command":{"kind":"exec","program":"rsync","args":["-a","host:/out/","./out/"]},"after":[{"key":"train"}]},{"idempotency_key":"eval","command":{"kind":"exec","program":"python","args":["eval.py"]},"after":[{"key":"pull"}]}]}
 ```
 
-- For 1–16 jobs call `job_start_batch` with one binding and a `specs` array with distinct keys. Chain deterministic follow-ups (including `remote` → `local` pulls and nested chains up to depth 16) with `spec.after` (`{"key":"<earlier-key>","on":"completed|failed|terminal"}` in a batch, or `{"job_id":"<id>","run_id":"<run>"}` for an existing run) and set `spec.notify_terminal=false` on upstream steps to wake once from the leaf. Review each indexed result.
-- Prefer quiet commands or write key results to a small summary file when exit status alone is not enough; avoid reading logs for completed exit-0 jobs unless specific output was requested.
-- For a local server or web preview set `spec.background_server=true` on exec or shell. Keep the process in the foreground of the job. Verify readiness separately.
-- For long work capture output and plan a few flushed milestones or an elapsed report for quiet work. Honor completion-only requests. Read `instructions feedback` for rules and permissions.
-- Queued means accepted. Keep the original IDs. Check `job.scheduling` for position and cause. Queue wait defaults to 24 hours. Set `spec.queue_timeout_seconds` to 1–604800 or 0 to reject when full. Execution timeout begins at launch.
-- After a lost submission receipt retry only the original inputs, keys and binding. Preserve original deadlines. A sealed Goal batch cannot admit rejected items.
+- **Workflow advantages:** Validates and admits the whole DAG atomically (fan-out, fan-in joins, conditional `failed`/`terminal` cleanup up to depth 16) and sends **one** merged completion wake by default—no manual `notify_terminal=false` on intermediate steps.
+- **Token-lean commands:** Prefer quiet commands, `AJR_PROGRESS` summary lines, or writing key results to a small file instead of verbose stdout; skip reading logs when exit code 0 suffices.
+- **Queues & retries:** `queued` means accepted (`queue_timeout_seconds` defaults to 24h; `0` rejects when full). On lost receipt, retry only the exact same specs, keys, `workflow`, and `binding`.
 
-## Follow the receipt
+## After submission
 
-Save job_id and run_id for each acceptance. Check feedback application and wake.mode. Repair only authorized rules on the original job. Follow any Goal continuation immediately, before other work.
-
-For ordinary host delivery yield the turn. In Persistent mode continue independent work or use interruptible rest. Handle each event once, including results arriving in the current turn. For inbox-only or unavailable wake give the Job ID and inspection route. Avoid polling.
-
-Where embedded tabs are supported, read `instructions panel` and show the first accepted job. Reuse the panel for the group. Viewing failures leave accepted jobs intact.
+Save `workflow_id` (if any) and every `(job_id, run_id)`. Follow any Goal handoff immediately. Yield the turn for ordinary host delivery (or continue/rest in Persistent mode without polling). Show the first job in the panel where supported (`instructions panel`).

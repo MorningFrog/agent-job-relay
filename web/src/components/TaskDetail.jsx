@@ -29,6 +29,7 @@ const chainTriggers = {
 };
 
 const chainStates = {
+  ready: "Ready",
   waiting: "Waiting for upstream",
   satisfied: "Upstream matched",
   skipped: "Skipped by upstream",
@@ -128,24 +129,39 @@ export function TaskDetail({ selected, token, detail, busy, tab, streamName, for
         <span>{job.session && t("Submitting session") + " · "}<bdi>{submittingSession(job, t)}</bdi></span>
         {job.session && <button className="text-action" onClick={() => onShowChat(job)}>{t("Show chat tasks")}</button>}
       </div>
-      {(job.chain || detail.downstream?.length > 0) && <div className="detail-chain">
-        {job.chain && <div className="chain-line">
+      {(detail.workflow || job.deps || detail.downstream?.length > 0) && <div className="detail-chain">
+        {detail.workflow && <div className="chain-line">
           <span>
-            {t("Chained step (depth {depth})", { depth: job.chain.depth })} ·{" "}
-            {t(chainStates[job.chain.state] || job.chain.state)} ·{" "}
-            {t(chainTriggers[job.chain.on] || job.chain.on)}
+            {t("Workflow {id}", { id: detail.workflow.title || detail.workflow.workflow_id.slice(0, 8) })} ·{" "}
+            {t(names[detail.workflow.status] || detail.workflow.status)}
+            {detail.workflow.counts?.total != null && <> · {t("{completed}/{total} completed", { completed: detail.workflow.counts.completed || 0, total: detail.workflow.counts.total })}</>}
           </span>
-          {onSelectJob
-            ? <button type="button" className="text-action mono" onClick={() => onSelectJob(job.chain.after_job_id)}>{t("Upstream {id}", { id: job.chain.after_job_id.slice(0, 8) })}</button>
-            : <span className="mono">{t("Upstream {id}", { id: job.chain.after_job_id.slice(0, 8) })}</span>}
-          {job.chain.root_cause && (
+        </div>}
+        {job.deps && <div className="chain-line">
+          <span>
+            {t("Workflow step (depth {depth})", { depth: job.deps.depth })} ·{" "}
+            {t(chainStates[job.deps.state] || job.deps.state)}
+            {job.deps.edges?.length > 1 && <> · {job.deps.join === "any" ? t("any upstream") : t("all upstream")}</>}
+          </span>
+          {job.deps.edges?.length > 0 && <span className="chain-links">
+            {job.deps.edges.map((edge) => onSelectJob ? (
+              <button key={edge.after_job_id} type="button" className="text-action mono" onClick={() => onSelectJob(edge.after_job_id)}>
+                {t("Upstream {id}", { id: edge.after_job_id.slice(0, 8) })} ({t(chainTriggers[edge.on] || edge.on)})
+              </button>
+            ) : (
+              <span key={edge.after_job_id} className="mono">
+                {t("Upstream {id}", { id: edge.after_job_id.slice(0, 8) })} ({t(chainTriggers[edge.on] || edge.on)})
+              </span>
+            ))}
+          </span>}
+          {job.deps.root_cause && (
             <span className="chain-root-cause">
-              {t("Root cause: {status}", { status: t(names[job.chain.root_cause.status] || job.chain.root_cause.status) })}
-              {job.chain.root_cause.exit_code != null && <> · {t("Exit code {exitCode}", { exitCode: job.chain.root_cause.exit_code })}</>}
+              {t("Root cause: {status}", { status: t(names[job.deps.root_cause.status] || job.deps.root_cause.status) })}
+              {job.deps.root_cause.exit_code != null && <> · {t("Exit code {exitCode}", { exitCode: job.deps.root_cause.exit_code })}</>}
               {" "}
               {onSelectJob
-                ? <button type="button" className="text-action mono" onClick={() => onSelectJob(job.chain.root_cause.job_id)}>{job.chain.root_cause.job_id.slice(0, 8)}</button>
-                : <code className="mono">{job.chain.root_cause.job_id.slice(0, 8)}</code>}
+                ? <button type="button" className="text-action mono" onClick={() => onSelectJob(job.deps.root_cause.job_id)}>{job.deps.root_cause.job_id.slice(0, 8)}</button>
+                : <code className="mono">{job.deps.root_cause.job_id.slice(0, 8)}</code>}
             </span>
           )}
         </div>}
@@ -154,11 +170,11 @@ export function TaskDetail({ selected, token, detail, busy, tab, streamName, for
           <span className="chain-links">
             {detail.downstream.map((child) => onSelectJob ? (
               <button key={child.job_id} type="button" className="text-action mono" onClick={() => onSelectJob(child.job_id)}>
-                {(child.title || child.job_id.slice(0, 8))} ({t(names[child.status] || child.status)})
+                {(child.title || child.key || child.job_id.slice(0, 8))} ({t(names[child.status] || child.status)})
               </button>
             ) : (
               <span key={child.job_id} className="mono">
-                {(child.title || child.job_id.slice(0, 8))} ({t(names[child.status] || child.status)})
+                {(child.title || child.key || child.job_id.slice(0, 8))} ({t(names[child.status] || child.status)})
               </span>
             ))}
           </span>

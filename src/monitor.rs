@@ -387,7 +387,10 @@ impl Store {
                 if let Some(snapshot) = crate::archive::load(&tx, &id)? {
                     let mut value = snapshot.inspection()?;
                     value["goal_wait"] = json!(crate::goal_wait::summary_for_job(&tx, &id)?);
-                    value["downstream"] = json!(crate::chain::downstream(&tx, &id)?);
+                    value["downstream"] = json!(crate::workflow::downstream(&tx, &id)?);
+                    if let Some(wf) = crate::workflow::brief_for_job(&tx, &id)? {
+                        value["workflow"] = wf;
+                    }
                     value["sampled_at"] = json!(now());
                     value["feedback"] = crate::feedback::summarize(&tx, &value)?;
                     crate::notifications::context(&mut value);
@@ -399,7 +402,10 @@ impl Store {
                 let stop=tx.query_row("SELECT grace_seconds,reason,at FROM stop_requests WHERE job_id=?",[&id],|r|Ok(json!({"grace_seconds":r.get::<_,u32>(0)?,"reason":r.get::<_,String>(1)?,"at":r.get::<_,i64>(2)?}))).optional()?.unwrap_or(Value::Null);
                 let mut q=tx.prepare("SELECT seq,id,job_id,run_id,kind,at,payload FROM events WHERE job_id=? ORDER BY seq DESC LIMIT 30")?;
                 let events=q.query_map([&id],|r|Ok(Event{seq:r.get(0)?,event_id:r.get(1)?,job_id:r.get(2)?,run_id:r.get(3)?,kind:r.get(4)?,at:r.get(5)?,payload:serde_json::from_str(&r.get::<_,String>(6)?).map_err(|e|rusqlite::Error::FromSqlConversionFailure(6,rusqlite::types::Type::Text,Box::new(e)))?}))?.collect::<rusqlite::Result<Vec<_>>>()?;
-                let mut value = json!({"job":j,"goal_wait":crate::goal_wait::summary_for_job(&tx,&id)?,"downstream":crate::chain::downstream(&tx,&id)?,"observation":observation,"rules":rules(&tx,&id)?,"stop":stop,"events":events,"deliveries":crate::delivery::page(&tx,Some(&id),0,20)?,"sampled_at":now()});
+                let mut value = json!({"job":j,"goal_wait":crate::goal_wait::summary_for_job(&tx,&id)?,"downstream":crate::workflow::downstream(&tx,&id)?,"observation":observation,"rules":rules(&tx,&id)?,"stop":stop,"events":events,"deliveries":crate::delivery::page(&tx,Some(&id),0,20)?,"sampled_at":now()});
+                if let Some(wf) = crate::workflow::brief_for_job(&tx, &id)? {
+                    value["workflow"] = wf;
+                }
                 value["notifications"] = crate::notifications::read(&tx, &id)?;
                 value["feedback"] = crate::feedback::summarize(&tx, &value)?;
                 crate::notifications::context(&mut value);
@@ -594,6 +600,40 @@ impl Live {
     }
 }
 
+pub async fn inspect_workflow_client(
+    config: &crate::config::Config,
+    workflow_id: String,
+) -> Result<Value> {
+    match crate::ipc::call(
+        config,
+        crate::ipc::Request::InspectWorkflow {
+            workflow_id: workflow_id.clone(),
+        },
+    )
+    .await
+    {
+        Ok(mut v) => {
+            v["runtime"] = json!("reachable");
+            Ok(v)
+        }
+        Err(e) if crate::client::unavailable(&e) => {
+            ensure!(
+                config.root.join("relay.sqlite3").exists(),
+                "workflow {workflow_id} not found (no recorded state)"
+            );
+            let mut v = Store::readonly(config.clone())
+                .inspect_workflow(workflow_id)
+                .await?;
+            v["runtime"] = json!("offline_snapshot");
+            v["warning"] = json!(
+                "Persisted snapshot only; process liveness is not verified. No daemon was started."
+            );
+            Ok(v)
+        }
+        Err(e) => Err(e),
+    }
+}
+
 pub async fn inspect_client(
     config: &crate::config::Config,
     job: Option<String>,
@@ -657,6 +697,33 @@ pub fn human(value: &Value) -> String {
         ),
         None => "unbound".to_owned(),
     };
+    if let Some(wf) = value.get("workflow").filter(|_| value.get("job").is_none()) {
+        lines.push(format!(
+            "Workflow {} · {} · {}",
+            wf["workflow_id"].as_str().unwrap_or(""),
+            wf["status"].as_str().unwrap_or(""),
+            wf["title"].as_str().unwrap_or("(untitled)")
+        ));
+        if let Some(steps) = value["steps"].as_array() {
+            for step in steps {
+                let label = step["key"]
+                    .as_str()
+                    .or_else(|| step["title"].as_str())
+                    .unwrap_or_else(|| step["job_id"].as_str().unwrap_or(""));
+                let exit = step["exit_code"]
+                    .as_i64()
+                    .map(|c| format!(" exit={c}"))
+                    .unwrap_or_default();
+                lines.push(format!(
+                    "  {label} ({})  {} [{}]{exit}",
+                    step["job_id"].as_str().unwrap_or(""),
+                    step["status"].as_str().unwrap_or(""),
+                    step["state"].as_str().unwrap_or("")
+                ));
+            }
+        }
+        return lines.join("\n");
+    }
     if let Some(job) = value.get("job") {
         lines.push(format!(
             "{}  {}  {}",
@@ -675,15 +742,31 @@ pub fn human(value: &Value) -> String {
         if job["reconnecting"] == true {
             lines.push("Reconnecting to the original run".into());
         }
-        if let Some(chain) = job.get("chain").filter(|c| c.is_object()) {
+        if let Some(deps) = job.get("deps").filter(|d| d.is_object()) {
+            let edges = deps["edges"]
+                .as_array()
+                .map(|a| {
+                    a.iter()
+                        .map(|e| {
+                            format!(
+                                "{} (on {} · {})",
+                                e["after_job_id"].as_str().unwrap_or(""),
+                                e["on"].as_str().unwrap_or("completed"),
+                                e["state"].as_str().unwrap_or("")
+                            )
+                        })
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                })
+                .unwrap_or_default();
             let mut line = format!(
-                "Chain: after {} (on {} · {} · depth {})",
-                chain["after_job_id"].as_str().unwrap_or(""),
-                chain["on"].as_str().unwrap_or("completed"),
-                chain["state"].as_str().unwrap_or(""),
-                chain["depth"].as_u64().unwrap_or(1)
+                "Deps: {} [join {} · depth {}] ← {}",
+                deps["state"].as_str().unwrap_or(""),
+                deps["join"].as_str().unwrap_or("all"),
+                deps["depth"].as_u64().unwrap_or(1),
+                edges
             );
-            if let Some(root) = chain.get("root_cause").filter(|r| r.is_object()) {
+            if let Some(root) = deps.get("root_cause").filter(|r| r.is_object()) {
                 line.push_str(&format!(
                     " · root cause {} {}",
                     root["job_id"].as_str().unwrap_or(""),
@@ -788,7 +871,7 @@ pub(crate) fn summary(job: Job) -> Value {
     json!({
         "job_id": job.job_id, "title": job.title, "session": job.session, "origin": job.origin,
         "run_id": job.run_id, "sequence": job.sequence, "queue": job.queue, "scheduling":job.scheduling, "reconnecting":job.reconnecting, "status": job.status,
-        "chain": job.chain, "notify_terminal": job.notify_terminal,
+        "workflow_id": job.workflow_id, "deps": job.deps, "notify_terminal": job.notify_terminal,
         "created_at": job.created_at, "updated_at": job.updated_at,
         "cancel_requested": job.cancel_requested, "exit_code": job.exit_code,
         "task_type": job.task_type(), "observation_only": job.command.observation_only(),

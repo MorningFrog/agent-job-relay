@@ -33,6 +33,8 @@ pub enum Request {
     StartGoalBatch {
         specs: Vec<StartSpec>,
         goal_wait_id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        workflow: Option<crate::workflow::WorkflowSpec>,
     },
     PrepareGoalWait {
         session_key: String,
@@ -91,6 +93,9 @@ pub enum Request {
     StartBatch {
         #[schemars(length(min = 1, max = 16))]
         specs: Vec<StartSpec>,
+        /// Optional workflow group: validates and admits the whole DAG atomically with one merged wake by default.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        workflow: Option<crate::workflow::WorkflowSpec>,
     },
     Status {
         job_id: String,
@@ -146,6 +151,17 @@ pub enum Request {
         #[schemars(range(max = 300))]
         grace_seconds: u32,
         /// Send stop notifications to bound sessions (default: true). Set false to stop without messaging bound sessions.
+        #[serde(default = "default_notify", skip_serializing_if = "is_true")]
+        notify: bool,
+    },
+    InspectWorkflow {
+        workflow_id: String,
+    },
+    StopWorkflow {
+        workflow_id: String,
+        #[schemars(range(max = 300))]
+        #[serde(default = "crate::monitor::default_grace")]
+        grace_seconds: u32,
         #[serde(default = "default_notify", skip_serializing_if = "is_true")]
         notify: bool,
     },
@@ -638,8 +654,11 @@ pub async fn dispatch(store: &Store, req: Request) -> Result<Value> {
         Request::StartGoalBatch {
             specs,
             goal_wait_id,
-        } => crate::batch::submit_for_goal(store, specs, Some(goal_wait_id)).await,
-        Request::StartBatch { specs } => crate::batch::submit(store, specs).await,
+            workflow,
+        } => crate::batch::submit_for_goal(store, specs, Some(goal_wait_id), workflow).await,
+        Request::StartBatch { specs, workflow } => {
+            crate::batch::submit(store, specs, workflow).await
+        }
         Request::Status { job_id } => {
             let mut result = serde_json::to_value(store.status(job_id.clone()).await?)?;
             let wait = store
@@ -684,6 +703,16 @@ pub async fn dispatch(store: &Store, req: Request) -> Result<Value> {
             session_key,
             same_chat,
         } => store.list_tasks(after, limit, session_key, same_chat).await,
+        Request::InspectWorkflow { workflow_id } => store.inspect_workflow(workflow_id).await,
+        Request::StopWorkflow {
+            workflow_id,
+            grace_seconds,
+            notify,
+        } => {
+            store
+                .stop_workflow(workflow_id, grace_seconds, notify)
+                .await
+        }
         Request::Inspect {
             job_id,
             before,
@@ -803,8 +832,10 @@ pub async fn dispatch(store: &Store, req: Request) -> Result<Value> {
             value["remote_alert_feedback"] = json!(true);
             value["batch_submission"] = json!(true);
             value["batch_stop"] = json!(true);
+            value["workflows"] = json!(true);
             value["job_chaining"] = json!(true);
-            value["max_chain_depth"] = json!(crate::chain::MAX_DEPTH);
+            value["max_chain_depth"] = json!(crate::workflow::MAX_DEPTH);
+            value["max_deps"] = json!(crate::workflow::MAX_DEPS);
             value["goal_waiting"] = json!(true);
             value["goal_wait_host_pause"] = json!(true);
             value["goal_wait_feedback"] = json!(true);
@@ -867,7 +898,7 @@ pub async fn call(config: &Config, request: Request) -> Result<Value> {
             Request::Start { spec } | Request::StartGoal { spec, .. } => {
                 matches!(spec.command, CommandSpec::Agent { .. })
             }
-            Request::StartBatch { specs } | Request::StartGoalBatch { specs, .. } => specs
+            Request::StartBatch { specs, .. } | Request::StartGoalBatch { specs, .. } => specs
                 .iter()
                 .any(|s| matches!(s.command, CommandSpec::Agent { .. })),
             _ => false,

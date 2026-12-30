@@ -159,9 +159,17 @@ pub struct StartSpec {
     /// Label a local exec or shell task as a background server in the task manager.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub background_server: bool,
-    /// Optional single-predecessor dependency that must resolve before this job starts.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub after: Option<crate::chain::AfterSpec>,
+    /// Optional upstream dependencies (1..=16) that must resolve before this job starts.
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "crate::workflow::de_deps"
+    )]
+    #[schemars(length(max = 16))]
+    pub after: Vec<crate::workflow::DepSpec>,
+    /// How multiple `after` dependencies combine: `all` (default) or `any`.
+    #[serde(default, skip_serializing_if = "crate::workflow::JoinMode::is_default")]
+    pub after_join: crate::workflow::JoinMode,
     /// Notify bound sessions when this job reaches a terminal state (default: true).
     #[serde(default = "default_true", skip_serializing_if = "is_true")]
     pub notify_terminal: bool,
@@ -174,16 +182,25 @@ fn is_true(value: &bool) -> bool {
 }
 impl StartSpec {
     pub fn validate(&mut self) -> Result<()> {
+        self.validate_with_batch_keys(false)
+    }
+    pub(crate) fn validate_batch_item(&mut self) -> Result<()> {
+        self.validate_with_batch_keys(true)
+    }
+    fn validate_with_batch_keys(&mut self, allow_batch_key: bool) -> Result<()> {
         ensure!(
             self.cwd.is_absolute(),
             "cwd must be an explicit absolute directory"
         );
         self.cwd = crate::platform::normalized_path(self.cwd.canonicalize()?);
         ensure!(self.cwd.is_dir(), "cwd must be a directory");
-        self.validate_options()
+        self.validate_options_inner(allow_batch_key)
     }
     /// Validate a remote intent without resolving its cwd on the observing host.
     pub(crate) fn validate_options(&self) -> Result<()> {
+        self.validate_options_inner(false)
+    }
+    fn validate_options_inner(&self, allow_batch_key: bool) -> Result<()> {
         ensure!(
             !self.background_server
                 || matches!(
@@ -279,9 +296,7 @@ impl StartSpec {
                 "timeout must be 1..604800 seconds"
             );
         }
-        if let Some(after) = &self.after {
-            after.validate(false)?;
-        }
+        crate::workflow::validate_deps(&self.after, self.after_join, allow_batch_key)?;
         if let Some(k) = &self.idempotency_key {
             ensure!(
                 !k.is_empty() && k.len() <= 128,
@@ -325,7 +340,9 @@ pub struct Job {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub background_server: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub chain: Option<crate::chain::ChainInfo>,
+    pub workflow_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deps: Option<crate::workflow::DepsInfo>,
     #[serde(default = "default_true", skip_serializing_if = "is_true")]
     pub notify_terminal: bool,
     pub run: Run,

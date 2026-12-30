@@ -47,7 +47,12 @@ async fn batch_partial_admission_preserves_options_and_independent_lifecycles() 
     stop.idempotency_key = Some("stop".into());
     stop.monitor_rules = vec![serde_json::from_value(serde_json::json!({"condition":{"kind":"elapsed","seconds":1},"action":"stop","grace_seconds":0})).unwrap()];
     specs.push(stop);
-    let value = r.call(Request::StartBatch { specs }).await;
+    let value = r
+        .call(Request::StartBatch {
+            specs,
+            workflow: None,
+        })
+        .await;
     assert_eq!(value["accepted"], 3);
     assert_eq!(value["results"][0]["result"]["job"]["title"], "检查任务 a");
     assert_eq!(value["results"][2]["result"]["job"]["title"], "检查任务 b");
@@ -117,13 +122,15 @@ async fn concurrent_batches_enforce_quota_and_retry_partial_admission() {
         ipc::call(
             &r.config,
             Request::StartBatch {
-                specs: batches[0].clone()
+                specs: batches[0].clone(),
+                workflow: None
             }
         ),
         ipc::call(
             &r.config,
             Request::StartBatch {
-                specs: batches[1].clone()
+                specs: batches[1].clone(),
+                workflow: None
             }
         )
     );
@@ -141,6 +148,7 @@ async fn concurrent_batches_enforce_quota_and_retry_partial_admission() {
         let retry = r
             .call(Request::StartBatch {
                 specs: specs.clone(),
+                workflow: None,
             })
             .await;
         for (index, spec) in specs.into_iter().enumerate() {
@@ -169,7 +177,12 @@ async fn concurrent_batches_enforce_quota_and_retry_partial_admission() {
         notify: true,
     })
     .await;
-    let retry = r.call(Request::StartBatch { specs: rejected }).await;
+    let retry = r
+        .call(Request::StartBatch {
+            specs: rejected,
+            workflow: None,
+        })
+        .await;
     assert_eq!(retry["accepted"], 1);
     assert_eq!(retry["rejected"], 3);
     assert_eq!(
@@ -220,9 +233,15 @@ async fn batch_envelope_refusal_and_lost_response_retry_survive_restart() {
         vec![spec.clone(), no_key],
     ] {
         assert!(
-            ipc::call(&r.config, Request::StartBatch { specs })
-                .await
-                .is_err()
+            ipc::call(
+                &r.config,
+                Request::StartBatch {
+                    specs,
+                    workflow: None
+                }
+            )
+            .await
+            .is_err()
         );
     }
     let mut large = spec.clone();
@@ -235,7 +254,8 @@ async fn batch_envelope_refusal_and_lost_response_retry_survive_restart() {
         ipc::dispatch(
             &Store::new(r.config.clone()),
             Request::StartBatch {
-                specs: vec![spec.clone(), large]
+                specs: vec![spec.clone(), large],
+                workflow: None,
             }
         )
         .await
@@ -297,6 +317,7 @@ async fn batch_envelope_refusal_and_lost_response_retry_survive_restart() {
     let retry = r
         .call(Request::StartBatch {
             specs: specs.clone(),
+            workflow: None,
         })
         .await;
     for index in 0..3 {
@@ -314,7 +335,12 @@ async fn batch_envelope_refusal_and_lost_response_retry_survive_restart() {
         );
     }
     specs[0].timeout_seconds = Some(10);
-    let conflict = r.call(Request::StartBatch { specs }).await;
+    let conflict = r
+        .call(Request::StartBatch {
+            specs,
+            workflow: None,
+        })
+        .await;
     assert_eq!(conflict["accepted"], 2);
     assert_eq!(conflict["rejected"], 1);
     assert!(

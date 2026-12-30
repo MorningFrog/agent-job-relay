@@ -586,7 +586,8 @@ mod tests {
                         idempotency_key: Some("test-merge-1".into()),
                         monitor_rules: vec![],
                         background_server: false,
-                        after: None,
+                        after: vec![],
+                        after_join: Default::default(),
                         notify_terminal: true,
                         title: None,
                     };

@@ -156,9 +156,13 @@ struct AiSubmission {
     /// Execution limit in seconds. Defaults to 1800.
     #[schemars(range(min = 1, max = 604800))]
     timeout_seconds: Option<u64>,
-    /// Optional single-predecessor dependency (`job_id` + `run_id`) to wait for before starting.
+    /// Optional upstream dependencies (1..=16) (`job_id` + `run_id`) to wait for before starting.
+    #[serde(default, deserialize_with = "crate::workflow::de_deps")]
+    #[schemars(length(max = 16))]
+    after: Vec<crate::workflow::DepSpec>,
+    /// How multiple `after` dependencies combine: `all` (default) or `any`.
     #[serde(default)]
-    after: Option<crate::chain::AfterSpec>,
+    after_join: crate::workflow::JoinMode,
     /// Notify bound sessions when this job reaches a terminal state (default: true).
     #[serde(default = "default_true")]
     notify_terminal: bool,
@@ -375,6 +379,7 @@ impl Relay {
                     submit.timeout_seconds.unwrap_or(1800),
                 );
                 spec.after = submit.after;
+                spec.after_join = submit.after_join;
                 spec.notify_terminal = submit.notify_terminal;
                 let mut request=json!({"op":"start","spec":spec});
                 if let Some(binding)=args.as_object_mut().unwrap().remove("binding"){
@@ -405,6 +410,31 @@ impl Relay {
                     Some(Value::Bool(value)) => Some(value),
                     Some(_) => anyhow::bail!("include_output must be a boolean"),
                 };
+                if args.get("workflow_id").is_some_and(|v| !v.is_null()) {
+                    anyhow::ensure!(
+                        args.get("job_id").is_none_or(Value::is_null),
+                        "pass job_id or workflow_id, not both"
+                    );
+                    args.as_object_mut().unwrap().remove("job_id");
+                    args.as_object_mut().unwrap().remove("before");
+                    args.as_object_mut().unwrap().remove("limit");
+                    args["op"] = json!("inspect_workflow");
+                } else {
+                    args.as_object_mut().unwrap().remove("workflow_id");
+                }
+            }
+            if op == "stop" {
+                if args.get("workflow_id").is_some_and(|v| !v.is_null()) {
+                    anyhow::ensure!(
+                        args.get("job_id").is_none_or(Value::is_null),
+                        "pass job_id or workflow_id, not both"
+                    );
+                    args.as_object_mut().unwrap().remove("job_id");
+                    args.as_object_mut().unwrap().remove("wait_seconds");
+                    args["op"] = json!("stop_workflow");
+                } else {
+                    args.as_object_mut().unwrap().remove("workflow_id");
+                }
             }
             if op == "connect_session" {
                 anyhow::ensure!(!self.shared_host, "shared MCP cannot identify this chat; run connect in the originating chat terminal and follow its receipt. Pass the entire returned binding on submission");
@@ -447,7 +477,9 @@ impl Relay {
             }
             match request {
                 Request::Start { spec } => crate::client::start(&self.config, spec, wake_me).await,
-                Request::StartBatch { specs } => crate::client::start_batch(&self.config, specs, wake_me).await,
+                Request::StartBatch { specs, workflow } => {
+                    crate::client::start_batch_workflow(&self.config, specs, wake_me, workflow).await
+                }
                 request => crate::client::call(&self.config, request).await,
             }
         }
@@ -530,23 +562,34 @@ mod tests {
         let remote = &launch["properties"]["spec"];
         assert!(requires(remote, "cwd"));
         assert!(!requires(remote, "idempotency_key"));
-        assert_eq!(remote["properties"]["session"]["type"], "null");
-        assert_eq!(remote["properties"]["after"]["type"], "null");
-        assert_eq!(remote["properties"]["notify_terminal"]["type"], "null");
-        // Batch exposes after.key; single start and ai_delegate require pinned job_id + run_id.
-        assert!(defs["AfterSpec"]["properties"].get("key").is_some());
+        assert!(remote["properties"].get("session").is_none());
+        assert!(remote["properties"].get("after").is_none());
+        assert!(remote["properties"].get("after_join").is_none());
+        assert!(remote["properties"].get("notify_terminal").is_none());
+        // Batch exposes DepSpec.key and workflow; single start and ai_delegate require pinned job_id + run_id.
+        assert!(batch["properties"].get("workflow").is_some());
+        assert!(defs["DepSpec"]["properties"].get("key").is_some());
         for tool_name in ["job_start", "ai_delegate"] {
             let input = schema(tool_name);
-            let after = &input["$defs"]["AfterSpec"];
-            assert!(after["properties"].get("key").is_none());
-            assert!(requires(after, "job_id"));
-            assert!(requires(after, "run_id"));
+            let dep = &input["$defs"]["DepSpec"];
+            assert!(dep["properties"].get("key").is_none());
+            assert!(requires(dep, "job_id"));
+            assert!(requires(dep, "run_id"));
         }
         let inspect = schema("job_inspect");
         assert_eq!(inspect["properties"]["include_output"]["type"], "boolean");
+        assert_eq!(inspect["properties"]["workflow_id"]["type"], "string");
+        let stop = schema("job_stop");
+        assert_eq!(stop["properties"]["workflow_id"]["type"], "string");
         let logs = schema("job_logs");
         assert_eq!(logs["properties"]["tail"]["type"], "boolean");
         assert_eq!(logs["properties"]["limit"]["default"], 4096);
+        // Verify schema compaction keeps full 44-tool catalog lean (< 40 KiB, down from ~67 KiB).
+        let catalog_bytes = serde_json::to_vec(&tools).unwrap().len();
+        assert!(
+            catalog_bytes < 40960,
+            "compacted MCP catalog should stay lean (got {catalog_bytes} bytes)"
+        );
     }
 
     #[test]

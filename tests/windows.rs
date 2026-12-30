@@ -86,7 +86,8 @@ impl Rig {
     fn spec(&self, args: &[&str]) -> StartSpec {
         StartSpec {
             background_server: false,
-            after: None,
+            after: vec![],
+            after_join: Default::default(),
             notify_terminal: true,
             title: None,
             command: CommandSpec::Exec {
@@ -721,7 +722,8 @@ async fn named_pipe_desktop_routing_recovery_and_renewal_are_fenced() {
         .unwrap();
     let spec = StartSpec {
         background_server: false,
-        after: None,
+        after: vec![],
+        after_join: Default::default(),
         notify_terminal: true,
         title: None,
         command: CommandSpec::Exec {
@@ -850,7 +852,8 @@ async fn offline_install_update_cache_and_removal_keep_state() {
     let saved = store
         .start(StartSpec {
             background_server: false,
-            after: None,
+            after: vec![],
+            after_join: Default::default(),
             notify_terminal: true,
             title: None,
             command: CommandSpec::Exec {

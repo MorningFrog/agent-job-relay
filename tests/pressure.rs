@@ -18,7 +18,8 @@ async fn disk_pressure_refuses_only_new_admissions_and_keeps_original_runs_and_c
     store.init().await.unwrap();
     let spec = StartSpec {
         background_server: false,
-        after: None,
+        after: vec![],
+        after_join: Default::default(),
         notify_terminal: true,
         title: None,
         command: CommandSpec::Exec {
@@ -72,7 +73,7 @@ async fn disk_pressure_refuses_only_new_admissions_and_keeps_original_runs_and_c
             .unwrap()
             .is_empty()
     );
-    let batch = agent_job_relay::batch::submit(&store, vec![spec.clone(), next.clone()])
+    let batch = agent_job_relay::batch::submit(&store, vec![spec.clone(), next.clone()], None)
         .await
         .unwrap();
     assert_eq!(batch["accepted"], 1);

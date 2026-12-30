@@ -125,6 +125,11 @@ impl Store {
             event["goal_wait_feedback"]=wait["feedback"].clone();
             event["request_id"]=wait["request_id"].clone();
             members = wait["jobs"].as_array().cloned().unwrap_or_default();
+        } else if event["kind"] != "monitor_alert"
+            && let Some(wf) = crate::workflow::delivery_summary_tx(&tx, event["job_id"].as_str().unwrap_or(""))?
+        {
+            event["workflow"] = wf["workflow"].clone();
+            members = wf["members"].as_array().cloned().unwrap_or_default();
         }
         if event["kind"] == "monitor_alert" {
             event["action"] = json!(if event["goal_wait_phase"] == "feedback" {"report_then_pause"} else {"report_feedback"});

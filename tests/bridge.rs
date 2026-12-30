@@ -42,7 +42,8 @@ async fn claim(store: &Store, key: String, cwd: PathBuf) -> agent_job_relay::del
     let job = store
         .start(StartSpec {
             background_server: false,
-            after: None,
+            after: vec![],
+            after_join: Default::default(),
             notify_terminal: true,
             title: None,
             command: CommandSpec::Exec {

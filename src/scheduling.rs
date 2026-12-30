@@ -131,7 +131,8 @@ mod tests {
             idempotency_key: None,
             monitor_rules: vec![],
             background_server: false,
-            after: None,
+            after: vec![],
+            after_join: Default::default(),
             notify_terminal: true,
             title: None,
         };
@@ -795,7 +796,7 @@ mod tests {
     async fn waiting_chained_job_does_not_block_ready_fifo_or_expire_before_ready_at() {
         use crate::{
             budgets::Reason,
-            chain::{AfterSpec, LinkState, Trigger},
+            workflow::{DepSpec, NodeState, Trigger},
         };
         let (_dir, store, mut spec) = fixture().await;
         spec.queue_timeout_seconds = Some(2);
@@ -813,11 +814,11 @@ mod tests {
         let mut no_queue = spec.clone();
         no_queue.idempotency_key = Some("chained-no-queue".into());
         no_queue.queue_timeout_seconds = Some(0);
-        no_queue.after = Some(AfterSpec::pinned_run(
+        no_queue.after = vec![DepSpec::pinned_run(
             upstream.job_id.clone(),
             upstream.run_id.clone(),
             Trigger::Completed,
-        ));
+        )];
         assert!(
             store
                 .start(no_queue)
@@ -829,11 +830,11 @@ mod tests {
 
         let mut chained_spec = spec.clone();
         chained_spec.idempotency_key = Some("chained-local".into());
-        chained_spec.after = Some(AfterSpec::pinned_run(
+        chained_spec.after = vec![DepSpec::pinned_run(
             upstream.job_id.clone(),
             upstream.run_id.clone(),
             Trigger::Completed,
-        ));
+        )];
         let chained = store.start(chained_spec).await.unwrap();
 
         let mut ready_spec = spec.clone();
@@ -895,8 +896,8 @@ mod tests {
             .await
             .unwrap();
         let released = store.status(chained.job_id.clone()).await.unwrap();
-        let ready_at = released.chain.as_ref().unwrap().ready_at.unwrap();
-        assert_eq!(released.chain.as_ref().unwrap().state, LinkState::Satisfied);
+        let ready_at = released.deps.as_ref().unwrap().ready_at.unwrap();
+        assert_eq!(released.deps.as_ref().unwrap().state, NodeState::Satisfied);
         assert_eq!(released.queue.as_ref().unwrap().expires_at, ready_at + 2000);
         assert_eq!(
             released.scheduling.as_ref().unwrap().reason,

@@ -193,7 +193,14 @@ impl Store {
         let _lock = lock(&self.config)?;
         let p = self.read(|db| policy(db)).await?;
         let (mut candidates,mut hot)=self.read(|db|{
-            let mut q=db.prepare("SELECT j.id,j.run_id,j.updated,j.status NOT IN ('queued','launching','running'),NOT EXISTS(SELECT 1 FROM deliveries d JOIN targets t ON t.id=d.target_id WHERE t.job_id=j.id AND (d.status IN ('pending','retry_wait','leased') OR (d.status='dead_letter' AND d.expires>?))) FROM jobs j ORDER BY j.updated,j.rowid")?;
+            let v: i64 = db.pragma_query_value(None, "user_version", |r| r.get(0))?;
+            let wf_guard = if v >= 21 {
+                " AND NOT EXISTS(SELECT 1 FROM workflow_nodes n JOIN workflows w ON w.id=n.workflow_id WHERE n.job_id=j.id AND w.status='running')"
+            } else {
+                ""
+            };
+            let sql = format!("SELECT j.id,j.run_id,j.updated,j.status NOT IN ('queued','launching','running'),NOT EXISTS(SELECT 1 FROM deliveries d JOIN targets t ON t.id=d.target_id WHERE t.job_id=j.id AND (d.status IN ('pending','retry_wait','leased') OR (d.status='dead_letter' AND d.expires>?))){wf_guard} FROM jobs j ORDER BY j.updated,j.rowid");
+            let mut q=db.prepare(&sql)?;
             let rows=q.query_map([now()],|r|Ok(Candidate{id:r.get(0)?,run:r.get(1)?,updated:r.get(2)?,bytes:0,terminal:r.get(3)?,eligible:r.get(4)?}))?.collect::<rusqlite::Result<Vec<_>>>()?;
             Ok((rows,db.query_row("SELECT count(*) FROM jobs",[],|r|r.get::<_,u32>(0))?))
         }).await?;
@@ -785,10 +792,10 @@ pub async fn restore(from: PathBuf, to: PathBuf) -> Result<Value> {
         if schema<18 {crate::budgets::migrate(&mut db)?;}
         if schema<19 {crate::insights::store::migrate(&mut db)?;}
         if schema<20 {db.execute_batch(include_str!("insights/review.sql"))?;}
-        if schema<21 {db.execute_batch(include_str!("chain.sql"))?;}
+        if schema<21 {db.execute_batch(include_str!("workflow.sql"))?;}
         db.execute_batch("PRAGMA foreign_keys=ON;")?;
         let tx=db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-        crate::chain::restore_fence(&tx)?;
+        crate::workflow::restore_fence(&tx)?;
         let mut q=tx.prepare("SELECT id FROM jobs WHERE status IN ('queued','launching','running')")?;
         let active=q.query_map([],|r|r.get::<_,String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;drop(q);
         for job in &active {crate::storage::finish_tx(&tx,job,crate::core::JobState::Orphaned,None,None,"restored backup; execution was not replayed")?;}

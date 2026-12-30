@@ -43,7 +43,8 @@ impl Fixture {
         self.store
             .start(StartSpec {
                 background_server: false,
-                after: None,
+                after: vec![],
+                after_join: Default::default(),
                 notify_terminal: true,
                 title: None,
                 command: CommandSpec::Exec {
@@ -505,7 +506,8 @@ impl Fixture {
         self.store
             .start(StartSpec {
                 background_server: false,
-                after: None,
+                after: vec![],
+                after_join: Default::default(),
                 notify_terminal: true,
                 title: None,
                 command: CommandSpec::Exec {
@@ -566,7 +568,8 @@ async fn version_one_database_upgrades_without_losing_job_or_run() {
     let r = id();
     let spec = StartSpec {
         background_server: false,
-        after: None,
+        after: vec![],
+        after_join: Default::default(),
         notify_terminal: true,
         title: None,
         command: CommandSpec::Exec {
@@ -658,7 +661,8 @@ async fn status_has_reserved_capacity_when_all_writer_workers_are_busy() {
         .store
         .start(StartSpec {
             background_server: false,
-            after: None,
+            after: vec![],
+            after_join: Default::default(),
             notify_terminal: true,
             title: None,
             command: CommandSpec::Exec {

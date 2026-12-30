@@ -18,7 +18,8 @@ async fn fixture() -> (tempfile::TempDir, Store, StartSpec) {
     store.init().await.unwrap();
     let spec = StartSpec {
         background_server: false,
-        after: None,
+        after: vec![],
+        after_join: Default::default(),
         notify_terminal: true,
         title: None,
         command: CommandSpec::Exec {
@@ -616,9 +617,9 @@ fn compact_inspect_omits_output_on_completed_active_and_skipped_and_supports_opt
             job["exit_code"] = json!(code);
         }
         if let Some(state) = chain_state {
-            job["chain"] = json!({
-                "after_job_id": "up-1",
+            job["deps"] = json!({
                 "state": state,
+                "edges": [{"after_job_id": "up-1", "after_run_id": "up-run", "on": "completed", "state": "mismatched"}],
                 "root_cause": {"job_id": "up-1", "run_id": "up-run", "status": "failed", "exit_code": 2}
             });
         }
@@ -643,7 +644,7 @@ fn compact_inspect_omits_output_on_completed_active_and_skipped_and_supports_opt
     for (status, exit_code, chain_state, expected_hint) in [
         ("completed", Some(0), None, "Exit status is sufficient"),
         ("running", None, None, "Avoid polling"),
-        ("cancelled", None, Some("skipped"), "chain.root_cause"),
+        ("cancelled", None, Some("skipped"), "deps.root_cause"),
     ] {
         let compact = output::compact("inspect", make(status, exit_code, chain_state));
         assert!(compact["output"]["stdout"].get("text").is_none());

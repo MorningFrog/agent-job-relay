@@ -12,7 +12,7 @@ fn fields(value: &Value, names: &[&str]) -> Value {
 }
 
 fn job(value: &Value) -> Value {
-    fields(
+    let mut out = fields(
         value,
         &[
             "job_id",
@@ -25,7 +25,8 @@ fn job(value: &Value) -> Value {
             "queue",
             "scheduling",
             "reconnecting",
-            "chain",
+            "workflow_id",
+            "deps",
             "notify_terminal",
             "exit_code",
             "signal",
@@ -35,7 +36,21 @@ fn job(value: &Value) -> Value {
             "stop_outcome",
             "goal_wait",
         ],
-    )
+    );
+    if let Some(map) = out.as_object_mut() {
+        map.retain(|k, v| {
+            !matches!(
+                (k.as_str(), v),
+                (_, Value::Null)
+                    | (
+                        "reconnecting" | "background_server" | "cancel_requested",
+                        Value::Bool(false)
+                    )
+                    | ("notify_terminal", Value::Bool(true))
+            )
+        });
+    }
+    out
 }
 
 pub(crate) fn consent_summary(value: &Value) -> Value {
@@ -142,7 +157,13 @@ pub(crate) fn terminal_results(db: &rusqlite::Connection, members: &[Value]) -> 
                 let job_id = member["job_id"].as_str()?;
                 let run_id = member["run_id"].as_str()?;
                 let job = crate::storage::read_job(db, job_id).ok()?;
-                terminal_run(&job, run_id)
+                let mut entry = terminal_run(&job, run_id)?;
+                if entry.get("key").is_none()
+                    && let Some(key) = member["key"].as_str()
+                {
+                    entry["key"] = json!(key);
+                }
+                Some(entry)
             })();
             // Retain the original pin even when the summary is unavailable.
             result.unwrap_or_else(|| member.clone())
@@ -183,12 +204,17 @@ fn terminal_run(job: &crate::core::Job, run_id: &str) -> Option<Value> {
     if let Some((start, end)) = job.run.started_at.zip(job.run.ended_at) {
         result["duration_seconds"] = json!(end.saturating_sub(start).max(0) / 1000);
     }
-    if let Some(chain) = &job.chain {
-        result["after_job_id"] = json!(chain.after_job_id);
-        result["chain_state"] = json!(chain.state);
-        result["chain_depth"] = json!(chain.depth);
-        if chain.state == crate::chain::LinkState::Skipped
-            && let Some(root) = &chain.root_cause
+    if let Some(wf_id) = &job.workflow_id {
+        result["workflow_id"] = json!(wf_id);
+    }
+    if let Some(deps) = &job.deps {
+        if let Some(key) = &deps.key {
+            result["key"] = json!(key);
+        }
+        result["deps_state"] = json!(deps.state);
+        result["deps_depth"] = json!(deps.depth);
+        if deps.state == crate::workflow::NodeState::Skipped
+            && let Some(root) = &deps.root_cause
         {
             let mut cause = json!({
                 "job_id": root.job_id,
@@ -213,13 +239,23 @@ pub fn compact_inspect(value: Value, include_output: Option<bool>) -> Value {
 
 fn inspection(value: Value, include_output: Option<bool>) -> Value {
     if value.get("job").is_none() {
+        if value.get("workflow").is_some() {
+            let mut out = fields(&value, &["workflow", "steps", "next_step"]);
+            if value["runtime"] != "reachable" && !value["runtime"].is_null() {
+                out["runtime"] = value["runtime"].clone();
+            }
+            if let Some(warning) = value.get("warning") {
+                out["warning"] = warning.clone();
+            }
+            return out;
+        }
         return value;
     }
     let record = &value["job"];
     let events = value["events"].as_array();
     let status = record["status"].as_str().unwrap_or("");
     let terminal = crate::core::terminal(status);
-    let skipped = record["chain"]["state"] == "skipped";
+    let skipped = record["deps"]["state"] == "skipped";
     let outcome_event = events
         .and_then(|events| {
             events.iter().find(|event| {
@@ -252,10 +288,37 @@ fn inspection(value: Value, include_output: Option<bool>) -> Value {
             "next_attempt_at",
         ],
     );
+    if let Some(map) = notifications.as_object_mut()
+        && map.get("latest_problem") == Some(&Value::Null)
+    {
+        map.remove("latest_problem");
+    }
+    let mut feedback_summary = fields(
+        &value["feedback"],
+        &[
+            "status",
+            "configured_rules",
+            "notifying_rules",
+            "visibility",
+            "activity",
+        ],
+    );
+    if feedback_summary["status"] == "none"
+        && feedback_summary["visibility"]["advisories"]
+            .as_array()
+            .is_none_or(Vec::is_empty)
+        && let Some(map) = feedback_summary.as_object_mut()
+    {
+        map.remove("visibility");
+        map.remove("activity");
+    }
     let mut result = json!({"job":job(record), "sampled_at":value["sampled_at"],
         "notifications":notifications,
-        "feedback":fields(&value["feedback"], &["status","configured_rules","notifying_rules","visibility","activity"]),
+        "feedback":feedback_summary,
         "untrusted_output":true});
+    if let Some(wf) = value.get("workflow").filter(|w| w.is_object()) {
+        result["workflow"] = wf.clone();
+    }
     let goal = goal_summary(&value["goal_wait"]);
     if goal.as_object().is_some_and(|m| !m.is_empty()) {
         result["goal_wait"] = goal;
@@ -319,10 +382,14 @@ fn inspection(value: Value, include_output: Option<bool>) -> Value {
                 "last_output_at":source["last_output_at"]});
         } else {
             let mut meta = json!({
-                "total_bytes":source["total_bytes"],
-                "retained_from":source["retained_from"],
-                "last_output_at":source["last_output_at"],
+                "total_bytes": source["total_bytes"],
             });
+            if source["retained_from"].as_u64().unwrap_or(0) > 0 {
+                meta["retained_from"] = source["retained_from"].clone();
+            }
+            if !source["last_output_at"].is_null() {
+                meta["last_output_at"] = source["last_output_at"].clone();
+            }
             if !text.is_empty() || source["total_bytes"].as_u64().unwrap_or(0) > 0 {
                 meta["omitted"] = json!(true);
             }
@@ -458,7 +525,7 @@ fn inspection(value: Value, include_output: Option<bool>) -> Value {
     } else if status == "completed" {
         "Completed. Exit status is sufficient unless specific output was requested; use job_search_logs or job_logs(tail=true) only on demand."
     } else if skipped {
-        "Skipped due to upstream outcome; inspect chain.root_cause instead of reading empty logs."
+        "Skipped due to upstream outcome; inspect deps.root_cause instead of reading empty logs."
     } else if terminal {
         "Summarize this outcome; use job_search_logs or job_logs(tail=true, limit=2048) only if the error excerpt is insufficient."
     } else {
@@ -559,7 +626,7 @@ fn admission(value: &Value, wait: &Value) -> Value {
     {
         feedback["visibility"]["advisories"] = json!(advisories);
     }
-    let mut result = json!({"accepted":true,"job":fields(&value["job"], &["job_id","run_id","title","background_server","session","origin","status","queue","scheduling","chain","notify_terminal","exit_code","signal"]),
+    let mut result = json!({"accepted":true,"job":job(&value["job"]),
         "wake":wake,"feedback":feedback});
     if let Some(storage) = value.get("storage").filter(|v| v["status"] != "ok") {
         result["storage"] = fields(storage, &["status", "available_bytes", "new_jobs_allowed"]);
@@ -611,15 +678,34 @@ pub fn compact(op: &str, value: Value) -> Value {
             let mut result = value;
             let mut needs_inspection = false;
             let wait = result["goal_wait"].clone();
+            let is_workflow = result.get("workflow").is_some_and(Value::is_object);
+            let mut shared_wake: Option<Value> = None;
             if let Some(items) = result["results"].as_array_mut() {
                 for item in items {
                     if item["accepted"] == true {
                         let receipt = admission(&item["result"], &wait);
                         needs_inspection |= receipt["wake"]["mode"] != "host"
                             && receipt["feedback"]["status"] != "terminal";
-                        item["result"] = receipt;
+                        if is_workflow {
+                            if shared_wake.is_none() {
+                                shared_wake = Some(receipt["wake"].clone());
+                            }
+                            let mut compact_job = fields(
+                                &receipt["job"],
+                                &["job_id", "run_id", "status", "title", "deps"],
+                            );
+                            if let Some(m) = compact_job.as_object_mut() {
+                                m.retain(|_, v| !v.is_null());
+                            }
+                            item["result"] = json!({"job": compact_job});
+                        } else {
+                            item["result"] = receipt;
+                        }
                     }
                 }
+            }
+            if let Some(wake) = shared_wake {
+                result["wake"] = wake;
             }
             if let Some(wait) = result.get_mut("goal_wait") {
                 *wait = handoff(wait);
@@ -717,8 +803,10 @@ pub fn compact(op: &str, value: Value) -> Value {
                     "remote_execution",
                     "batch_submission",
                     "batch_stop",
+                    "workflows",
                     "job_chaining",
                     "max_chain_depth",
+                    "max_deps",
                     "history_search",
                     "log_search",
                     "remote_alert_feedback",

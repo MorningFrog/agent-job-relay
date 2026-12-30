@@ -294,12 +294,15 @@ pub(super) enum Commands {
         idempotency_key: Option<String>,
         #[arg(long, requires = "wake")]
         wait_goal: bool,
-        /// Wait for this exact upstream run before starting (JOB_ID:RUN_ID)
+        /// Wait for one or more exact upstream runs before starting (repeatable JOB_ID:RUN_ID)
         #[arg(long, value_name = "JOB_ID:RUN_ID", value_parser = parse_run)]
-        after: Option<agent_job_relay::batch::SelectedRun>,
+        after: Vec<agent_job_relay::batch::SelectedRun>,
         /// Upstream outcome required by --after: completed, failed or terminal
         #[arg(long, requires = "after", default_value = "completed", value_parser = parse_chain_trigger)]
-        after_on: agent_job_relay::chain::Trigger,
+        after_on: agent_job_relay::workflow::Trigger,
+        /// How multiple --after dependencies combine: all (default) or any
+        #[arg(long, requires = "after", default_value = "all", value_parser = parse_join_mode)]
+        after_join: agent_job_relay::workflow::JoinMode,
         /// Suppress terminal session notification for this job (useful on upstream chained steps)
         #[arg(long)]
         no_notify: bool,
@@ -308,7 +311,7 @@ pub(super) enum Commands {
         #[arg(last = true, required_unless_present = "shell")]
         command: Vec<String>,
     },
-    /// Submit 1..16 independent specs from a JSON array; each needs a distinct idempotency key
+    /// Submit 1..16 specs (JSON array or {"workflow":{...},"specs":[...]}) with distinct keys
     StartBatch {
         /// JSON file, or - to read at most 128 KiB from stdin
         #[arg(long)]
@@ -318,6 +321,15 @@ pub(super) enum Commands {
         wake: bool,
         #[arg(long, requires = "wake")]
         wait_goal: bool,
+        /// Submit atomically as a workflow group with one merged completion notification
+        #[arg(long)]
+        workflow: bool,
+        /// Optional workflow title (implies --workflow)
+        #[arg(long)]
+        workflow_title: Option<String>,
+        /// Cancel remaining workflow steps if any step fails, times out or orphans (implies --workflow)
+        #[arg(long)]
+        fail_fast: bool,
     },
     /// Show durable job/run state, exit outcome and process identity
     Status { job_id: String },
@@ -422,12 +434,16 @@ pub(super) enum Commands {
         #[arg(long, default_value_t = 10)]
         seconds: u32,
     },
-    /// Request a stop for one job or end read-only observation
+    /// Request a stop for one job, a workflow, or end read-only observation
     Stop {
-        job_id: String,
+        #[arg(required_unless_present = "workflow", conflicts_with = "workflow")]
+        job_id: Option<String>,
+        /// Stop every unfinished member of this workflow in one transaction
+        #[arg(long, value_name = "WORKFLOW_ID")]
+        workflow: Option<String>,
         #[arg(long, default_value_t = 5, value_parser=parse_grace)]
         grace: u32,
-        #[arg(long, default_value_t = 0, value_parser=parse_grace)]
+        #[arg(long, default_value_t = 0, value_parser=parse_grace, conflicts_with = "workflow")]
         wait: u32,
         /// Stop without notifying bound sessions
         #[arg(long)]
@@ -444,9 +460,13 @@ pub(super) enum Commands {
         #[arg(long)]
         no_notify: bool,
     },
-    /// Inspect jobs, output tails and monitor evidence; watching never owns a job
+    /// Inspect jobs, workflows, output tails and monitor evidence; watching never owns a job
     Inspect {
+        #[arg(conflicts_with = "workflow")]
         job_id: Option<String>,
+        /// Inspect all steps and summary of one workflow group
+        #[arg(long, value_name = "WORKFLOW_ID", conflicts_with = "job_id")]
+        workflow: Option<String>,
         #[arg(long)]
         watch: bool,
         #[arg(long)]
@@ -833,7 +853,11 @@ fn parse_task_type(value: &str) -> Result<agent_job_relay::core::TaskType, Strin
     serde_json::from_value(serde_json::json!(value)).map_err(|e| e.to_string())
 }
 
-fn parse_chain_trigger(value: &str) -> Result<agent_job_relay::chain::Trigger, String> {
+fn parse_chain_trigger(value: &str) -> Result<agent_job_relay::workflow::Trigger, String> {
+    value.parse().map_err(|e: anyhow::Error| e.to_string())
+}
+
+fn parse_join_mode(value: &str) -> Result<agent_job_relay::workflow::JoinMode, String> {
     value.parse().map_err(|e: anyhow::Error| e.to_string())
 }
 

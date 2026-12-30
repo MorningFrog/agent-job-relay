@@ -57,6 +57,6 @@ pub(crate) mod execution;
 mod result;
 mod transcript;
 pub use delegation::{Mode, Permission, Target, Task};
-pub(crate) use delegation::{admit, prepare, record};
+pub(crate) use delegation::{Plan, admit, prepare, record};
 pub(crate) use transcript::TranscriptQuery;
 pub use transcript::transcript;

@@ -23,7 +23,8 @@ async fn fixture() -> (tempfile::TempDir, Store, StartSpec) {
     store.init().await.unwrap();
     let spec = StartSpec {
         background_server: false,
-        after: None,
+        after: vec![],
+        after_join: Default::default(),
         notify_terminal: true,
         title: None,
         command: CommandSpec::Exec {
@@ -367,7 +368,8 @@ mod native {
         async fn start(&self, script: &str, rules: Vec<RuleSpec>) -> String {
             let spec = StartSpec {
                 background_server: false,
-                after: None,
+                after: vec![],
+                after_join: Default::default(),
                 notify_terminal: true,
                 title: None,
                 command: CommandSpec::Shell {
@@ -451,7 +453,8 @@ mod native {
             .unwrap();
         let spec = StartSpec {
             background_server: false,
-            after: None,
+            after: vec![],
+            after_join: Default::default(),
             notify_terminal: true,
             title:None,command:CommandSpec::Shell {interpreter:"/bin/sh".into(),script:format!(r#"
 printf 'launch\n' >> launches
@@ -676,7 +679,8 @@ while [ ! -f release ]; do sleep .05; done
             policy.notify_agent = true;
             let spec = StartSpec {
                 background_server: false,
-                after: None,
+                after: vec![],
+                after_join: Default::default(),
                 notify_terminal: true,
                 title: None,
                 command: CommandSpec::Shell {
@@ -845,7 +849,8 @@ while [ ! -f release ]; do sleep .05; done
         let job = store
             .start(StartSpec {
                 background_server: false,
-                after: None,
+                after: vec![],
+                after_join: Default::default(),
                 notify_terminal: true,
                 title: None,
                 command: CommandSpec::Exec {
@@ -1440,7 +1445,8 @@ esac
         policy.notify_agent = true;
         let spec = StartSpec {
             background_server: false,
-            after: None,
+            after: vec![],
+            after_join: Default::default(),
             notify_terminal: true,
             title: Some("Silent stop runner".into()),
             command: CommandSpec::Shell {
@@ -1518,7 +1524,8 @@ esac
         let cli_job = store2
             .start(StartSpec {
                 background_server: false,
-                after: None,
+                after: vec![],
+                after_join: Default::default(),
                 notify_terminal: true,
                 title: None,
                 command: CommandSpec::Shell {

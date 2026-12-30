@@ -14,7 +14,12 @@ async fn occupied(r: &Rig) -> Vec<String> {
             spec
         })
         .collect();
-    let batch = r.call(Request::StartBatch { specs }).await;
+    let batch = r
+        .call(Request::StartBatch {
+            specs,
+            workflow: None,
+        })
+        .await;
     assert_eq!(batch["accepted"], 8);
     let ids: Vec<String> = batch["results"]
         .as_array()
@@ -42,6 +47,7 @@ async fn queued_native_jobs_resume_fifo_after_restart_without_replay_or_early_ti
     let batch = r
         .call(Request::StartBatch {
             specs: specs.clone(),
+            workflow: None,
         })
         .await;
     assert_eq!(batch["accepted"], 4);
@@ -79,7 +85,12 @@ async fn queued_native_jobs_resume_fifo_after_restart_without_replay_or_early_ti
         .await
         .unwrap();
     r.boot().await;
-    let retry = r.call(Request::StartBatch { specs }).await;
+    let retry = r
+        .call(Request::StartBatch {
+            specs,
+            workflow: None,
+        })
+        .await;
     for (index, job) in jobs.iter().enumerate() {
         assert_eq!(
             retry["results"][index]["result"]["job"]["job_id"],

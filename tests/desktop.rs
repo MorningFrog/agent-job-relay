@@ -37,7 +37,8 @@ async fn claim(s: &Store, key: String, cwd: PathBuf) -> agent_job_relay::deliver
     let j = s
         .start(StartSpec {
             background_server: false,
-            after: None,
+            after: vec![],
+            after_join: Default::default(),
             notify_terminal: true,
             title: None,
             command: CommandSpec::Exec {
@@ -80,7 +81,8 @@ async fn dispatcher_runs_four_chats_concurrently_without_overlapping_one_chat() 
         let job = store
             .start(StartSpec {
                 background_server: false,
-                after: None,
+                after: vec![],
+                after_join: Default::default(),
                 notify_terminal: true,
                 title: None,
                 command: CommandSpec::Exec {

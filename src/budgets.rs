@@ -212,10 +212,10 @@ impl Snapshot {
         let mut waiting = Vec::new();
         let sql = if version >= 21 {
             "SELECT j.id,j.budget_key,j.status='queued',r.started IS NOT NULL,
-                    EXISTS(SELECT 1 FROM job_chains c WHERE c.job_id=j.id AND c.state='waiting')
+                    EXISTS(SELECT 1 FROM workflow_nodes n WHERE n.job_id=j.id AND n.state='waiting')
              FROM jobs j JOIN runs r ON r.id=j.run_id
              WHERE j.status IN ('queued','launching','running')
-             ORDER BY coalesce((SELECT c.ready_at FROM job_chains c WHERE c.job_id=j.id), j.created), j.rowid"
+             ORDER BY coalesce((SELECT n.ready_at FROM workflow_nodes n WHERE n.job_id=j.id), j.created), j.rowid"
         } else {
             "SELECT j.id,j.budget_key,j.status='queued',r.started IS NOT NULL,0
              FROM jobs j JOIN runs r ON r.id=j.run_id
