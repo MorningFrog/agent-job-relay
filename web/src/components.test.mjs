@@ -991,7 +991,7 @@ test("workflow DAG tasks display waiting-on-upstream, multi-upstream joins, root
   assert.match(skippedEn, /Skipped by upstream/);
   assert.match(skippedEn, /Root cause: Failed/);
   assert.match(skippedEn, /Exit code 7/);
-  assert.match(skippedEn, /Downstream tasks \(1\)/);
+  assert.match(skippedEn, /Downstream \(1\)/);
   assert.match(skippedEn, /Cleanup/);
 
   const skippedZh = renderToStaticMarkup(React.createElement(TaskDetail, {
@@ -1008,5 +1008,5 @@ test("workflow DAG tasks display waiting-on-upstream, multi-upstream joins, root
   assert.match(skippedZh, /工作流<\/span><span class="breadcrumb-name">训练流水线<\/span>/);
   assert.match(skippedZh, /因上游结果已跳过/);
   assert.match(skippedZh, /根因：失败/);
-  assert.match(skippedZh, /下游任务（1）/);
+  assert.match(skippedZh, /下游（1）/);
 });

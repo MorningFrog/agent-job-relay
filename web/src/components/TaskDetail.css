@@ -87,8 +87,8 @@
 .detail-origin-label{display:inline-flex;align-items:center;gap:6px;min-width:0}
 .detail-origin-label svg{color:#8690a6;flex-shrink:0}
 
-.detail-relations{display:grid;gap:7px;padding:11px 20px 13px;border-top:1px solid #eef0f6;font-size:.8125rem}
-.relation-row{display:grid;grid-template-columns:minmax(112px,auto) minmax(0,1fr);align-items:baseline;gap:6px 16px}
+.detail-relations{display:grid;grid-template-columns:max-content minmax(0,1fr);align-items:baseline;gap:7px 16px;padding:11px 20px 13px;border-top:1px solid #eef0f6;font-size:.8125rem}
+.relation-row{display:contents}
 .relation-label{color:#77829a;font-weight:500;white-space:nowrap}
 .relation-cause-label{color:#9a3412;font-weight:550}
 .relation-value{display:flex;align-items:center;flex-wrap:wrap;gap:4px 12px;min-width:0}
@@ -135,7 +135,9 @@ button.rel-link.cause:hover{background:#ffe8d6}
 
 .detail { container: detail / inline-size }
 @container detail (width < 480px) {
-  .relation-row { grid-template-columns: minmax(0, 1fr); gap: 3px }
+  .detail-relations { grid-template-columns: minmax(0, 1fr); row-gap: 3px }
+  .relation-value { margin-bottom: 5px }
+  .relation-row:last-child .relation-value { margin-bottom: 0 }
 }
 @container detail (width < 420px) {
   .detail-tabs:lang(en) { flex-wrap: wrap }

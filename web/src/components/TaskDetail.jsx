@@ -214,7 +214,7 @@ export function TaskDetail({ selected, token, detail, knownJobs, busy, tab, stre
           </div>
         </div>}
         {detail.downstream?.length > 0 && <div className="relation-row">
-          <span className="relation-label">{t("Downstream tasks ({count})", { count: detail.downstream.length })}</span>
+          <span className="relation-label">{t("Downstream ({count})", { count: detail.downstream.length })}</span>
           <div className="relation-value relation-links">
             {detail.downstream.map((child) => {
               const content = <>
