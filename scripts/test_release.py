@@ -688,7 +688,14 @@ class ReleaseTests(unittest.TestCase):
                 actions.verify_workflow("publish", "123")
 
     def test_prepare_checks_source_without_publishing_credentials(self):
-        with patch.object(actions, "actions_context", return_value=self.revision), patch.object(actions, "github", return_value={"full_name": actions.REPOSITORY}), patch.object(actions, "check_tag", return_value=False) as tag, patch.object(actions, "github_list", return_value=[]), patch.object(actions, "registry_version", return_value=None), patch.object(actions, "command") as npm, patch.object(actions, "request") as exchange, patch.object(actions, "output"), patch.object(actions, "summary"):
+        def fake_github(path, *, missing=False):
+            if path == "":
+                return {"full_name": actions.REPOSITORY}
+            if missing and path.startswith("git/ref/tags/"):
+                return None
+            raise AssertionError(f"Unexpected GitHub call: {path}")
+
+        with patch.object(actions, "actions_context", return_value=self.revision), patch.object(actions, "github", side_effect=fake_github), patch.object(actions, "check_tag", return_value=False) as tag, patch.object(actions, "github_list", return_value=[]), patch.object(actions, "registry_version", return_value=None), patch.object(actions, "command") as npm, patch.object(actions, "request") as exchange, patch.object(actions, "output"), patch.object(actions, "summary"):
             actions.prepare(pre_release=self.prerelease)
             tag.assert_called_once_with("v" + self.version, self.revision)
             npm.assert_not_called()
