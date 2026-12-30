@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import { pathLabels, visibleText } from "../paths.js";
 import { useLocale } from "../LocaleProvider.jsx";
 import { api, observeTask, streamSessions } from "../transport.js";
 import { Icon } from "./Icons.jsx";
@@ -78,6 +79,7 @@ export function SessionsPage({ openQuota, token, onConnection }) {
   const quota = overview?.quota;
   const sessions = overview?.sessions || [];
   const displayed = filterSessions(sessions, filters);
+  const folders = pathLabels(displayed.map(session => session.cwd)).map(visibleText);
   const targets = bulkTargets(displayed);
   const runtime = settings?.runtime_connection;
 
@@ -185,20 +187,20 @@ export function SessionsPage({ openQuota, token, onConnection }) {
               <span>{t("Resume plan")}</span>
               <span>{t("Updated")}</span>
             </div>
-            {displayed.map((s) => (
+            {displayed.map((s, index) => (
               <div key={s.thread_id} className={`session-row ${selected === s.thread_id ? "chosen" : ""}`}>
                 <button
                   data-thread-id={s.thread_id}
                   className="session-main"
-                  aria-label={`${s.name || s.thread_id} · ${t(sessionNames[s.state]) || s.state}`}
+                  aria-label={`${s.name || s.thread_id} · ${folders[index]} · ${t(sessionNames[s.state]) || s.state}`}
                   aria-expanded={selected === s.thread_id}
                   aria-controls={selected === s.thread_id ? "session-detail" : undefined}
                   onClick={() => selected === s.thread_id ? closeSessionDetail() : setSelected(s.thread_id)}
                 >
-                  <span className="command-icon"><Icon name="terminal" /></span>
+                  <span className="command-icon"><Icon name="chat" /></span>
                   <span>
-                    <strong title={s.name || s.thread_id}>{s.name || s.thread_id.slice(0, 8)}</strong>
-                    <small title={s.cwd}>{s.cwd}</small>
+                    <strong title={s.name || s.thread_id}>{s.name?.trim() || t("Untitled session")}</strong>
+                    <small title={visibleText(s.cwd)}><Icon name="folder" size={15} /><bdi>{folders[index] || t("No project folder reported")}</bdi></small>
                   </span>
                 </button>
                 <span className="session-mode">{s.mode === "goal" ? "Goal" : t("Normal chat")}</span>
@@ -206,7 +208,7 @@ export function SessionsPage({ openQuota, token, onConnection }) {
                 <input
                   type="checkbox"
                   className="session-auto"
-                  aria-label={t("Auto-resume {value}", { value: s.name || s.thread_id })}
+                  aria-label={t("Auto-resume {value}", { value: [s.name || s.thread_id, folders[index]].filter(Boolean).join(" · ") })}
                   checked={Boolean(s.auto_resume)}
                   disabled={busy}
                   onChange={(e) => mutate({ op: "codex_session_policy", thread_id: s.thread_id, enabled: e.target.checked })}

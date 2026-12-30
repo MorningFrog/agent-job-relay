@@ -1,7 +1,8 @@
 import React, { useRef, useState } from "react";
+import { pathLabels } from "../../paths.js";
 import { useLocale } from "../../LocaleProvider.jsx";
 import { conditions, limits, prepareRule, requiredNumber, validNumber } from "./ruleForm.js";
-import { emptyPolicyForm, parseLines, policyToForm, sessionFolderLabels } from "../../insights.js";
+import { emptyPolicyForm, parseLines, policyToForm } from "../../insights.js";
 import { RuleSummary } from "./RulePreview.jsx";
 import { Icon } from "../Icons.jsx";
 import { Dialog, FolderButton, FolderPath, JumpLink, Pager, Path, Problem, QueryState, Search, useAction, useDebounced, useDesk, usePage } from "./Shared.jsx";
@@ -46,7 +47,7 @@ function ProjectScope({ form, patch }) {
   const query = useDebounced(search);
   const page = usePage("sessions", { query }, offset, 12);
   const selected = [...new Set(parseLines(form.scope_paths))];
-  const folderNames = sessionFolderLabels(selected);
+  const folderNames = pathLabels(selected);
   const picker = useRef(null);
   const [choosing, setChoosing] = useState(!selected.length);
   function remove(path) {

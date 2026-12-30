@@ -72,7 +72,7 @@ export function TaskDetail({ selected, token, detail, busy, tab, streamName, for
         </div>}
       </div>
       <div className="detail-origin">
-        <span>{t("Submitting session")} · <bdi>{submittingSession(job, t)}</bdi></span>
+        <span>{job.session && t("Submitting session") + " · "}<bdi>{submittingSession(job, t)}</bdi></span>
         {job.session && <button className="text-action" onClick={() => onShowChat(job)}>{t("Show chat tasks")}</button>}
       </div>
       {job.queue && job.status === "timeout" && !job.run?.started_at && <p className="sample-warning">{t("The queue deadline expired before the task started.")}</p>}
@@ -239,19 +239,15 @@ export function TaskDetail({ selected, token, detail, busy, tab, streamName, for
                 key={e.event_id}
               >
                 <span className="event-dot" />
-                <div>
-                  <strong>
-                    {e.kind === "monitor_alert"
-                      ? t("Monitoring rule triggered")
-                      : t(names[e.kind]) || e.kind}
-                  </strong>
-                  <small>{date(e.at)}</small>
-                  <pre>
-                    {e.kind === "monitor_alert"
-                      ? `${ruleSummary(e.payload.rule, t)}\n${JSON.stringify(e.payload.evidence, null, 2)}`
-                      : JSON.stringify(e.payload, null, 2)}
-                  </pre>
-                </div>
+                <details>
+                  <summary>
+                    <strong>{e.kind === "monitor_alert" ? t("Monitoring rule triggered") : t(names[e.kind]) || e.kind}</strong>
+                    <small>{date(e.at)}</small>
+                    <Icon name="arrow" size={16} />
+                  </summary>
+                  {e.kind === "monitor_alert" && <p>{ruleSummary(e.payload.rule, t)}</p>}
+                  <pre tabIndex={0}>{JSON.stringify(e.kind === "monitor_alert" ? e.payload.evidence : e.payload, null, 2)}</pre>
+                </details>
               </article>
             ))}
           </div>

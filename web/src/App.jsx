@@ -4,6 +4,7 @@ import React, {
   useState,
   useSyncExternalStore,
 } from "react";
+import { pathLabelMap, visibleText } from "./paths.js";
 import { useLocale } from "./LocaleProvider.jsx";
 import {
   consumePanelNavigation,
@@ -83,6 +84,7 @@ export default function App() {
   const [reviewVisited, setReviewVisited] = useState(reopenImprovements);
   const [reviewReturn, setReviewReturn] = useState(false);
   function navigate(next, fromReview = false) {
+    if (next !== page) window.scrollTo(0, 0);
     if (next === "insights") setReviewVisited(true);
     setReviewReturn(fromReview);
     setPage(next);
@@ -206,6 +208,7 @@ export default function App() {
     const current = latest.get(j.job_id);
     return current?.run_id === j.run_id && current.updated_at >= j.updated_at ? current : j;
   }).filter(job => statuses.includes(job.status)).sort(taskOrder) : jobs;
+  const folders = pathLabelMap(displayed.map(job => job.cwd));
   const registrations = new Map();
   for (const job of [...jobs, ...displayed]) {
     if (job.session) registrations.set(job.session, { session: job.session, origin: job.origin });
@@ -320,12 +323,12 @@ export default function App() {
   const storage = <StorageNotice capacity={overview?.health?.capacity} />;
   const showImprovements = page === "insights" && !!token;
   return (
-    <div className={page === "insights" ? "app improvements-active" : "app"}>
+    <div className="app">
       <aside
         className={`sidebar ${navOpen ? "expanded" : ""}`}
         aria-label={t("Workspace navigation")}
         onPointerEnter={(e) => {
-          if (page === "insights" && window.matchMedia("(max-width: 660px)").matches) return;
+          if (window.matchMedia("(max-width: 660px)").matches) return;
           if (e.pointerType === "mouse") setNavHovered(true);
         }}
         onPointerLeave={() => setNavHovered(false)}
@@ -347,9 +350,7 @@ export default function App() {
           }}
         >
           <img src="/icon.svg" alt="" />
-          <span>
-            AgentJobRelay<small>{t("Local workspace")}</small>
-          </span>
+          <span>AgentJobRelay</span>
         </a>
         <button
           className="icon-button nav-toggle"
@@ -421,11 +422,6 @@ export default function App() {
             <span className="nav-label">{t("Runtime status")}</span>
           </button>
         </nav>
-        <div className="sidebar-note">
-          <Icon name="shield" />
-          <strong>{t("Independent local execution")}</strong>
-          <p>{t("The runner monitors tasks. Tasks and rules continue when you close the browser or chat.")}</p>
-        </div>
         <footer>
           <span className={`connection-dot ${connection}`} />
           <span className="connection-text">
@@ -442,11 +438,17 @@ export default function App() {
         <button
           className="nav-backdrop"
           aria-label={t("Collapse navigation")}
+          tabIndex={-1}
           onClick={() => setNavExpanded(false)}
         />
       )}
 
-      <main>
+      <main onFocus={() => {
+        if (compact && navOpen) {
+          setNavExpanded(false);
+          setNavHovered(false);
+        }
+      }}>
         {!showImprovements && <PageHeader
           page={page}
           overview={overview}
@@ -484,15 +486,15 @@ export default function App() {
           <p role="status">{t("Loading…")}</p>
         </>}>
           <InsightsPage key={token} token={token} active={showImprovements} storage={showImprovements && storage}
-            openPage={next => { navigate(next, true); window.scrollTo(0, 0); }}
-            openJob={id => { navigate("tasks", true); choose(id); clearFilters(); window.scrollTo(0, 0); }} />
+            openPage={next => navigate(next, true)}
+            openJob={id => { navigate("tasks", true); choose(id); clearFilters(); }} />
         </React.Suspense>}
         {page === "quota" ? (
           <QuotaPage key={token} token={token} navigate={navigate} />
         ) : page === "ai" ? (
           <AiPage openQuota={() => navigate("quota")} key={token} token={token} draft={aiDraft} setDraft={setAiDraft} idempotencyKey={aiKeyRef}
             recentWorkspaces={recentWorkspaces} jobs={jobs}
-            openJob={id => { navigate("tasks"); choose(id); clearFilters(); window.scrollTo(0, 0); }} />
+            openJob={id => { navigate("tasks"); choose(id); clearFilters(); }} />
         ) : page === "insights" ? null : page === "sessions" ? (
           <SessionsPage openQuota={() => navigate("quota")} token={token} onConnection={setSessionsConnection} />
         ) : page === "runtime" ? (
@@ -537,7 +539,8 @@ export default function App() {
                     <Icon name="search" />
                     <input
                       aria-label={t("Search tasks")}
-                      placeholder={t("Search tasks, commands, directories or session IDs…")}
+                      placeholder={compact ? t("Search tasks") : t("Search tasks, commands, directories or session IDs…")}
+                      title={t("Search tasks, commands, directories or session IDs…")}
                       value={filter}
                       onChange={(e) => setFilter(e.target.value)}
                     />
@@ -610,7 +613,7 @@ export default function App() {
                           aria-controls={
                             selected === j.job_id ? "task-detail" : undefined
                           }
-                          aria-label={`${taskTitle(j, t)} · ${taskType(j, t)} · ${t(names[j.status]) || j.status} · ${submittingSession(j, t)}${queueHint(j, t) ? " · " + queueHint(j, t) : ""}`}
+                          aria-label={`${taskTitle(j, t)} · ${taskType(j, t)} · ${t(names[j.status]) || j.status}${j.cwd ? " · " + visibleText(j.cwd) : ""} · ${submittingSession(j, t)}${queueHint(j, t) ? " · " + queueHint(j, t) : ""}`}
                           onClick={() =>
                             compact && selected === j.job_id
                               ? closeDetail()
@@ -625,9 +628,12 @@ export default function App() {
                               <strong title={taskTitle(j, t)}>{taskTitle(j, t)}</strong>
                               {j.command_kind === "remote" && <small title={command(j, t)}>{command(j, t)}</small>}
                               {queueHint(j, t) && <small className="queue-reason">{queueHint(j, t)}</small>}
-                              <small title={j.cwd}>{j.cwd}</small>
-                              {!grouped && <small className="task-origin" title={submittingSession(j, t)}><bdi>{submittingSession(j, t)}</bdi></small>}
-                              <span className="task-meta"><span className="task-type">{taskType(j, t)}</span><code>{j.job_id.slice(0, 8)}</code></span>
+                              <span className="task-meta">
+                                {j.cwd && <small title={visibleText(j.cwd)}><bdi>{visibleText(folders.get(j.cwd))}</bdi></small>}
+                                <small>{taskType(j, t)}</small>
+                                <code title={j.job_id}>{j.job_id.slice(0, 8)}</code>
+                              </span>
+                              {!grouped && j.session && <small className="task-origin" title={submittingSession(j, t)}><bdi>{submittingSession(j, t)}</bdi></small>}
                             </span>
                           </span>
                           {j.cancel_requested && !terminal.has(j.status) ? <span className="badge">{t("Stop requested")}</span> : <Badge status={j.status} />}

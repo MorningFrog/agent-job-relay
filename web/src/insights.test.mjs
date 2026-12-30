@@ -11,8 +11,8 @@ import {
   proposalCountLabel,
   proposalStatusLabel,
   selectableForDispatch,
-  sessionFolderLabels,
 } from "./insights.js";
+import { pathLabels } from "./paths.js";
 import { prepareRule } from "./components/improvements/ruleForm.js";
 import { translator } from "./i18n.js";
 
@@ -114,7 +114,7 @@ test("edit review and change history agree on which groups write originals", asy
 test("session labels stay short and distinguish matching project names on the same page", () => {
   const paths = ["/work/one/api", "/work/two/api", "/work/one/api", "/work/site",
     "C:\\work\\demo", "D:\\work\\demo", "/", "", "/work/app", "/archive/work/app"];
-  const names = sessionFolderLabels(paths);
+  const names = pathLabels(paths);
   assert.deepEqual(names.slice(0, 4), ["one/api", "two/api", "one/api", "site"]);
   assert.notEqual(names[4], names[5]);
   assert.equal(names[6], "/");

@@ -1,6 +1,6 @@
 import React from "react";
+import { pathLabels } from "../../paths.js";
 import { useLocale } from "../../LocaleProvider.jsx";
-import { sessionFolderLabels } from "../../insights.js";
 import { Icon } from "../Icons.jsx";
 import { Path, visibleText } from "./Shared.jsx";
 
@@ -51,7 +51,7 @@ function Failures({ rows }) {
 
 function Files({ rows }) {
   const { t } = useLocale();
-  const labels = sessionFolderLabels(rows.map(([path]) => path));
+  const labels = pathLabels(rows.map(([path]) => path));
   return <Group icon="folder" label={t("File activity")} count={rows.length === 1 ? t("1 file") : t("{count} files", { count: rows.length })}>
     {rows.map(([path, count], i) => <Activity key={path} name={labels[i]} count={count}>
       <Path path={path} />
@@ -101,7 +101,7 @@ export function Summary({ row }) {
         {jobs.failed_samples?.map((job, i) => <div key={i} className="rv-excerpt"><strong>{job.title}</strong><p>{job.detail}</p></div>)}
       </Group>}
       <Group icon="info" label={t("Full summary data and identifiers")}>
-        <pre>{JSON.stringify({ thread_id: row.thread_id, cwd: row.cwd, trigger_reasons: row.trigger_reasons, metrics: m, digest: d }, null, 2)}</pre>
+        <pre tabIndex={0}>{JSON.stringify({ thread_id: row.thread_id, cwd: row.cwd, trigger_reasons: row.trigger_reasons, metrics: m, digest: d }, null, 2)}</pre>
       </Group>
     </div>
   </div>;

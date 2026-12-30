@@ -1,11 +1,11 @@
 .budget-panel form {
   margin-top: 9px;
   padding: 12px;
-  border: 1px solid #e4e5ef;
+  border: 1px solid var(--line);
   border-radius: 9px;
   background: #fafafe;
   color: #505970;
-  font-size: 12px;
+  font-size: var(--meta);
   font-variant-numeric: tabular-nums;
   container-type: inline-size;
 }
@@ -14,7 +14,7 @@
 .budget-panel table { border-collapse: collapse; width: 100%; table-layout: fixed; font-size: inherit; }
 .budget-panel td, .budget-panel th { text-align: right; padding: 8px 0 8px 8px; }
 .budget-panel th { font-weight: 500; overflow-wrap: anywhere; }
-.budget-panel thead th { font-size: 11px; color: #636b85; }
+.budget-panel thead th { font-size: var(--meta); color: var(--muted); }
 .budget-panel tbody tr { border-top: 1px solid #e7e8f0; }
 .budget-panel th:first-child { width: 43%; text-align: left; padding-left: 0; }
 .budget-panel th button { display: block; padding: 0; }
@@ -23,10 +23,10 @@
 .budget-track span { display: block; height: 100%; border-radius: inherit; background: #7964cf; }
 .budget-panel td input { width: 66px; text-align: right; padding: 5px; font: inherit; }
 .budget-add { margin: 8px 0; }
-.budget-add input { flex: 1 1 144px; padding: 7px; font-size: 12px; }
-.budget-panel p { font-size: 11px; line-height: 1.5; margin: 8px 0 0; overflow-wrap: anywhere; }
+.budget-add input { flex: 1 1 144px; padding: 7px; font-size: var(--meta); }
+.budget-panel p { font-size: var(--meta); line-height: 1.5; margin: 8px 0 0; overflow-wrap: anywhere; }
 .task-title small.queue-reason { color: #675592; white-space: normal; overflow-wrap: anywhere; }
 @container (max-width: 340px) {
   .budget-panel th:first-child { width: 40%; }
-  .budget-panel th, .budget-panel td { font-size: 11px; padding-left: 4px; }
+  .budget-panel th, .budget-panel td { font-size: var(--meta); padding-left: 4px; }
 }

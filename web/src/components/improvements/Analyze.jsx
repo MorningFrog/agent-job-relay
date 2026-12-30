@@ -1,6 +1,7 @@
 import React, { useId, useRef, useState } from "react";
+import { pathLabels } from "../../paths.js";
 import { useLocale } from "../../LocaleProvider.jsx";
-import { digestStatusLabel, sessionFolderLabels } from "../../insights.js";
+import { digestStatusLabel } from "../../insights.js";
 import { api } from "../../transport.js";
 import { Icon } from "../Icons.jsx";
 import { Back, Empty, Fact, Loading, Pager, Problem, QueryState, Search, Time, focusSection, send, useAction, useDebounced, useDesk, useFocusAfterRender, usePage, visibleText } from "./Shared.jsx";
@@ -43,7 +44,7 @@ function SessionList({ view, update, select, action }) {
     reload.run(() => api({ op: "codex_session_refresh" }, token), () => setFeedback(true));
   }
   const rows = page.data?.items || [];
-  const projects = sessionFolderLabels(rows.map(row => row.cwd));
+  const projects = pathLabels(rows.map(row => row.cwd));
   const connected = workspace.codex_connected;
   const setSearch = value => update({ search: value, offset: 0 });
   return <section className="rv-session-list rv-stack">

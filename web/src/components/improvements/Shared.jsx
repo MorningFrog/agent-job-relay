@@ -1,7 +1,7 @@
 import React, { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { pathLabels, visibleText } from "../../paths.js";
 import { useLocale } from "../../LocaleProvider.jsx";
 import { postJson } from "../../transport.js";
-import { sessionFolderLabels } from "../../insights.js";
 import { Icon } from "../Icons.jsx";
 
 export const Desk = createContext(null);
@@ -213,11 +213,7 @@ export function Search({ value, onChange, label }) {
   </div>;
 }
 
-// Show directional overrides literally so text and file names read in their
-// stored order. Keep genuine right-to-left language text as written.
-export function visibleText(value) {
-  return value?.replace(/[\u202a-\u202e\u2066-\u2069]/g, ch => "\\u" + ch.codePointAt(0).toString(16));
-}
+export { visibleText };
 
 // A Codex title can be the entire initial request. Keep the actions in view
 // and offer the full text only when it actually wraps past the line limit.
@@ -261,7 +257,7 @@ export function Path({ path }) {
   return <bdi className="rv-path" dir="ltr">{visibleText(path)}</bdi>;
 }
 
-export function FolderPath({ path, name = sessionFolderLabels([path])[0] }) {
+export function FolderPath({ path, name = pathLabels([path])[0] }) {
   const { t } = useLocale();
   if (!name || name === path) return <Path path={path} />;
   return <details className="rv-location">

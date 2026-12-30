@@ -1,6 +1,7 @@
 import React from "react";
+import { pathLabels } from "../../paths.js";
 import { useLocale } from "../../LocaleProvider.jsx";
-import { formatBytesCompact, formatDurationCompact, sessionFolderLabels } from "../../insights.js";
+import { formatBytesCompact, formatDurationCompact } from "../../insights.js";
 import { toolName } from "../../ai.js";
 import { Fact, FolderPath, Loading, Path, Paths, QueryState, useData, useDebounced } from "./Shared.jsx";
 
@@ -39,7 +40,7 @@ function MatchingSessions({ rule }) {
   if (key !== stable || match.loading) return <Loading>{t("Checking recent sessions…")}</Loading>;
   if (match.error) return <QueryState query={match} />;
   if (!rows.length) return <span className="rv-warning">{t("No recent matches. The rule will wait for a session in scope.")}</span>;
-  const folders = sessionFolderLabels(rows.map(session => session.cwd));
+  const folders = pathLabels(rows.map(session => session.cwd));
   return <details className="rv-matches">
     <summary>{t("Recent matches · {count}", { count: rows.length })}</summary>
     <ul>

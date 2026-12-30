@@ -2,9 +2,9 @@
   display: grid;
   gap: 12px;
   padding: 16px;
-  background: #f8f9fc;
-  color: #282d40;
-  font-size: 12px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: var(--meta);
 }
 .feedback-card {
   min-width: 0;
@@ -22,7 +22,7 @@
 }
 .feedback-heading h3 {
   margin-right: auto;
-  font-size: 14px;
+  font-size: var(--body);
   font-weight: 650;
 }
 .feedback-icon {
@@ -31,7 +31,7 @@
   flex: 0 0 30px;
   height: 30px;
   border-radius: 8px;
-  color: #5d4ab8;
+  color: var(--accent);
   background: #eeebfb;
 }
 .feedback-badge {
@@ -40,7 +40,7 @@
   padding: 3px 7px;
   color: #514579;
   background: #f1eef9;
-  font-size: 11px;
+  font-size: var(--meta);
   font-weight: 600;
 }
 .feedback-badge.success {
@@ -76,17 +76,17 @@
   display: block;
 }
 .feedback-next span {
-  font-size: 11px;
+  font-size: var(--meta);
 }
 .feedback-next strong {
-  font-size: 14px;
+  font-size: var(--body);
   font-weight: 650;
 }
 .feedback-muted {
-  color: #586176;
+  color: var(--muted);
 }
 .feedback-agent {
-  font-size: 11px;
+  font-size: var(--meta);
 }
 .feedback-facts {
   display: flex;
@@ -100,7 +100,7 @@
   gap: 6px;
 }
 .feedback-facts dt {
-  color: #586176;
+  color: var(--muted);
 }
 .feedback-facts dd {
   margin: 0;
@@ -124,7 +124,7 @@
   color: #774813;
 }
 .feedback-signal p {
-  font-size: 11px;
+  font-size: var(--meta);
 }
 .feedback-actions {
   display: flex;
@@ -177,7 +177,7 @@
 .feedback-count {
   margin-inline-start: auto;
   color: #596379;
-  font-size: 11px;
+  font-size: var(--meta);
   font-variant-numeric: tabular-nums;
 }
 .feedback-disclosure-body {
@@ -211,12 +211,12 @@
 }
 .feedback-row code {
   display: block;
-  color: #586176;
-  font-size: 11px;
+  color: var(--muted);
+  font-size: var(--meta);
 }
 .feedback-rule-meta {
-  color: #586176;
-  font-size: 11px;
+  color: var(--muted);
+  font-size: var(--meta);
 }
 .feedback-problem {
   padding: 8px 10px;
