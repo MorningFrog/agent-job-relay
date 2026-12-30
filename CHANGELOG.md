@@ -4,6 +4,8 @@ All notable changes to AgentJobRelay are documented in this file. The format fol
 
 ## [Unreleased]
 
+## 0.8.0 (2026-12-30)
+
 ### Changed
 
 - **Doc and skill improvements** replaces Workflow insights. Choose one Codex session, preview AI input, review suggestions and authorize edits by folder. Check line changes before merging an independent Git copy.
