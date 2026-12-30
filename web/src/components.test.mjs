@@ -823,3 +823,23 @@ test("merge lines retain Markdown content and the correct source or destination 
   assert.equal(large.added, 8000);
   assert.equal(large.rows.map(r => r.text).join("\n").match(/long/g).length, 8000);
 });
+
+test("summary previews distinguish files and put command clues before setup details without changing the saved evidence", async () => {
+  const { Summary } = await server.ssrLoadModule("/src/components/improvements/Summary.jsx");
+  const prefix = '/bin/bash -lc export TMPDIR="$PWD/.tmp"; cargo test';
+  const row = { digest: {
+    failure_clusters: [{ command_prefix: prefix, count: 3, last_exit_code: 101 },
+      { command_prefix: "echo 'export VAR=value; keep this'", count: 1 }],
+    top_file_churn: [["/app/src/index.js", 2], ["/app/test/index.js", 1], ["C:\\project\\api\\model.ts", 1]],
+  } };
+  const html = renderToStaticMarkup(React.createElement(Summary, { row }));
+  const labels = Array.from(html.matchAll(/<summary[^>]*>(.*?)<\/summary>/gs), m => m[1].replace(/<[^>]*>/g, ""));
+  assert.ok(labels.some(s => s.includes("cargo test") && !s.includes("TMPDIR") && s.includes("3")));
+  assert.ok(labels.some(s => s.includes("export VAR=value; keep this")));
+  for (const file of ["src/index.js", "test/index.js", "model.ts"]) {
+    assert.ok(labels.some(s => s.includes(file) && !s.includes("/app/") && !s.includes("project")));
+  }
+  assert.ok(html.includes(prefix.replaceAll('"', "&quot;")));
+  assert.match(html, /101/);
+  for (const [path] of row.digest.top_file_churn) assert.ok(html.includes(path));
+});

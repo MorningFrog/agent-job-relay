@@ -4,6 +4,7 @@ import { analysisReasons, digestStatusLabel, proposalStatusLabel } from "../../i
 import { toolName } from "../../ai.js";
 import { Icon } from "../Icons.jsx";
 import { Badge, Dialog, Fact, FolderPath, JumpLink, Loading, Path, Problem, QueryState, SessionTitle, Time, useAction, useData, useDesk, visibleText } from "./Shared.jsx";
+import { Summary } from "./Summary.jsx";
 import { DirectoryChoices } from "./Directories.jsx";
 import { ModelPicker, ModelRecovery, useModel } from "./Model.jsx";
 
@@ -15,62 +16,6 @@ export function SessionIdentity({ row, compact = false, showFolder = true }) {
       <Time value={row.created_at || row.updated_at} />
     </div>
     {showFolder && (row.cwd ? compact ? <FolderPath path={row.cwd} /> : <Path path={row.cwd} /> : <span className="rv-warning">{t("No project folder reported")}</span>)}
-  </div>;
-}
-
-export function Summary({ row }) {
-  const { t, date } = useLocale();
-  const { digest: d = {}, metrics: m = {} } = row;
-  const failures = d.failure_clusters || [];
-  const user = d.user_messages || [], agent = d.agent_messages || [];
-  const files = d.top_file_churn || [];
-  const jobs = d.relay_jobs;
-  const matches = d.steering_matches || [];
-  const excerpts = [
-    ...user.map(msg => ({ ...msg, speaker: t("You") })),
-    ...agent.map(msg => ({ ...msg, speaker: "Codex" })),
-  ].sort((a, b) => a.at_ms - b.at_ms);
-  return <div className="rv-stack tight rv-summary">
-    <p className="rv-muted">{m.since
-      ? t("Since {date} · New events {count}", { date: date(m.since), count: m.new_items ?? 0 })
-      : t("Recent activity ({count})", { count: m.new_items ?? 0 })}
-      {m.new_turns > 0 && " · " + (m.new_turns === 1 ? t("1 new turn") : t("{count} new turns", { count: m.new_turns }))}
-    </p>
-    {m.truncated && <p className="rv-warning">{t("Some activity falls outside the reading limit. This summary covers only part of the session.")}</p>}
-    {failures.length > 0 && <div className="rv-stack tight">
-      <strong>{t("Commands that failed")}</strong>
-      {failures.map((f, i) => <div key={i} className="rv-row">
-        <Badge tone="warning">{f.count === 1 ? t("1 failure") : t("{count} failures", { count: f.count })}</Badge><code>{f.command_prefix}</code>
-      </div>)}
-    </div>}
-    {!!user.length && <div>
-      <strong>{t("Latest saved request")}</strong>
-      <blockquote>{user.at(-1).excerpt}</blockquote>
-    </div>}
-    {excerpts.length > 0 ? <details>
-      <summary>{t("Read session excerpts ({count})", { count: excerpts.length })}</summary>
-      {excerpts.map((x, i) => <div className="rv-excerpt" key={i}>
-        <strong>{x.speaker}</strong> <span className="rv-muted">{x.at_ms ? date(x.at_ms) : ""}</span>
-        <blockquote>{x.excerpt}</blockquote>
-      </div>)}
-    </details> : <p className="rv-muted">{t("No message text was available. Commands and file activity can still inform suggestions.")}</p>}
-    {matches.length > 0 && <details>
-      <summary>{t("Messages matching keywords ({count})", { count: matches.length })}</summary>
-      {matches.map((x, i) => <div key={i}><span>{x.patterns?.join(" · ")}</span><blockquote>{x.excerpt}</blockquote></div>)}
-    </details>}
-    {!!files.length && <details>
-      <summary>{t("File activity ({count})", { count: files.length })}</summary>
-      {files.map(([file, count], i) => <p key={i}><Path path={file} /> × {count}</p>)}
-    </details>}
-    {jobs && (jobs.completed > 0 || jobs.failed > 0 || jobs.active > 0) && <details>
-      <summary>{t("Relay tasks in this folder and its subfolders")}</summary>
-      <p>{t("{completed} completed · {failed} failed · {active} active", jobs)}</p>
-      {jobs.failed_samples?.map((job, i) => <p key={i}>{job.title} {job.detail}</p>)}
-    </details>}
-    <details>
-      <summary>{t("Full summary data and identifiers")}</summary>
-      <pre>{JSON.stringify({ thread_id: row.thread_id, cwd: row.cwd, trigger_reasons: row.trigger_reasons, metrics: m, digest: d }, null, 2)}</pre>
-    </details>
   </div>;
 }
 
@@ -368,22 +313,28 @@ export function AnalysisCard({ row, expanded = false, summaryFirst = false, prev
       {!expanded && <button type="button" className="rv-link" onClick={() => show(SummaryDialog, { id: row.id })}>
         {finished || running || pending ? t("Analysis details") : t("View local summary")}
       </button>}
-      {!running && !pending && (expanded || !finished) && <>
-        <button type="button" className={finished ? "rv-link" : expanded ? "button primary" : "button"} onClick={() => show(AnalysisReview, { row, previous })}>
-          {finished ? t("Analyze again…") : failed || skipped ? t("Review and try AI analysis…") : expanded ? t("Generate suggestions with AI…") : t("Analyze this summary…")}
+      {!running && !pending && (expanded ? finished : !finished) && (
+        <button type="button" className={finished ? "rv-link" : "button"} onClick={() => show(AnalysisReview, { row, previous })}>
+          {finished ? t("Analyze again…") : failed || skipped ? t("Review and try AI analysis…") : t("Analyze this summary…")}
         </button>
-        {expanded && !finished && <span className="rv-muted">{t("Review first. May use quota.")}</span>}
-      </>}
+      )}
     </div>
   </article>;
 }
 
 export function SummaryDialog({ id, previous, summaryFirst = false }) {
   const { t } = useLocale();
-  const { jump } = useDesk();
+  const { jump, show } = useDesk();
   const result = useData({ op: "browse", page: { section: "analyses", id }, limit: 1 });
   const row = result.data?.items[0];
-  return <Dialog title={summaryFirst || row?.status === "created" && !row.automatic_pending ? t("Local summary") : t("Session summary and analysis")}>
+  const canAnalyze = row && !row.automatic_pending && !["distilling", "distilled"].includes(row.status);
+  return <Dialog title={summaryFirst || row?.status === "created" && !row.automatic_pending ? t("Local summary") : t("Session summary and analysis")}
+    cancelLabel={t("Done")} footer={canAnalyze && <>
+      <span className="rv-confirm-meta">{t("Review first. May use quota.")}</span>
+      <button className="button primary" type="button" onClick={() => show(AnalysisReview, { row, previous })}>
+        {row.status === "created" ? t("Generate suggestions with AI…") : t("Review and try AI analysis…")}
+      </button>
+    </>}>
     <QueryState query={result} />
     {row && <AnalysisCard row={row} expanded previous={previous} summaryFirst={summaryFirst} />}
     {result.data && !row && <div className="rv-note warn">
