@@ -75,7 +75,7 @@ function ChatGroup({ group, selected, closeDetail, revealInactive, selection, bu
         <span aria-hidden={open}>{t("Show inactive ({count})", { count: inactive })}</span>
         <span aria-hidden={!open}>{t("Hide inactive ({count})", { count: inactive })}</span>
       </button>}
-      {selectable.length > 0 && <button className="text-action" disabled={busy} onClick={() => toggle(selectable)}>
+      {selectable.length > 0 && <button type="button" className="text-action group-select-toggle" disabled={busy} onClick={() => toggle(selectable)}>
         {selectable.every(j => selection.get(j.job_id) === j.run_id) ? t("Clear selection") : t("Select displayed active tasks")}
       </button>}
     </div>
@@ -95,11 +95,14 @@ export function TaskGroups({ jobs, token, grouped, setGrouped, selected, closeDe
   const chosen = selection ? selectedRuns(jobs, selection) : [];
   const busy = disabled || pending;
   function renderTask(job) {
-    return <React.Fragment key={job.job_id}>
-      {children(job, selection && eligibleSet.has(job) && <input type="checkbox" className="task-check"
-        aria-label={t("Select {title} ({id})", { title: taskTitle(job, t), id: job.job_id.slice(0, 8) })}
-        disabled={busy} checked={selection.get(job.job_id) === job.run_id} onChange={() => toggle([job])} />)}
-    </React.Fragment>;
+    const check = !selection ? null : eligibleSet.has(job) ? (
+      <label className="task-check-cell">
+        <input type="checkbox" className="task-check"
+          aria-label={t("Select {title} ({id})", { title: taskTitle(job, t), id: job.job_id.slice(0, 8) })}
+          disabled={busy} checked={selection.get(job.job_id) === job.run_id} onChange={() => toggle([job])} />
+      </label>
+    ) : <span className="task-check-spacer" aria-hidden="true" />;
+    return <React.Fragment key={job.job_id}>{children(job, check)}</React.Fragment>;
   }
   function toggle(runs) {
     const next = toggleRuns(chosen, runs);
@@ -124,18 +127,23 @@ export function TaskGroups({ jobs, token, grouped, setGrouped, selected, closeDe
     <>
       <div className="task-actions">
         <label><input type="checkbox" checked={grouped} onChange={e => setGrouped(e.target.checked)} />{t("Group by chat")}</label>
-        {selection ? <>
-          {!grouped && eligible.length > 0 && <button className="text-action" disabled={busy} onClick={() => toggle(eligible)}>
+        {!selection && eligible.length > 0 &&
+          <button type="button" className="text-action select-trigger" disabled={busy} onClick={() => { setSelection(new Map()); setOverLimit(false); setNotice(null); }}>{t("Select tasks")}</button>}
+      </div>
+      {selection && <div className="selection-bar" role="region" aria-label={t("Select tasks")}>
+        <div className="selection-summary">
+          <span className="selection-count">{t("{count} of {limit} selected", { count: chosen.length, limit: stopLimit })}</span>
+          {!grouped && eligible.length > 0 && <button type="button" className="text-action selection-toggle" disabled={busy} onClick={() => toggle(eligible)}>
             {chosen.length === eligible.length ? t("Clear selection") : t("Select displayed active tasks")}
           </button>}
-          <span>{t("{count} of {limit} selected", { count: chosen.length, limit: stopLimit })}</span>
-          <button className="text-action" disabled={pending} onClick={() => setSelection(null)}>{t("Cancel")}</button>
-          <button className="button danger" disabled={!chosen.length || busy} onClick={() => setReview(chosen)}>
-            {t("Review stop ({count})", { count: chosen.length })}
+        </div>
+        <div className="selection-controls">
+          <button type="button" className="button" disabled={pending} onClick={() => setSelection(null)}>{t("Cancel")}</button>
+          <button type="button" className="button danger" disabled={!chosen.length || busy} onClick={() => setReview(chosen)}>
+            <Icon name="stop" size={13} />{t("Review stop ({count})", { count: chosen.length })}
           </button>
-        </> : eligible.length > 0 &&
-          <button className="text-action" disabled={busy} onClick={() => { setSelection(new Map()); setOverLimit(false); setNotice(null); }}>{t("Select tasks")}</button>}
-      </div>
+        </div>
+      </div>}
       {selection && overLimit && <div className="batch-notice" role="alert">{t("Select at most {limit} runs. Narrow the filters or choose fewer tasks.", { limit: stopLimit })}</div>}
       {notice && <div className="batch-notice" role="status">
         {notice.error ? <span>{formatError(notice.error)} {t("Check the selected runs before trying again.")}</span> :
@@ -143,7 +151,7 @@ export function TaskGroups({ jobs, token, grouped, setGrouped, selected, closeDe
         <button className="icon-button" aria-label={t("Dismiss message")} onClick={() => setNotice(null)}><Icon name="close" size={13} /></button>
       </div>}
       {review && <StopReview jobs={review} busy={pending} onCancel={() => setReview(null)} onConfirm={stop} />}
-      <div className="task-table">
+      <div className={`task-table ${selection ? "selecting" : ""}`}>
         <div className="table-heading">
           <span>{t("Task / Working directory")}</span>
           <span>{t("Status")}</span>
