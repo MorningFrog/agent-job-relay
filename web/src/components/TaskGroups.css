@@ -25,6 +25,8 @@
 .task-item .task-row.chosen{background:transparent;box-shadow:none}
 .task-item:has(.task-row.chosen){background:#f6f4ff;box-shadow:inset 3px 0 #8072d9}
 .task-item:has(.task-check:checked){background:#f1edff;box-shadow:inset 3px 0 var(--primary)}
+.task-item:has(.task-row.chosen):has(+ .detail){border-bottom:0;padding-bottom:1px;box-shadow:inset 3px 0 #8072d9,inset 0 -1px 0 #edf0f5}
+.task-item:has(.task-check:checked):has(+ .detail){border-bottom:0;padding-bottom:1px;box-shadow:inset 3px 0 var(--primary),inset 0 -1px 0 #edf0f5}
 .task-item:has(.task-check-spacer){background:#fcfcfd}
 .task-item:has(.task-check-spacer) .task-row{opacity:.72}
 .task-check-cell,.task-check-spacer{display:flex;flex-direction:row;align-items:center;justify-content:center;flex-shrink:0;width:calc(var(--panel-inset) + 26px);padding:0 6px 0 var(--panel-inset);margin:0;cursor:pointer}
