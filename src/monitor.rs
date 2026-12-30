@@ -249,7 +249,7 @@ pub(crate) fn stop_tx(
     }
     Ok(())
 }
-fn silence_job_tx(db: &Connection, job: &str) -> Result<()> {
+pub(crate) fn silence_job_tx(db: &Connection, job: &str) -> Result<()> {
     let t = now();
     let detail = "task stopped without notifying session";
     db.execute(
@@ -387,6 +387,7 @@ impl Store {
                 if let Some(snapshot) = crate::archive::load(&tx, &id)? {
                     let mut value = snapshot.inspection()?;
                     value["goal_wait"] = json!(crate::goal_wait::summary_for_job(&tx, &id)?);
+                    value["downstream"] = json!(crate::chain::downstream(&tx, &id)?);
                     value["sampled_at"] = json!(now());
                     value["feedback"] = crate::feedback::summarize(&tx, &value)?;
                     crate::notifications::context(&mut value);
@@ -398,7 +399,7 @@ impl Store {
                 let stop=tx.query_row("SELECT grace_seconds,reason,at FROM stop_requests WHERE job_id=?",[&id],|r|Ok(json!({"grace_seconds":r.get::<_,u32>(0)?,"reason":r.get::<_,String>(1)?,"at":r.get::<_,i64>(2)?}))).optional()?.unwrap_or(Value::Null);
                 let mut q=tx.prepare("SELECT seq,id,job_id,run_id,kind,at,payload FROM events WHERE job_id=? ORDER BY seq DESC LIMIT 30")?;
                 let events=q.query_map([&id],|r|Ok(Event{seq:r.get(0)?,event_id:r.get(1)?,job_id:r.get(2)?,run_id:r.get(3)?,kind:r.get(4)?,at:r.get(5)?,payload:serde_json::from_str(&r.get::<_,String>(6)?).map_err(|e|rusqlite::Error::FromSqlConversionFailure(6,rusqlite::types::Type::Text,Box::new(e)))?}))?.collect::<rusqlite::Result<Vec<_>>>()?;
-                let mut value = json!({"job":j,"goal_wait":crate::goal_wait::summary_for_job(&tx,&id)?,"observation":observation,"rules":rules(&tx,&id)?,"stop":stop,"events":events,"deliveries":crate::delivery::page(&tx,Some(&id),0,20)?,"sampled_at":now()});
+                let mut value = json!({"job":j,"goal_wait":crate::goal_wait::summary_for_job(&tx,&id)?,"downstream":crate::chain::downstream(&tx,&id)?,"observation":observation,"rules":rules(&tx,&id)?,"stop":stop,"events":events,"deliveries":crate::delivery::page(&tx,Some(&id),0,20)?,"sampled_at":now()});
                 value["notifications"] = crate::notifications::read(&tx, &id)?;
                 value["feedback"] = crate::feedback::summarize(&tx, &value)?;
                 crate::notifications::context(&mut value);
@@ -674,6 +675,37 @@ pub fn human(value: &Value) -> String {
         if job["reconnecting"] == true {
             lines.push("Reconnecting to the original run".into());
         }
+        if let Some(chain) = job.get("chain").filter(|c| c.is_object()) {
+            let mut line = format!(
+                "Chain: after {} (on {} · {} · depth {})",
+                chain["after_job_id"].as_str().unwrap_or(""),
+                chain["on"].as_str().unwrap_or("completed"),
+                chain["state"].as_str().unwrap_or(""),
+                chain["depth"].as_u64().unwrap_or(1)
+            );
+            if let Some(root) = chain.get("root_cause").filter(|r| r.is_object()) {
+                line.push_str(&format!(
+                    " · root cause {} {}",
+                    root["job_id"].as_str().unwrap_or(""),
+                    root["status"].as_str().unwrap_or("")
+                ));
+            }
+            lines.push(line);
+        }
+        if let Some(children) = value["downstream"].as_array().filter(|a| !a.is_empty()) {
+            let summary: Vec<String> = children
+                .iter()
+                .map(|c| {
+                    format!(
+                        "{} ({} · on {})",
+                        c["job_id"].as_str().unwrap_or(""),
+                        c["state"].as_str().unwrap_or(""),
+                        c["on"].as_str().unwrap_or("completed")
+                    )
+                })
+                .collect();
+            lines.push(format!("Downstream: {}", summary.join(", ")));
+        }
         lines.push(format!("Stop: {}", value["stop"]));
         lines.push(format!("Notifications: {}", value["notifications"]));
         if let Some(status) = value["feedback"]["status"].as_str() {
@@ -756,6 +788,7 @@ pub(crate) fn summary(job: Job) -> Value {
     json!({
         "job_id": job.job_id, "title": job.title, "session": job.session, "origin": job.origin,
         "run_id": job.run_id, "sequence": job.sequence, "queue": job.queue, "scheduling":job.scheduling, "reconnecting":job.reconnecting, "status": job.status,
+        "chain": job.chain, "notify_terminal": job.notify_terminal,
         "created_at": job.created_at, "updated_at": job.updated_at,
         "cancel_requested": job.cancel_requested, "exit_code": job.exit_code,
         "task_type": job.task_type(), "observation_only": job.command.observation_only(),

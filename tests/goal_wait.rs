@@ -295,6 +295,8 @@ impl Fixture {
     fn spec(&self, key: &str) -> StartSpec {
         StartSpec {
             background_server: false,
+            after: None,
+            notify_terminal: true,
             title: None,
             command: CommandSpec::Exec {
                 program: "true".into(),
@@ -3829,6 +3831,95 @@ async fn queued_goal_members_keep_original_consent_budget_and_wait_for_terminal_
     let last = f.store.status(last.into()).await.unwrap();
     assert_eq!(last.status, JobState::Timeout);
     assert!(last.run.started_at.is_none());
+}
+
+#[tokio::test]
+async fn goal_wait_chained_batch_merges_single_delivery_even_with_silent_members_and_root_cause() {
+    use agent_job_relay::chain::{AfterSpec, LinkState, Trigger};
+    let f = Fixture::new().await;
+    let wait = f.prepare().await;
+    let mut a = f.spec("gw-chain-a");
+    a.notify_terminal = false;
+    let mut b = f.spec("gw-chain-b");
+    b.notify_terminal = false;
+    b.after = Some(AfterSpec::batch_key(
+        "gw-chain-a".into(),
+        Trigger::Completed,
+    ));
+    let mut c = f.spec("gw-chain-c");
+    // Even if every member sets notify_terminal=false, Goal wait still emits one merged delivery.
+    c.notify_terminal = false;
+    c.after = Some(AfterSpec::batch_key(
+        "gw-chain-b".into(),
+        Trigger::Completed,
+    ));
+
+    let submitted =
+        agent_job_relay::batch::submit_for_goal(&f.store, vec![a, b, c], Some(wait.clone()))
+            .await
+            .unwrap();
+    assert_eq!(submitted["accepted"], 3, "{submitted}");
+    assert_eq!(f.pause_and_confirm(&wait).await["status"], "waiting");
+
+    let a_id = submitted["results"][0]["result"]["job"]["job_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let b_id = submitted["results"][1]["result"]["job"]["job_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let c_id = submitted["results"][2]["result"]["job"]["job_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+
+    // Failing A atomically skips B and C, making all 3 Goal wait members terminal in one transaction.
+    f.store
+        .finish(
+            a_id.clone(),
+            "failed",
+            Some(4),
+            None,
+            "remote training exited".into(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        f.store.status(b_id).await.unwrap().chain.unwrap().state,
+        LinkState::Skipped
+    );
+    let c_job = f.store.status(c_id.clone()).await.unwrap();
+    assert_eq!(c_job.status, JobState::Cancelled);
+    assert_eq!(
+        c_job
+            .chain
+            .as_ref()
+            .unwrap()
+            .root_cause
+            .as_ref()
+            .unwrap()
+            .job_id,
+        a_id
+    );
+
+    goal_wait::progress(&f.store, &wait).await.unwrap();
+    assert_eq!(f.controller.read().await.unwrap().unwrap().status, "active");
+
+    let claim = f.store.claim().await.unwrap().unwrap();
+    assert_eq!(claim.session.key, f.session);
+    assert_eq!(claim.event["action"], "report_results");
+    let results = claim.event["results"].as_array().unwrap();
+    assert_eq!(results.len(), 3, "{results:?}");
+    let leaf = results.iter().find(|r| r["job_id"] == c_id).unwrap();
+    assert_eq!(leaf["chain_state"], "skipped");
+    assert_eq!(leaf["root_cause"]["job_id"], a_id);
+    assert_eq!(leaf["root_cause"]["status"], "failed");
+    assert_eq!(leaf["root_cause"]["exit_code"], 4);
+    assert!(
+        f.store.claim().await.unwrap().is_none(),
+        "merged Goal wait must emit only one final delivery"
+    );
 }
 
 #[path = "goal_wait/receipts.rs"]

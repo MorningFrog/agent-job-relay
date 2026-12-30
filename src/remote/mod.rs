@@ -92,6 +92,10 @@ pub(crate) fn validate_launch(spec: &StartSpec) -> Result<()> {
         spec.session.is_none() && spec.idempotency_key.is_none(),
         "remote session/idempotency are managed by the origin; omit them"
     );
+    ensure!(
+        spec.after.is_none() && spec.notify_terminal,
+        "put chain dependencies and terminal notification settings on the outer job spec, not inside remote.intent.spec"
+    );
     let cwd = spec.cwd.to_str().unwrap_or("");
     // The remote OS resolves/canonicalizes this path before admission.
     ensure!(

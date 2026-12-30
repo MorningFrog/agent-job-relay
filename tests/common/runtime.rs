@@ -68,6 +68,8 @@ impl Rig {
     pub fn spec(&self, script: &str) -> StartSpec {
         StartSpec {
             background_server: false,
+            after: None,
+            notify_terminal: true,
             title: None,
             command: CommandSpec::Shell {
                 interpreter: "/bin/sh".into(),

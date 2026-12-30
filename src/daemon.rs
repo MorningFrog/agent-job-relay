@@ -13,6 +13,14 @@ async fn reconcile(store: &Store) -> Result<bool> {
     for job in active {
         match job.status {
             JobState::Queued => {
+                // Waiting chained jobs cannot launch or expire until upstream resolves.
+                if job
+                    .scheduling
+                    .as_ref()
+                    .is_some_and(|s| s.reason == crate::budgets::Reason::WaitingOnUpstream)
+                {
+                    continue;
+                }
                 // A full queue is read-only while waiting. The transactional
                 // claim still rechecks capacity before every real launch.
                 let expired = job.run.started_at.is_none()

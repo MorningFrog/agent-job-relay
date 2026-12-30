@@ -591,6 +591,8 @@ mod tests {
         let job = store
             .start(StartSpec {
                 background_server: false,
+                after: None,
+                notify_terminal: true,
                 title: None,
                 command: CommandSpec::Exec {
                     program: "must-not-run".into(),

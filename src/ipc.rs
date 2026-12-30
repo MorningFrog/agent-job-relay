@@ -787,6 +787,8 @@ pub async fn dispatch(store: &Store, req: Request) -> Result<Value> {
             value["remote_alert_feedback"] = json!(true);
             value["batch_submission"] = json!(true);
             value["batch_stop"] = json!(true);
+            value["job_chaining"] = json!(true);
+            value["max_chain_depth"] = json!(crate::chain::MAX_DEPTH);
             value["goal_waiting"] = json!(true);
             value["goal_wait_host_pause"] = json!(true);
             value["goal_wait_feedback"] = json!(true);

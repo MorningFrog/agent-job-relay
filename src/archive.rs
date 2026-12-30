@@ -188,12 +188,15 @@ pub(crate) fn load(db: &Connection, job: &str) -> Result<Option<Snapshot>> {
                         "archive queue policy disagrees with its Job"
                     );
                     if let Some(queue) = &snapshot.job.queue {
+                        let base = snapshot
+                            .job
+                            .chain
+                            .as_ref()
+                            .and_then(|c| c.ready_at)
+                            .unwrap_or(snapshot.job.created_at);
                         ensure!(
                             queue.expires_at
-                                == snapshot
-                                    .job
-                                    .created_at
-                                    .saturating_add((queue.timeout_seconds * 1000) as i64),
+                                == base.saturating_add((queue.timeout_seconds * 1000) as i64),
                             "archive queue deadline disagrees with its admission"
                         );
                     }

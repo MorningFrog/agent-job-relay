@@ -4,6 +4,14 @@ All notable changes to AgentJobRelay are documented in this file. The format fol
 
 ## [Unreleased]
 
+### Added
+
+- Lightweight single-predecessor task chaining (`spec.after`, batch `after.key`, CLI `--after <job-id>:<run-id>` / `--after-on completed|failed|terminal`, and `spec.notify_terminal=false` / CLI `--no-notify`): chain local, remote, GitHub Actions, and AI tasks (including nested and branching chains up to depth 16) without wrapping remote commands in local shells or waking the Agent between deterministic steps. Non-matching upstream outcomes (`failed`, `cancelled`, `timeout`, `orphaned`) skip descendants atomically and propagate the originating `root_cause` through nested chains, notifications, and task details in the CLI, MCP, and Web UI.
+
+### Changed
+
+- Task databases upgrade to SQLite schema v21 to store persistent `job_chains` links across hot job archival. Finish older active runs before upgrading; earlier runtimes cannot reopen the upgraded database.
+
 ## 0.8.1 (2026-12-30)
 
 ### Added

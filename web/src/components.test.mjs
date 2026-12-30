@@ -888,3 +888,91 @@ test("stop controls offer a session notification toggle only when a bound sessio
   }), "en");
   assert.doesNotMatch(reviewUnbound, /Notify bound sessions when tasks stop/);
 });
+
+test("chained tasks display waiting-on-upstream, nested depth, root cause, and downstream links in both languages", () => {
+  const waitingJob = {
+    job_id: "job-pull-1234",
+    run_id: "run-pull-1234",
+    status: "queued",
+    created_at: Date.now(),
+    cwd: "/workspace",
+    command: { kind: "exec", program: "rsync", args: ["-a", "remote:/out", "./out"] },
+    scheduling: { scope: "local", position: 0, reason: "waiting_on_upstream" },
+    queue: { timeout_seconds: 86400, expires_at: Date.now() + 86400000, position: null },
+    run: { started_at: null },
+    chain: {
+      after_job_id: "job-remote-1234",
+      after_run_id: "run-remote-1234",
+      on: "completed",
+      depth: 1,
+      root_job_id: "job-remote-1234",
+      root_run_id: "run-remote-1234",
+      state: "waiting",
+    },
+  };
+  assert.equal(queueHint(waitingJob), "Waiting for upstream task");
+  const waitingHtml = renderToStaticMarkup(React.createElement(TaskDetail, {
+    selected: waitingJob.job_id,
+    detail: { job: waitingJob, downstream: [] },
+    tab: "output",
+    grace: 5,
+    onSelectJob: () => {},
+  }), "en");
+  assert.match(waitingHtml, /Waiting for upstream task/);
+  assert.doesNotMatch(waitingHtml, /Deadline/);
+  assert.match(waitingHtml, /Chained step \(depth 1\)/);
+  assert.match(waitingHtml, /Upstream job-remo/);
+
+  const skippedLeaf = {
+    ...waitingJob,
+    job_id: "job-eval-9999",
+    status: "cancelled",
+    scheduling: null,
+    chain: {
+      after_job_id: "job-pull-1234",
+      after_run_id: "run-pull-1234",
+      on: "completed",
+      depth: 2,
+      root_job_id: "job-remote-1234",
+      root_run_id: "run-remote-1234",
+      state: "skipped",
+      root_cause: {
+        job_id: "job-remote-1234",
+        run_id: "run-remote-1234",
+        status: "failed",
+        exit_code: 7,
+      },
+    },
+  };
+  const skippedEn = renderToStaticMarkup(React.createElement(TaskDetail, {
+    selected: skippedLeaf.job_id,
+    detail: {
+      job: skippedLeaf,
+      downstream: [{ job_id: "job-clean-5678", title: "Cleanup", status: "completed", state: "satisfied", on: "terminal" }],
+    },
+    tab: "output",
+    grace: 5,
+    onSelectJob: () => {},
+  }), "en");
+  assert.match(skippedEn, /Chained step \(depth 2\)/);
+  assert.match(skippedEn, /Skipped by upstream/);
+  assert.match(skippedEn, /Root cause: Failed/);
+  assert.match(skippedEn, /Exit code 7/);
+  assert.match(skippedEn, /Downstream tasks \(1\)/);
+  assert.match(skippedEn, /Cleanup/);
+
+  const skippedZh = renderToStaticMarkup(React.createElement(TaskDetail, {
+    selected: skippedLeaf.job_id,
+    detail: {
+      job: skippedLeaf,
+      downstream: [{ job_id: "job-clean-5678", title: "Cleanup", status: "completed", state: "satisfied", on: "terminal" }],
+    },
+    tab: "output",
+    grace: 5,
+    onSelectJob: () => {},
+  }), "zh-CN");
+  assert.match(skippedZh, /链式步骤（深度 2）/);
+  assert.match(skippedZh, /因上游结果已跳过/);
+  assert.match(skippedZh, /根因：失败/);
+  assert.match(skippedZh, /下游任务（1）/);
+});

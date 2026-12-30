@@ -166,13 +166,13 @@ impl Policy {
 struct Usage {
     occupied: u32,
     queued: u32,
+    waiting_upstream: u32,
 }
 impl Usage {
     fn total(self) -> u32 {
-        self.occupied + self.queued
+        self.occupied + self.queued + self.waiting_upstream
     }
 }
-
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Placement {
     pub scope: String,
@@ -185,6 +185,7 @@ pub struct Placement {
 pub enum Reason {
     Dispatching,
     Reconnecting,
+    WaitingOnUpstream,
     PoolFull,
     RemoteFull,
     Ahead,
@@ -207,14 +208,26 @@ impl Snapshot {
             queued: HashMap::new(),
             remote_ready: 0,
         };
+        let version: i64 = db.pragma_query_value(None, "user_version", |r| r.get(0))?;
         let mut waiting = Vec::new();
-        let mut q=db.prepare("SELECT j.id,j.budget_key,j.status='queued',r.started IS NOT NULL
-            FROM jobs j JOIN runs r ON r.id=j.run_id WHERE j.status IN ('queued','launching','running') ORDER BY j.rowid")?;
+        let sql = if version >= 21 {
+            "SELECT j.id,j.budget_key,j.status='queued',r.started IS NOT NULL,
+                    EXISTS(SELECT 1 FROM job_chains c WHERE c.job_id=j.id AND c.state='waiting')
+             FROM jobs j JOIN runs r ON r.id=j.run_id
+             WHERE j.status IN ('queued','launching','running')
+             ORDER BY coalesce((SELECT c.ready_at FROM job_chains c WHERE c.job_id=j.id), j.created), j.rowid"
+        } else {
+            "SELECT j.id,j.budget_key,j.status='queued',r.started IS NOT NULL,0
+             FROM jobs j JOIN runs r ON r.id=j.run_id
+             WHERE j.status IN ('queued','launching','running') ORDER BY j.rowid"
+        };
+        let mut q = db.prepare(sql)?;
         let mut rows = q.query([])?;
         while let Some(row) = rows.next()? {
             let key: String = row.get(1)?;
             let queued: bool = row.get(2)?;
             let reconnect = queued && row.get::<_, bool>(3)?;
+            let waiting_upstream = queued && !reconnect && row.get::<_, bool>(4)?;
             if !queued || reconnect {
                 state.usage.entry(key.clone()).or_default().occupied += 1;
                 if key.starts_with(TARGET_PREFIX) {
@@ -222,12 +235,31 @@ impl Snapshot {
                 }
             }
             if queued {
-                waiting.push((row.get::<_, String>(0)?, key, reconnect));
+                waiting.push((row.get::<_, String>(0)?, key, reconnect, waiting_upstream));
             }
         }
         let remote_free = state.free("remote");
         let mut positions = HashMap::<String, u32>::new();
-        for (id, key, reconnect) in waiting {
+        for (id, key, reconnect, waiting_upstream) in waiting {
+            if waiting_upstream {
+                state.usage.entry(key.clone()).or_default().waiting_upstream += 1;
+                if key.starts_with(TARGET_PREFIX) {
+                    state
+                        .usage
+                        .entry("remote".into())
+                        .or_default()
+                        .waiting_upstream += 1;
+                }
+                state.queued.insert(
+                    id,
+                    Placement {
+                        scope: key,
+                        position: 0,
+                        reason: Reason::WaitingOnUpstream,
+                    },
+                );
+                continue;
+            }
             let position = positions.entry(key.clone()).or_default();
             *position += 1;
             let reason = if reconnect {
@@ -236,7 +268,7 @@ impl Snapshot {
                 let available = state.policy.get(&key).parallel;
                 let usage = state.usage.entry(key.clone()).or_default();
                 usage.queued += 1;
-                let fits = usage.total() <= available;
+                let fits = usage.occupied + usage.queued <= available;
                 let first = usage.queued == 1;
                 let remote = key.starts_with(TARGET_PREFIX);
                 if remote {
@@ -298,9 +330,8 @@ impl Snapshot {
         if key.starts_with(TARGET_PREFIX) || key == REMOTE_DEFAULT {
             let (free, total) = self.capacity("remote");
             available = available.min(free);
-            let blocked = self
-                .count("remote")
-                .queued
+            let remote_usage = self.count("remote");
+            let blocked = (remote_usage.queued + remote_usage.waiting_upstream)
                 .saturating_sub(self.remote_ready);
             let extra = self.policy.get("remote").waiting.saturating_sub(blocked);
             let capacity = total.min(available + extra);
@@ -354,7 +385,8 @@ impl Snapshot {
                 key.into(),
                 json!({
                     "parallel":limits.parallel,"waiting":limits.waiting,
-                    "occupied":usage.occupied,"queued":usage.queued,
+                    "occupied":usage.occupied,"queued":usage.queued+usage.waiting_upstream,
+                    "waiting_upstream":usage.waiting_upstream,
                     "available":available,"remaining":remaining,
                     "custom":self.policy.overrides.contains_key(key)
                 }),

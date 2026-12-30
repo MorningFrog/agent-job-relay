@@ -67,6 +67,7 @@ ajr stop <local-job-id> --grace 60s --wait 10s
 
 - **Timeouts:** Top-level `timeout_seconds` is an *observation deadline* (ends locally as `orphaned` without stopping remote work). Inner `intent.spec.timeout_seconds` belongs to the remote runner and stops the workload.
 - **Notifications:** Use `start-spec --wake` from a Desktop chat terminal or pass a fresh `binding` to MCP `job_start`.
+- **Chaining local follow-ups:** To run a local pull (`rsync`/`scp`) or post-processing step immediately after a remote job finishes without wrapping `ssh && rsync` in a local shell, submit the remote task and downstream local task(s) with `spec.after` (or `after.key` inside `start-batch` / `job_start_batch`) and `notify_terminal: false` on upstream steps. Put `after` and `notify_terminal` on the outer `StartSpec`, never inside `remote.intent.spec`. Observer timeouts (`orphaned`) and remote failures skip `on: "completed"` downstream tasks atomically and propagate the originating `root_cause` through nested chains. See [task chaining](usage.md#chain-dependent-tasks-including-nested-chains).
 - **Inspecting submitted commands:** Task details, list previews, and `ajr search` show submitted remote launch commands alongside separate local observer and remote execution directories and Job/Run IDs (never expanding `env` or transport args). Attach runs lack saved command metadata in protocol v1 and are labeled explicitly.
 
 ## Send intermediate feedback to the origin

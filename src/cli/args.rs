@@ -294,6 +294,15 @@ pub(super) enum Commands {
         idempotency_key: Option<String>,
         #[arg(long, requires = "wake")]
         wait_goal: bool,
+        /// Wait for this exact upstream run before starting (JOB_ID:RUN_ID)
+        #[arg(long, value_name = "JOB_ID:RUN_ID", value_parser = parse_run)]
+        after: Option<agent_job_relay::batch::SelectedRun>,
+        /// Upstream outcome required by --after: completed, failed or terminal
+        #[arg(long, requires = "after", default_value = "completed", value_parser = parse_chain_trigger)]
+        after_on: agent_job_relay::chain::Trigger,
+        /// Suppress terminal session notification for this job (useful on upstream chained steps)
+        #[arg(long)]
+        no_notify: bool,
         #[command(flatten)]
         monitor: RuleArgs,
         #[arg(last = true, required_unless_present = "shell")]
@@ -816,6 +825,10 @@ fn parse_grace(value: &str) -> Result<u32, String> {
 
 fn parse_task_type(value: &str) -> Result<agent_job_relay::core::TaskType, String> {
     serde_json::from_value(serde_json::json!(value)).map_err(|e| e.to_string())
+}
+
+fn parse_chain_trigger(value: &str) -> Result<agent_job_relay::chain::Trigger, String> {
+    value.parse().map_err(|e: anyhow::Error| e.to_string())
 }
 
 fn parse_run(value: &str) -> Result<agent_job_relay::batch::SelectedRun, String> {

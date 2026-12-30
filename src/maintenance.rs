@@ -785,8 +785,10 @@ pub async fn restore(from: PathBuf, to: PathBuf) -> Result<Value> {
         if schema<18 {crate::budgets::migrate(&mut db)?;}
         if schema<19 {crate::insights::store::migrate(&mut db)?;}
         if schema<20 {db.execute_batch(include_str!("insights/review.sql"))?;}
+        if schema<21 {db.execute_batch(include_str!("chain.sql"))?;}
         db.execute_batch("PRAGMA foreign_keys=ON;")?;
         let tx=db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        crate::chain::restore_fence(&tx)?;
         let mut q=tx.prepare("SELECT id FROM jobs WHERE status IN ('queued','launching','running')")?;
         let active=q.query_map([],|r|r.get::<_,String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;drop(q);
         for job in &active {crate::storage::finish_tx(&tx,job,crate::core::JobState::Orphaned,None,None,"restored backup; execution was not replayed")?;}

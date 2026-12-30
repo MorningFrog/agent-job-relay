@@ -3,6 +3,7 @@ pub mod ai;
 pub mod archive;
 pub mod batch;
 pub mod budgets;
+pub mod chain;
 pub mod client;
 pub mod codex_sessions;
 pub mod config;

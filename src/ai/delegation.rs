@@ -250,6 +250,8 @@ impl Task {
             idempotency_key: Some(key),
             monitor_rules: vec![],
             background_server: false,
+            after: None,
+            notify_terminal: true,
             title: None,
         }
     }

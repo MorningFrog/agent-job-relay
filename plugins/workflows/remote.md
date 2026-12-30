@@ -12,6 +12,10 @@ To observe an existing remote run, replace intent with `{"kind":"attach","run":{
 
 Keep the original IDs, key and inputs across reconnects. Transport loss leaves the remote outcome unknown. Require exact target/run/attempt evidence.
 
+## Chain remote work with local follow-ups
+
+Do not wrap `ssh ... && rsync ...` inside a local shell job. Submit the remote workload as `kind: "remote"` and chain the local pull/post-processing job with `spec.after` (using `{"key":"<remote-key>"}` in one `job_start_batch`, or `{"job_id":"<id>","run_id":"<run>"}` afterward). Put `after` and `notify_terminal` on the outer `StartSpec`, never inside `remote.intent.spec`. Upstream failures, cancellations, timeouts and `orphaned` outcomes skip `on: "completed"` descendants atomically and propagate the originating `root_cause` down nested chains. Set `notify_terminal: false` on upstream steps to receive one wake from the leaf (or use `on: "failed"` / `on: "terminal"` for explicit recovery or cleanup steps).
+
 ## GitHub Actions
 
 Pin a workflow attempt. Observation is read-only. Keep credentials in the configured environment or token references.

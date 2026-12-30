@@ -312,6 +312,7 @@ export default function App() {
       setGrace={setGrace}
       closeDetail={closeDetail}
       onOpenAi={() => navigate("ai")}
+      onSelectJob={choose}
       onShowChat={(job) => {
         clearFilters();
         setSession({ session: job.session, origin: job.origin });

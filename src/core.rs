@@ -159,6 +159,18 @@ pub struct StartSpec {
     /// Label a local exec or shell task as a background server in the task manager.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub background_server: bool,
+    /// Optional single-predecessor dependency that must resolve before this job starts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after: Option<crate::chain::AfterSpec>,
+    /// Notify bound sessions when this job reaches a terminal state (default: true).
+    #[serde(default = "default_true", skip_serializing_if = "is_true")]
+    pub notify_terminal: bool,
+}
+fn default_true() -> bool {
+    true
+}
+fn is_true(value: &bool) -> bool {
+    *value
 }
 impl StartSpec {
     pub fn validate(&mut self) -> Result<()> {
@@ -267,6 +279,9 @@ impl StartSpec {
                 "timeout must be 1..604800 seconds"
             );
         }
+        if let Some(after) = &self.after {
+            after.validate(false)?;
+        }
         if let Some(k) = &self.idempotency_key {
             ensure!(
                 !k.is_empty() && k.len() <= 128,
@@ -309,6 +324,10 @@ pub struct Job {
     pub title: Option<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub background_server: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chain: Option<crate::chain::ChainInfo>,
+    #[serde(default = "default_true", skip_serializing_if = "is_true")]
+    pub notify_terminal: bool,
     pub run: Run,
     pub sequence: i64,
     pub job_id: String,

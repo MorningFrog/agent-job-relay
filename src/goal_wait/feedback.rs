@@ -159,8 +159,14 @@ pub(super) async fn promote_terminal(
             if !j.status.is_terminal() {return Ok(false)}
             jobs.push(j);
         }
-        let representative=jobs.iter().max_by_key(|j|j.run.ended_at.unwrap_or(j.updated_at)).context("missing feedback members")?;
-        let expiry=representative.run.ended_at.unwrap_or(representative.updated_at).saturating_add(DAY);
+        let latest_end = jobs
+            .iter()
+            .map(|j| j.run.ended_at.unwrap_or(j.updated_at))
+            .max()
+            .context("missing feedback members")?;
+        let representative = pick_representative(&tx, &jobs, &record.session_key)?
+            .context("missing feedback members")?;
+        let expiry = latest_end.saturating_add(DAY);
         let changed=tx.execute("UPDATE deliveries SET status='cancelled',token=NULL,lease_until=NULL,last_error='all members completed before feedback transmission',failure_kind='superseded' WHERE id=? AND status='leased' AND token=? AND lease_until>?",params![claim.delivery.id,claim.token,now()])?;
         if changed!=1 {return Ok(false)}
         tx.execute("UPDATE delivery_attempts SET ended=?,outcome='superseded',error='all members completed before feedback transmission' WHERE delivery_id=? AND token=? AND ended IS NULL",params![now(),claim.delivery.id,claim.token])?;
@@ -172,7 +178,67 @@ pub(super) async fn promote_terminal(
     }).await
 }
 
+/// Prefer a terminal member that already has an eligible completion delivery
+/// (e.g. the leaf of a chained batch whose upstream used `notify_terminal=false`),
+/// breaking ties by completion time and submission order.
+pub(super) fn pick_representative(
+    db: &Connection,
+    jobs: &[Job],
+    session: &str,
+) -> Result<Option<Job>> {
+    let mut best: Option<(bool, i64, i64, &Job)> = None;
+    for job in jobs {
+        let has_delivery: bool = db.query_row(
+            "SELECT EXISTS(
+                SELECT 1 FROM deliveries d
+                JOIN targets t ON t.id=d.target_id
+                JOIN events e ON e.id=d.event_id
+                WHERE t.job_id=?1 AND t.session_key=?2 AND t.active=1
+                  AND e.run_id=?3 AND e.kind=?4
+                  AND d.status IN ('pending','retry_wait')
+            )",
+            params![job.job_id, session, job.run_id, job.status],
+            |r| r.get(0),
+        )?;
+        let key = (
+            has_delivery,
+            job.run.ended_at.unwrap_or(job.updated_at),
+            job.sequence,
+        );
+        if best.is_none_or(|(b_del, b_end, b_seq, _)| key > (b_del, b_end, b_seq)) {
+            best = Some((key.0, key.1, key.2, job));
+        }
+    }
+    Ok(best.map(|(_, _, _, job)| job.clone()))
+}
+
 pub(super) fn merge_terminal(db: &Connection, wait: &str, job: &str, session: &str) -> Result<()> {
     db.execute("UPDATE deliveries SET status='cancelled',failure_kind='goal_wait',last_error='combined into one goal-wait completion' WHERE status IN ('pending','retry_wait','dead_letter') AND target_id IN (SELECT t.id FROM targets t JOIN goal_wait_jobs m ON m.job_id=t.job_id WHERE m.wait_id=? AND (m.job_id<>? OR t.session_key<>?))",params![wait,job,session])?;
+    // If every member had notify_terminal=false, ensure the merged representative
+    // still enqueues one terminal delivery so the restored Goal is always notified.
+    let rep = read_job(db, job)?;
+    let has_delivery: bool = db.query_row(
+        "SELECT EXISTS(
+            SELECT 1 FROM deliveries d
+            JOIN targets t ON t.id=d.target_id
+            JOIN events e ON e.id=d.event_id
+            WHERE t.job_id=?1 AND t.session_key=?2 AND e.run_id=?3 AND e.kind=?4
+        )",
+        params![job, session, rep.run_id, rep.status],
+        |r| r.get(0),
+    )?;
+    if !has_delivery
+        && let Some((event_id, target_id)) = db
+            .query_row(
+                "SELECT e.id, t.id FROM events e JOIN targets t ON t.job_id=e.job_id
+                 WHERE e.job_id=?1 AND e.run_id=?2 AND e.kind=?3 AND t.session_key=?4 AND t.active=1
+                 ORDER BY t.rowid DESC LIMIT 1",
+                params![job, rep.run_id, rep.status, session],
+                |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
+            )
+            .optional()?
+    {
+        crate::session::enqueue(db, &event_id, &target_id, now())?;
+    }
     Ok(())
 }

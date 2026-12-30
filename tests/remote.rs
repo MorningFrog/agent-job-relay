@@ -94,6 +94,8 @@ impl Rig {
     fn spec(&self, command: CommandSpec) -> StartSpec {
         StartSpec {
             background_server: false,
+            after: None,
+            notify_terminal: true,
             title: None,
             command,
             cwd: self.dir.path().to_path_buf(),
@@ -1100,6 +1102,8 @@ async fn observer_storage_failure_does_not_become_an_external_execution_failure(
     store.init().await.unwrap();
     let spec = StartSpec {
         background_server: false,
+        after: None,
+        notify_terminal: true,
         title: None,
         command: CommandSpec::Remote {
             remote: Box::new(RemoteSpec {
@@ -1231,6 +1235,8 @@ async fn observer_recovery_does_not_reopen_a_racing_terminal_run() {
     store.init().await.unwrap();
     let spec = StartSpec {
         background_server: false,
+        after: None,
+        notify_terminal: true,
         title: None,
         command: CommandSpec::Remote {
             remote: Box::new(RemoteSpec {

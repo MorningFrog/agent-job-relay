@@ -6,7 +6,7 @@ use crate::{
 use anyhow::{Result, ensure};
 use rmcp::schemars;
 use serde_json::{Value, json};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 pub const MAX_JOBS: usize = 16;
 pub const MAX_BYTES: usize = 131072;
@@ -38,13 +38,21 @@ pub async fn stop(
         .call(move |db| {
             let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
             let mut results = Vec::with_capacity(runs.len());
+            let mut active_runs = Vec::with_capacity(runs.len());
             for run in runs {
-                let mut job = read_job(&tx, &run.job_id)?;
+                let job = read_job(&tx, &run.job_id)?;
                 ensure!(
                     job.run_id == run.run_id,
                     "run changed for job {}. Review the selection again",
                     run.job_id
                 );
+                if !notify && !job.status.is_terminal() {
+                    crate::monitor::silence_job_tx(&tx, &run.job_id)?;
+                }
+                active_runs.push(run);
+            }
+            for run in active_runs {
+                let mut job = read_job(&tx, &run.job_id)?;
                 let outcome = if job.status.is_terminal() {
                     "already_terminal"
                 } else {
@@ -80,6 +88,15 @@ pub fn validate(specs: &[StartSpec]) -> Result<()> {
             !key.is_empty() && key.len() <= 128,
             "every batch item requires an idempotency_key of 1..128 bytes"
         );
+        if let Some(after) = &spec.after {
+            after.validate(true)?;
+            if let Some(ref_key) = &after.key {
+                ensure!(
+                    keys.contains(ref_key.as_str()),
+                    "after.key '{ref_key}' must reference an earlier item's idempotency_key in this batch"
+                );
+            }
+        }
         ensure!(keys.insert(key), "batch idempotency keys must be distinct");
     }
     ensure!(
@@ -105,19 +122,90 @@ pub async fn submit_for_goal(
     if let Some(id) = &goal_wait {
         crate::core::validate_id(id)?;
     }
+    enum Outcome {
+        Admitted { job_id: String, run_id: String },
+        Rejected { index: usize, error: String },
+    }
     let mut results = Vec::with_capacity(specs.len());
+    let mut resolved: HashMap<String, Outcome> = HashMap::with_capacity(specs.len());
     let mut accepted = 0;
-    for (index, spec) in specs.into_iter().enumerate() {
-        let key = spec.idempotency_key.clone();
+    for (index, mut spec) in specs.into_iter().enumerate() {
+        let key = spec.idempotency_key.clone().unwrap_or_default();
+        if let Some(after) = &mut spec.after
+            && let Some(ref_key) = after.key.take()
+        {
+            match resolved.get(&ref_key) {
+                Some(Outcome::Admitted { job_id, run_id }) => {
+                    after.job_id = Some(job_id.clone());
+                    after.run_id = Some(run_id.clone());
+                }
+                Some(Outcome::Rejected {
+                    index: up_index,
+                    error: up_error,
+                }) => {
+                    let error = format!(
+                        "upstream batch item '{ref_key}' (index {up_index}) was rejected: {up_error}"
+                    );
+                    resolved.insert(
+                        key.clone(),
+                        Outcome::Rejected {
+                            index,
+                            error: error.clone(),
+                        },
+                    );
+                    results.push(
+                        json!({"index":index,"idempotency_key":key,"accepted":false,"error":error}),
+                    );
+                    continue;
+                }
+                None => {
+                    let error = format!(
+                        "after.key '{ref_key}' must reference an earlier item's idempotency_key in this batch"
+                    );
+                    resolved.insert(
+                        key.clone(),
+                        Outcome::Rejected {
+                            index,
+                            error: error.clone(),
+                        },
+                    );
+                    results.push(
+                        json!({"index":index,"idempotency_key":key,"accepted":false,"error":error}),
+                    );
+                    continue;
+                }
+            }
+        }
         // Each start has its own IMMEDIATE transaction and existing quota fence.
         // A disconnected viewer cannot roll back or couple accepted jobs.
         match store.start_for_goal(spec, goal_wait.clone()).await {
             Ok(job) => {
                 accepted += 1;
+                resolved.insert(
+                    key.clone(),
+                    Outcome::Admitted {
+                        job_id: job.job_id.clone(),
+                        run_id: job.run_id.clone(),
+                    },
+                );
                 let result = crate::ipc::start_result(store, job).await;
-                results.push(json!({"index":index,"idempotency_key":key,"accepted":true,"result":result}));
+                results.push(
+                    json!({"index":index,"idempotency_key":key,"accepted":true,"result":result}),
+                );
             }
-            Err(error) => results.push(json!({"index":index,"idempotency_key":key,"accepted":false,"error":format!("{error:#}")})),
+            Err(error) => {
+                let message = format!("{error:#}");
+                resolved.insert(
+                    key.clone(),
+                    Outcome::Rejected {
+                        index,
+                        error: message.clone(),
+                    },
+                );
+                results.push(
+                    json!({"index":index,"idempotency_key":key,"accepted":false,"error":message}),
+                );
+            }
         }
     }
     let mut value =

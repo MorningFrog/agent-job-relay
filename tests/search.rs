@@ -18,6 +18,8 @@ async fn fixture() -> (tempfile::TempDir, Store, StartSpec) {
     store.init().await.unwrap();
     let spec = StartSpec {
         background_server: false,
+        after: None,
+        notify_terminal: true,
         title: Some("检索早期任务".into()),
         command: CommandSpec::Exec {
             program: "never-execute".into(),

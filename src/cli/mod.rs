@@ -745,6 +745,9 @@ pub(super) async fn run() -> Result<()> {
             session,
             wake,
             wait_goal,
+            after,
+            after_on,
+            no_notify,
             idempotency_key,
             monitor,
             command,
@@ -769,6 +772,10 @@ pub(super) async fn run() -> Result<()> {
             let spec = StartSpec {
                 title,
                 background_server,
+                after: after.map(|run| {
+                    agent_job_relay::chain::AfterSpec::pinned_run(run.job_id, run.run_id, after_on)
+                }),
+                notify_terminal: !no_notify,
                 command,
                 cwd,
                 env: BTreeMap::new(),

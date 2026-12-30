@@ -25,6 +25,8 @@ fn job(value: &Value) -> Value {
             "queue",
             "scheduling",
             "reconnecting",
+            "chain",
+            "notify_terminal",
             "exit_code",
             "signal",
             "cancel_requested",
@@ -181,6 +183,27 @@ fn terminal_run(job: &crate::core::Job, run_id: &str) -> Option<Value> {
     if let Some((start, end)) = job.run.started_at.zip(job.run.ended_at) {
         result["duration_seconds"] = json!(end.saturating_sub(start).max(0) / 1000);
     }
+    if let Some(chain) = &job.chain {
+        result["after_job_id"] = json!(chain.after_job_id);
+        result["chain_state"] = json!(chain.state);
+        result["chain_depth"] = json!(chain.depth);
+        if chain.state == crate::chain::LinkState::Skipped
+            && let Some(root) = &chain.root_cause
+        {
+            let mut cause = json!({
+                "job_id": root.job_id,
+                "run_id": root.run_id,
+                "status": root.status,
+            });
+            if let Some(code) = root.exit_code {
+                cause["exit_code"] = json!(code);
+            }
+            if let Some(signal) = root.signal {
+                cause["signal"] = json!(signal);
+            }
+            result["root_cause"] = cause;
+        }
+    }
     Some(result)
 }
 
@@ -227,6 +250,12 @@ fn inspection(value: Value) -> Value {
         "notifications":notifications, "goal_wait":goal_summary(&value["goal_wait"]),
         "feedback":fields(&value["feedback"], &["status","configured_rules","notifying_rules","visibility","activity"]),
         "stop":value["stop"], "untrusted_output":true});
+    if value["downstream"]
+        .as_array()
+        .is_some_and(|a| !a.is_empty())
+    {
+        result["downstream"] = value["downstream"].clone();
+    }
     result["job"]["run"] = fields(&record["run"], &["started_at", "ended_at", "attempt"]);
     if let Some(detail) = record["detail"].as_str() {
         result["job"]["detail"] = json!(excerpt(detail, 768));

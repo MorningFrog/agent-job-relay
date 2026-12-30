@@ -65,6 +65,9 @@ fn submission(input: &mut Value, batch: bool, shared: bool) {
         remote["properties"][name] =
             json!({"type":"null","description":"Omit. Managed by the origin."});
     }
+    for name in ["after", "notify_terminal"] {
+        remote["properties"][name] = json!({"type":"null","description":"Omit. Put chaining and terminal notification settings on the outer job spec."});
+    }
     let mut command = defs["CommandSpec"].clone();
     command["oneOf"].as_array_mut().unwrap().retain(|variant| {
         matches!(
@@ -87,6 +90,11 @@ fn submission(input: &mut Value, batch: bool, shared: bool) {
     if batch {
         required.push(json!("idempotency_key"));
         spec["properties"]["idempotency_key"]["type"] = json!("string");
+    } else if let Some(after) = defs.get_mut("AfterSpec").and_then(Value::as_object_mut) {
+        if let Some(props) = after.get_mut("properties").and_then(Value::as_object_mut) {
+            props.remove("key");
+        }
+        after.insert("required".into(), json!(["job_id", "run_id"]));
     }
     let unbound = if batch {
         json!({"specs":{"items":{"required":["cwd"]}}})
@@ -133,6 +141,15 @@ fn ai_submission(follow_up: bool, shared: bool) -> Value {
             .unwrap()
             .remove("default");
     }
+    if let Some(after) = input["$defs"]
+        .get_mut("AfterSpec")
+        .and_then(Value::as_object_mut)
+    {
+        if let Some(props) = after.get_mut("properties").and_then(Value::as_object_mut) {
+            props.remove("key");
+        }
+        after.insert("required".into(), json!(["job_id", "run_id"]));
+    }
     prune_definitions(&mut input);
     input
 }
@@ -140,10 +157,10 @@ fn ai_submission(follow_up: bool, shared: bool) -> Value {
 fn description(op: &str) -> &'static str {
     match op {
         "start" => {
-            "Submit a job with the actual caller binding. Set spec.background_server=true for local servers. Follow the receipt."
+            "Submit a job with the actual caller binding. Set spec.background_server=true for local servers, spec.after to chain after an exact run, or spec.notify_terminal=false on upstream steps. Follow the receipt."
         }
         "start_batch" => {
-            "Submit 1–16 independent jobs with one caller binding and distinct keys. Check each result. After a lost receipt retry unchanged inputs."
+            "Submit 1–16 jobs with one caller binding and distinct keys. Use spec.after.key to chain items (including nested chains) within the batch, or spec.after.{job_id,run_id} for existing runs. Check each result. After a lost receipt retry unchanged inputs."
         }
         "inspect" => {
             "Summarize one job's outcome, progress, output and delivery, or list recent jobs. Use full=true for complete diagnostics."

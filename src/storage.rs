@@ -4,7 +4,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
 use tokio::sync::{Notify, Semaphore};
-pub(crate) const SCHEMA_VERSION: i64 = 20;
+pub(crate) const SCHEMA_VERSION: i64 = 21;
 const DB_WORKERS: usize = 4;
 pub(crate) fn configure_connection(db: &Connection) -> Result<()> {
     db.busy_timeout(std::time::Duration::from_secs(5))?;
@@ -247,6 +247,7 @@ impl Store {
             if v < 18 { crate::budgets::migrate(db)?; }
             if v < 19 { crate::insights::store::migrate(db)?; }
             if v < 20 { db.execute_batch(include_str!("insights/review.sql"))?; }
+            if v < 21 { db.execute_batch(include_str!("chain.sql"))?; }
             Ok(())
         })
         .await
@@ -294,13 +295,16 @@ impl Store {
                 }
             }
             let key=crate::budgets::scope(&spec);
+            let t=now();
+            let chain=crate::chain::plan_admit(&tx,&spec,queue_timeout,t)?;
             crate::budgets::Snapshot::load(&tx)?.admit(&key,queue_timeout>0)?;
             let total:i64=tx.query_row("SELECT count(*) FROM jobs",[],|r|r.get(0))?;
             ensure!(total<10000,"job history quota (10000) reached; archive state before starting more jobs");
-            let j=id(); let r=id(); let nonce=id(); let t=now();
+            let j=id(); let r=id(); let nonce=id();
             let sequence=next_sequence(&tx,"jobs")?;
             tx.execute("INSERT INTO jobs(rowid,id,run_id,spec,idem,status,created,updated,queue_timeout_seconds,budget_key) VALUES(?,?,?,?,?,'queued',?,?,?,?)",params![sequence,j,r,raw,spec.idempotency_key,t,t,(queue_timeout > 0).then_some(queue_timeout as u32),key])?;
             tx.execute("INSERT INTO runs(id,job_id,attempt,nonce) VALUES(?,?,1,?)",params![r,j,nonce])?;
+            if let Some(plan)=chain {plan.record_tx(&tx,&j,&r)?;}
             crate::ai::admit(&tx,&spec,plan?,&j,&r)?;
             if let Some(wait) = &goal_wait { crate::goal_wait::attach(&tx, wait, &j, &r, &spec)?; }
             if let Some(key)=&spec.session {crate::session::add_target(&tx,&j,key)?;}
@@ -333,7 +337,13 @@ impl Store {
         self.read(|db| {
             let tx=db.transaction()?;
             let snapshot=crate::budgets::Snapshot::load(&tx)?;
-            let mut q=tx.prepare("SELECT id FROM jobs WHERE status IN ('queued','launching','running') ORDER BY rowid")?;
+            let version: i64 = tx.pragma_query_value(None, "user_version", |r| r.get(0))?;
+            let sql = if version >= 21 {
+                "SELECT j.id FROM jobs j WHERE j.status IN ('queued','launching','running') ORDER BY coalesce((SELECT c.ready_at FROM job_chains c WHERE c.job_id=j.id), j.created), j.rowid"
+            } else {
+                "SELECT id FROM jobs WHERE status IN ('queued','launching','running') ORDER BY rowid"
+            };
+            let mut q=tx.prepare(sql)?;
             let ids=q.query_map([],|r|r.get::<_,String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
             ids.iter().map(|j|read_scheduled(&tx,j,Some(&snapshot))).collect()
         }).await
@@ -494,12 +504,20 @@ pub(crate) fn read_scheduled(
     } else {
         None
     };
+    let chain = crate::chain::read(db, &job_id)?;
+    let queue_base = chain
+        .as_ref()
+        .and_then(|c| c.ready_at)
+        .unwrap_or(created_at);
     let queue = queue_timeout
         .filter(|seconds| *seconds > 0)
         .map(|seconds| QueueInfo {
             timeout_seconds: u64::from(seconds),
-            expires_at: created_at.saturating_add(i64::from(seconds) * 1000),
-            position: scheduling.as_ref().map(|s| s.position),
+            expires_at: queue_base.saturating_add(i64::from(seconds) * 1000),
+            position: scheduling
+                .as_ref()
+                .filter(|s| s.position > 0)
+                .map(|s| s.position),
         });
     let reconnecting = version >= 18 && status == "running" && spec.command.is_external()
         && db.query_row("SELECT EXISTS(SELECT 1 FROM runtime_observations WHERE job_id=? AND json_extract(data,'$.external.connection')='disconnected')", [j], |r|r.get::<_,bool>(0))?;
@@ -514,6 +532,8 @@ pub(crate) fn read_scheduled(
         scheduling,
         title: spec.title,
         background_server: spec.background_server,
+        chain,
+        notify_terminal: spec.notify_terminal,
         run,
         sequence,
         job_id,
@@ -547,6 +567,17 @@ pub fn finish_tx(
     signal: Option<i32>,
     detail: &str,
 ) -> Result<()> {
+    finish_with_chain_tx(tx, j, state, code, signal, detail, None)
+}
+fn finish_with_chain_tx(
+    tx: &Connection,
+    j: &str,
+    state: JobState,
+    code: Option<i32>,
+    signal: Option<i32>,
+    detail: &str,
+    chain_skip: Option<crate::chain::ChainSkip>,
+) -> Result<()> {
     ensure!(state.is_terminal(), "invalid terminal state");
     let job = read_job(tx, j)?;
     if job.status.is_terminal() {
@@ -561,14 +592,59 @@ pub fn finish_tx(
         "UPDATE runs SET exit_code=?,signal=?,detail=?,ended=?,status=? WHERE id=?",
         params![code, signal, detail, t, state, job.run_id],
     )?;
+    crate::chain::on_finish_self_tx(tx, j, chain_skip.as_ref())?;
     crate::delivery::supersede_alerts(tx, Some(j), t)?;
-    insert_event(
+    let mut payload = serde_json::json!({"detail":detail,"exit_code":code,"signal":signal,"progress":crate::progress::final_summary(tx,j)?});
+    if let Some(skip) = &chain_skip {
+        payload["chain"] = serde_json::to_value(skip)?;
+    }
+    insert_event_with_notify(
         tx,
         j,
         &job.run_id,
         state.as_str(),
-        serde_json::json!({"detail":detail,"exit_code":code,"signal":signal,"progress":crate::progress::final_summary(tx,j)?}),
+        payload,
+        job.notify_terminal,
     )?;
+    let children = crate::chain::waiting_children_tx(tx, j, &job.run_id)?;
+    if !children.is_empty() {
+        let this_outcome =
+            crate::chain::FailureCause::from_outcome(j, &job.run_id, state, code, signal, detail);
+        let propagated_root_cause = chain_skip
+            .as_ref()
+            .map(|skip| skip.root_cause.clone())
+            .unwrap_or_else(|| this_outcome.clone());
+        for (child_id, child_run_id, trigger_on) in children {
+            if trigger_on.matches(state) {
+                crate::chain::satisfy_child_tx(
+                    tx,
+                    &child_id,
+                    &child_run_id,
+                    trigger_on,
+                    &this_outcome,
+                    t,
+                )?;
+            } else {
+                let child_detail =
+                    crate::chain::skip_detail(&this_outcome, &propagated_root_cause, trigger_on);
+                let skip = crate::chain::ChainSkip {
+                    state: crate::chain::LinkState::Skipped,
+                    required: trigger_on,
+                    upstream: this_outcome.clone(),
+                    root_cause: propagated_root_cause.clone(),
+                };
+                finish_with_chain_tx(
+                    tx,
+                    &child_id,
+                    JobState::Cancelled,
+                    None,
+                    None,
+                    &child_detail,
+                    Some(skip),
+                )?;
+            }
+        }
+    }
     Ok(())
 }
 pub fn insert_event(
@@ -578,13 +654,23 @@ pub fn insert_event(
     kind: &str,
     payload: serde_json::Value,
 ) -> Result<()> {
+    insert_event_with_notify(tx, j, r, kind, payload, true)
+}
+fn insert_event_with_notify(
+    tx: &Connection,
+    j: &str,
+    r: &str,
+    kind: &str,
+    payload: serde_json::Value,
+    notify_terminal: bool,
+) -> Result<()> {
     let payload = serde_json::to_string(&payload)?;
     ensure!(payload.len() <= 8192, "event payload too large");
     tx.execute(
         "INSERT INTO events(id,job_id,run_id,kind,at,payload) VALUES(?,?,?,?,?,?)",
         params![id(), j, r, kind, now(), payload],
     )?;
-    if terminal(kind) {
+    if terminal(kind) && notify_terminal {
         let event: String = tx.query_row(
             "SELECT id FROM events WHERE run_id=? AND kind=?",
             params![r, kind],

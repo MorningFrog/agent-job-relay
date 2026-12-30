@@ -244,12 +244,14 @@ export function queueHint(job, t = english) {
   const messages = {
     dispatching: "Ready to start",
     reconnecting: "Reconnecting…",
+    waiting_on_upstream: "Waiting for upstream task",
     pool_full: scope.startsWith("remote:") ? "Target at capacity" : "All slots in use",
     remote_full: "Remote total at capacity",
     ahead: "Earlier tasks first",
   };
   const target = scope.startsWith("remote:") ? scope.slice(7, 15) : "";
-  return [target, t("Queue position {position}", { position }), t(messages[reason])].filter(Boolean).join(" · ");
+  const pos = position > 0 ? t("Queue position {position}", { position }) : "";
+  return [target, pos, t(messages[reason])].filter(Boolean).join(" · ");
 }
 
 export const stopLimit = 100;

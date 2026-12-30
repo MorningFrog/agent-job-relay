@@ -43,6 +43,8 @@ impl Fixture {
         self.store
             .start(StartSpec {
                 background_server: false,
+                after: None,
+                notify_terminal: true,
                 title: None,
                 command: CommandSpec::Exec {
                     program: "true".into(),
@@ -503,6 +505,8 @@ impl Fixture {
         self.store
             .start(StartSpec {
                 background_server: false,
+                after: None,
+                notify_terminal: true,
                 title: None,
                 command: CommandSpec::Exec {
                     program: "true".into(),
@@ -562,6 +566,8 @@ async fn version_one_database_upgrades_without_losing_job_or_run() {
     let r = id();
     let spec = StartSpec {
         background_server: false,
+        after: None,
+        notify_terminal: true,
         title: None,
         command: CommandSpec::Exec {
             program: "true".into(),
@@ -603,7 +609,7 @@ async fn version_one_database_upgrades_without_losing_job_or_run() {
             .call(|db| Ok(db.pragma_query_value::<i64, _>(None, "user_version", |r| r.get(0))?))
             .await
             .unwrap(),
-        20
+        21
     );
 }
 
@@ -652,6 +658,8 @@ async fn status_has_reserved_capacity_when_all_writer_workers_are_busy() {
         .store
         .start(StartSpec {
             background_server: false,
+            after: None,
+            notify_terminal: true,
             title: None,
             command: CommandSpec::Exec {
                 program: "true".into(),

@@ -19,9 +19,9 @@ Commands are grouped below by task: [tasks](#start-and-read-tasks), [search](#se
 
 | Command | Purpose and common options |
 |---|---|
-| `start -- <program> <args...>` | Run explicit `argv` with optional [`--background-server`](runtime-monitoring.md#task-types), `--title <purpose>`, `--cwd`, `--timeout <sec>`, `--queue-timeout <dur>` / `--no-queue`, `--idempotency-key`, `--session`, or current-terminal `--wake` |
+| `start -- <program> <args...>` | Run explicit `argv` with optional [`--background-server`](runtime-monitoring.md#task-types), `--title <purpose>`, `--cwd`, `--timeout <sec>`, `--queue-timeout <dur>` / `--no-queue`, `--after <job-id>:<run-id>` (`--after-on completed\|failed\|terminal`), `--no-notify`, `--idempotency-key`, `--session`, or current-terminal `--wake` |
 | `start --shell '<script>'` | Run an explicit shell command; `--interpreter` selects the shell |
-| `start-batch --file <json\|->` | Submit 1–16 independent specs with distinct `idempotency_key`s; `--wake` binds all items |
+| `start-batch --file <json\|->` | Submit 1–16 specs with distinct `idempotency_key`s (including nested chains via `after.key`); `--wake` binds all items |
 | `start-spec --file <json\|->` | Submit one JSON `StartSpec` (including remote launch/attach or GitHub Actions observation) |
 | `ai list` / `ai models` / `ai refresh` / `ai doctor` | Discover tools and compatible model/effort pairs, optionally filter by `--tool` or `--instance` |
 | `ai configure` / `ai delegate` / `ai continue` | Set policy, delegate authorized tasks or continue a pinned session. See [AI delegation](ai-delegation.md) |

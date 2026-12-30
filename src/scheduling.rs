@@ -47,6 +47,9 @@ impl crate::storage::Store {
             let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
             let job = read_job(&tx, &job_id)?;
             if job.status != JobState::Queued { return Ok(None); }
+            if job.scheduling.as_ref().is_some_and(|s| s.reason == crate::budgets::Reason::WaitingOnUpstream) {
+                return Ok(None);
+            }
             if job.run.started_at.is_none() && job.queue.as_ref().is_some_and(|q| q.expires_at <= now()) {
                 finish_tx(&tx, &job_id, JobState::Timeout, None, None,
                     "queue deadline expired before first launch; workload/observation was not started; external outcomes remain unobserved")?;
@@ -128,6 +131,8 @@ mod tests {
             idempotency_key: None,
             monitor_rules: vec![],
             background_server: false,
+            after: None,
+            notify_terminal: true,
             title: None,
         };
         (dir, store, spec)
@@ -784,5 +789,119 @@ mod tests {
                 .unwrap(),
             13
         );
+    }
+
+    #[tokio::test]
+    async fn waiting_chained_job_does_not_block_ready_fifo_or_expire_before_ready_at() {
+        use crate::{
+            budgets::Reason,
+            chain::{AfterSpec, LinkState, Trigger},
+        };
+        let (_dir, store, mut spec) = fixture().await;
+        spec.queue_timeout_seconds = Some(2);
+        set_limits(
+            &store,
+            serde_json::json!({"local":{"parallel":1,"waiting":8}}),
+        )
+        .await;
+
+        let mut upstream_spec = spec.clone();
+        upstream_spec.background_server = true;
+        upstream_spec.idempotency_key = Some("upstream-srv".into());
+        let upstream = store.start(upstream_spec).await.unwrap();
+
+        let mut no_queue = spec.clone();
+        no_queue.idempotency_key = Some("chained-no-queue".into());
+        no_queue.queue_timeout_seconds = Some(0);
+        no_queue.after = Some(AfterSpec::pinned_run(
+            upstream.job_id.clone(),
+            upstream.run_id.clone(),
+            Trigger::Completed,
+        ));
+        assert!(
+            store
+                .start(no_queue)
+                .await
+                .unwrap_err()
+                .to_string()
+                .contains("queue_timeout_seconds=0")
+        );
+
+        let mut chained_spec = spec.clone();
+        chained_spec.idempotency_key = Some("chained-local".into());
+        chained_spec.after = Some(AfterSpec::pinned_run(
+            upstream.job_id.clone(),
+            upstream.run_id.clone(),
+            Trigger::Completed,
+        ));
+        let chained = store.start(chained_spec).await.unwrap();
+
+        let mut ready_spec = spec.clone();
+        ready_spec.idempotency_key = Some("ready-local".into());
+        let ready = store.start(ready_spec).await.unwrap();
+
+        let chained_status = store.status(chained.job_id.clone()).await.unwrap();
+        assert_eq!(
+            chained_status.scheduling.as_ref().unwrap().reason,
+            Reason::WaitingOnUpstream
+        );
+        assert_eq!(chained_status.queue.as_ref().unwrap().position, None);
+
+        let ready_status = store.status(ready.job_id.clone()).await.unwrap();
+        assert_eq!(
+            ready_status.scheduling.as_ref().unwrap().reason,
+            Reason::Dispatching
+        );
+        assert_eq!(ready_status.queue.as_ref().unwrap().position, Some(1));
+
+        // Backdate created past the 2s queue timeout: waiting on upstream must NOT expire.
+        let cid = chained.job_id.clone();
+        store
+            .call(move |db| {
+                db.execute(
+                    "UPDATE jobs SET created=? WHERE id=?",
+                    rusqlite::params![now() - 60_000, cid],
+                )?;
+                Ok(())
+            })
+            .await
+            .unwrap();
+        assert!(
+            store
+                .claim_queued(chained.job_id.clone())
+                .await
+                .unwrap()
+                .is_none()
+        );
+        assert_eq!(
+            store.status(chained.job_id.clone()).await.unwrap().status,
+            JobState::Queued
+        );
+
+        assert!(
+            store
+                .claim_queued(ready.job_id.clone())
+                .await
+                .unwrap()
+                .is_some()
+        );
+        store
+            .finish(ready.job_id, "completed", Some(0), None, "done".into())
+            .await
+            .unwrap();
+
+        store
+            .finish(upstream.job_id, "completed", Some(0), None, "done".into())
+            .await
+            .unwrap();
+        let released = store.status(chained.job_id.clone()).await.unwrap();
+        let ready_at = released.chain.as_ref().unwrap().ready_at.unwrap();
+        assert_eq!(released.chain.as_ref().unwrap().state, LinkState::Satisfied);
+        assert_eq!(released.queue.as_ref().unwrap().expires_at, ready_at + 2000);
+        assert_eq!(
+            released.scheduling.as_ref().unwrap().reason,
+            Reason::Dispatching
+        );
+        assert!(store.claim_queued(chained.job_id).await.unwrap().is_some());
     }
 }

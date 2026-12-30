@@ -704,18 +704,23 @@ pub async fn progress(store: &Store, id: &str) -> Result<()> {
                     .await?;
                 return Ok(());
             }
-            let representative = jobs
+            let latest_end = jobs
                 .iter()
-                .max_by_key(|j| j.run.ended_at.unwrap_or(j.updated_at))
+                .map(|j| j.run.ended_at.unwrap_or(j.updated_at))
+                .max()
                 .context("missing member")?;
+            let representative = {
+                let jobs_for_pick = jobs.clone();
+                let session_key = record.session_key.clone();
+                store
+                    .read(move |db| feedback::pick_representative(db, &jobs_for_pick, &session_key))
+                    .await?
+                    .context("missing member")?
+            };
             let expiry = if selection.is_some() {
                 now() + PAUSE_ACK_TIMEOUT
             } else {
-                representative
-                    .run
-                    .ended_at
-                    .unwrap_or(representative.updated_at)
-                    .saturating_add(DAY)
+                latest_end.saturating_add(DAY)
             };
             if now() >= expiry {
                 return close(

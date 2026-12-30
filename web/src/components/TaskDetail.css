@@ -80,6 +80,10 @@
 .ai-text pre{min-width:0;white-space:pre-wrap;overflow-wrap:anywhere;font:var(--meta)/1.65 ui-monospace,monospace;max-height:46vh;overflow:auto;background:#f7f8fc;border:1px solid #e4e7f0;border-radius:6px;color:#293349;padding:10px;margin:0}
 
 .detail-origin{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 8px;padding:0 20px 10px;font-size: var(--meta);color:var(--muted);overflow-wrap:anywhere}
+.detail-chain{display:grid;gap:4px;padding:0 20px 10px;font-size:var(--meta);color:var(--muted);overflow-wrap:anywhere}
+.detail-chain .chain-line{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px}
+.detail-chain .chain-root-cause{color:#9a3412}
+.detail-chain .chain-links{display:flex;flex-wrap:wrap;gap:4px 10px}
 
 .detail { container: detail / inline-size }
 @container detail (width < 420px) {

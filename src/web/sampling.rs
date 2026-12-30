@@ -151,6 +151,8 @@ mod tests {
         store.init().await.unwrap();
         let spec = StartSpec {
             background_server: false,
+            after: None,
+            notify_terminal: true,
             title: None,
             command: CommandSpec::Exec {
                 program: "never-execute".into(),

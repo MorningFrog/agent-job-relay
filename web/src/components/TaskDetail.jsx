@@ -13,6 +13,7 @@ import { queueHint, terminal, names, phaseNames, elapsed, command, taskTitle, ta
 function eventName(kind, t) {
   switch (kind) {
     case "started": return t("Task started");
+    case "chain_ready": return t("Upstream task ready");
     case "monitor_alert": return t("Monitoring rule triggered");
     case "progress": return t("Progress update");
     case "ai_target": return t("AI tool and settings");
@@ -20,6 +21,19 @@ function eventName(kind, t) {
     default: return t(names[kind]) || kind;
   }
 }
+
+const chainTriggers = {
+  completed: "when upstream completes",
+  failed: "when upstream fails",
+  terminal: "when upstream ends",
+};
+
+const chainStates = {
+  waiting: "Waiting for upstream",
+  satisfied: "Upstream matched",
+  skipped: "Skipped by upstream",
+  cancelled: "Chain cancelled",
+};
 
 function feedbackHint(detail, t) {
   const notification = detail.notifications, feedback = detail.feedback;
@@ -38,7 +52,7 @@ function feedbackHint(detail, t) {
 }
 
 export function TaskDetail({ selected, token, detail, busy, tab, streamName, form, grace,
-  mutate, setForm, setStreamName, setTab, setGrace, closeDetail, onOpenAi, onShowChat }) {
+  mutate, setForm, setStreamName, setTab, setGrace, closeDetail, onOpenAi, onShowChat, onSelectJob }) {
   const { t, date } = useLocale();
   const job = detail?.job;
   const active = job && !terminal.has(job.status);
@@ -86,7 +100,7 @@ export function TaskDetail({ selected, token, detail, busy, tab, streamName, for
         <div className="detail-status"><span className="task-type">{taskType(job, t)}</span><Badge status={job.status} /><span>{elapsed(job, t)}</span>
           {(job.scheduling || job.reconnecting || (job.status === "queued" && job.queue)) && <span>
             {queueHint(job, t) || t("Queue position {position}", { position: job.queue?.position })}
-            {job.queue && !job.run?.started_at && <> · {t("Deadline {expiresAt}", { expiresAt: date(job.queue.expires_at) })}</>}
+            {job.queue && !job.run?.started_at && job.scheduling?.reason !== "waiting_on_upstream" && <> · {t("Deadline {expiresAt}", { expiresAt: date(job.queue.expires_at) })}</>}
           </span>}
           {job.exit_code != null && <span>{t("Exit code {exitCode}", { exitCode: job.exit_code })}</span>}
           {detail.stop && <span>{active ? t(phaseNames[detail.observation?.stop_phase]) || t("Stop requested") : detail.observation?.stop_phase === "forced" ? t("Force stopped") : t("Ended")}</span>}
@@ -114,6 +128,42 @@ export function TaskDetail({ selected, token, detail, busy, tab, streamName, for
         <span>{job.session && t("Submitting session") + " · "}<bdi>{submittingSession(job, t)}</bdi></span>
         {job.session && <button className="text-action" onClick={() => onShowChat(job)}>{t("Show chat tasks")}</button>}
       </div>
+      {(job.chain || detail.downstream?.length > 0) && <div className="detail-chain">
+        {job.chain && <div className="chain-line">
+          <span>
+            {t("Chained step (depth {depth})", { depth: job.chain.depth })} ·{" "}
+            {t(chainStates[job.chain.state] || job.chain.state)} ·{" "}
+            {t(chainTriggers[job.chain.on] || job.chain.on)}
+          </span>
+          {onSelectJob
+            ? <button type="button" className="text-action mono" onClick={() => onSelectJob(job.chain.after_job_id)}>{t("Upstream {id}", { id: job.chain.after_job_id.slice(0, 8) })}</button>
+            : <span className="mono">{t("Upstream {id}", { id: job.chain.after_job_id.slice(0, 8) })}</span>}
+          {job.chain.root_cause && (
+            <span className="chain-root-cause">
+              {t("Root cause: {status}", { status: t(names[job.chain.root_cause.status] || job.chain.root_cause.status) })}
+              {job.chain.root_cause.exit_code != null && <> · {t("Exit code {exitCode}", { exitCode: job.chain.root_cause.exit_code })}</>}
+              {" "}
+              {onSelectJob
+                ? <button type="button" className="text-action mono" onClick={() => onSelectJob(job.chain.root_cause.job_id)}>{job.chain.root_cause.job_id.slice(0, 8)}</button>
+                : <code className="mono">{job.chain.root_cause.job_id.slice(0, 8)}</code>}
+            </span>
+          )}
+        </div>}
+        {detail.downstream?.length > 0 && <div className="chain-line">
+          <span>{t("Downstream tasks ({count})", { count: detail.downstream.length })}</span>
+          <span className="chain-links">
+            {detail.downstream.map((child) => onSelectJob ? (
+              <button key={child.job_id} type="button" className="text-action mono" onClick={() => onSelectJob(child.job_id)}>
+                {(child.title || child.job_id.slice(0, 8))} ({t(names[child.status] || child.status)})
+              </button>
+            ) : (
+              <span key={child.job_id} className="mono">
+                {(child.title || child.job_id.slice(0, 8))} ({t(names[child.status] || child.status)})
+              </span>
+            ))}
+          </span>
+        </div>}
+      </div>}
       {job.queue && job.status === "timeout" && !job.run?.started_at && <p className="sample-warning">{t("The queue deadline expired before the task started.")}</p>}
       {((hint && tab !== "feedback") || stale || external?.evidence_stale) && <div className="detail-signals">
         {hint && tab !== "feedback" && <button className={`detail-feedback-link ${hint.attention ? "needs-attention" : ""}`} onClick={() => setTab("feedback")}>

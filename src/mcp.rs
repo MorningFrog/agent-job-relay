@@ -156,7 +156,16 @@ struct AiSubmission {
     /// Execution limit in seconds. Defaults to 1800.
     #[schemars(range(min = 1, max = 604800))]
     timeout_seconds: Option<u64>,
+    /// Optional single-predecessor dependency (`job_id` + `run_id`) to wait for before starting.
+    #[serde(default)]
+    after: Option<crate::chain::AfterSpec>,
+    /// Notify bound sessions when this job reaches a terminal state (default: true).
+    #[serde(default = "default_true")]
+    notify_terminal: bool,
     binding: Option<Binding>,
+}
+fn default_true() -> bool {
+    true
 }
 impl ServerHandler for Relay {
     fn get_info(&self) -> ServerConfig {
@@ -359,7 +368,13 @@ impl Relay {
                 anyhow::ensure!(submit.task.previous_job.is_some()==(r.name=="ai_continue"),"use ai_continue with previous_job for a pinned follow-up");
                 anyhow::ensure!(!self.shared_host || submit.binding.is_some(),"shared MCP requires the actual caller binding");
                 let cwd=submit.cwd.or_else(||submit.binding.as_ref().map(|b|b.cwd.clone())).ok_or_else(||anyhow::anyhow!("cwd or binding required"))?;
-                let spec=submit.task.spec(cwd,submit.idempotency_key,submit.timeout_seconds.unwrap_or(1800));
+                let mut spec = submit.task.spec(
+                    cwd,
+                    submit.idempotency_key,
+                    submit.timeout_seconds.unwrap_or(1800),
+                );
+                spec.after = submit.after;
+                spec.notify_terminal = submit.notify_terminal;
                 let mut request=json!({"op":"start","spec":spec});
                 if let Some(binding)=args.as_object_mut().unwrap().remove("binding"){
                     request["binding"]=binding;
@@ -506,6 +521,17 @@ mod tests {
         assert!(requires(remote, "cwd"));
         assert!(!requires(remote, "idempotency_key"));
         assert_eq!(remote["properties"]["session"]["type"], "null");
+        assert_eq!(remote["properties"]["after"]["type"], "null");
+        assert_eq!(remote["properties"]["notify_terminal"]["type"], "null");
+        // Batch exposes after.key; single start and ai_delegate require pinned job_id + run_id.
+        assert!(defs["AfterSpec"]["properties"].get("key").is_some());
+        for tool_name in ["job_start", "ai_delegate"] {
+            let input = schema(tool_name);
+            let after = &input["$defs"]["AfterSpec"];
+            assert!(after["properties"].get("key").is_none());
+            assert!(requires(after, "job_id"));
+            assert!(requires(after, "run_id"));
+        }
     }
 
     #[test]
