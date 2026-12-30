@@ -31,6 +31,12 @@ pub struct Document {
     pub truncated: bool,
 }
 
+// Staging paths are stored and queried as exact SQLite strings. Build them
+// with native separators for creation, expiry lookup and removal alike.
+fn staging_root(config: &Config) -> PathBuf {
+    config.root.join("insights").join("staging")
+}
+
 fn safe_folder(path: &Path) -> bool {
     std::fs::symlink_metadata(path).is_ok_and(|m| m.is_dir() && !crate::platform::is_link(&m))
 }
@@ -289,7 +295,7 @@ impl Material {
     }
 
     pub fn stage(&self, config: &Config) -> Result<(PathBuf, Vec<String>)> {
-        let base = config.root.join("insights").join("staging");
+        let base = staging_root(config);
         crate::platform::secure_dir(&config.root.join("insights"))?;
         crate::platform::secure_dir(&base)?;
         let dir = base.join(crate::core::id());
@@ -361,7 +367,7 @@ fn read_json(dir: &Path, name: &str) -> Result<Value> {
 // Only remove the files in this analysis's manifest. The staging area is
 // private, but a tool or user can still have put other files in the copy.
 pub(super) fn remove_recorded_stage(config: &Config, dir: &Path, digest_id: &str) -> Result<()> {
-    let base = config.root.join("insights/staging");
+    let base = staging_root(config);
     ensure!(
         dir.parent() == Some(base.as_path())
             && safe_folder(&config.root.join("insights"))
@@ -411,7 +417,7 @@ pub(super) async fn cleanup_stale_staging(
     max_age_ms: i64,
 ) -> Result<()> {
     let cfg = app.config.clone();
-    let base = cfg.root.join("insights/staging");
+    let base = staging_root(&cfg);
     let paths = tokio::task::spawn_blocking(move || {
         let mut paths = Vec::new();
         if safe_folder(&base)

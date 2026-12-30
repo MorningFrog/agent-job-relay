@@ -1336,6 +1336,8 @@ mod tests {
 
         let target_dir = dir.path().join("skills");
         std::fs::create_dir_all(&target_dir).unwrap();
+        // Validated candidates carry the registered root, not the caller's spelling.
+        let target_dir = normalize_root_path(&target_dir).unwrap();
         let cand = |digest: &str, excerpt: &str| ValidatedCandidate {
             dedupe_key: compute_dedupe_key(
                 &target_dir.to_string_lossy(),

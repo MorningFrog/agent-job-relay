@@ -769,7 +769,7 @@ mod tests {
         assert_eq!(
             allowed["sessions"],
             json!([
-                {"name":"child", "cwd": project.join("modules")},
+                {"name":"child", "cwd": dir.path().join("app/modules")},
                 {"name":"Tests", "cwd":project}
             ])
         );

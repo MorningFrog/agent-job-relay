@@ -673,6 +673,8 @@ mod tests {
             .unwrap_err();
         assert!(err.to_string().contains("uncommitted changes"));
         git_ok(&repo, &["checkout", "--", "AGENTS.md"]).await;
+        // Git may check out CRLF. A refused merge must preserve the exact bytes.
+        let original = std::fs::read(repo.join("AGENTS.md")).unwrap();
 
         // 2. Active Codex session holding overlapping cwd must be refused.
         store
@@ -759,10 +761,7 @@ mod tests {
                 .await
                 .is_err()
         );
-        assert_eq!(
-            std::fs::read_to_string(repo.join("AGENTS.md")).unwrap(),
-            "# Rules\n"
-        );
+        assert_eq!(std::fs::read(repo.join("AGENTS.md")).unwrap(), original);
         assert!(!repo.join("docs/新 文件.md").exists());
         let revised = api::handle(&store, preview_request()).await.unwrap();
         std::fs::write(wt.join("extra.md"), "not approved").unwrap();
@@ -778,7 +777,9 @@ mod tests {
             .unwrap();
         assert_eq!(res["merged_proposal_ids"].as_array().unwrap().len(), 2);
         assert_eq!(
-            std::fs::read_to_string(repo.join("docs/新 文件.md")).unwrap(),
+            std::fs::read_to_string(repo.join("docs/新 文件.md"))
+                .unwrap()
+                .replace("\r\n", "\n"),
             "Run all tests.\n"
         );
         assert_eq!(res["worktree_removed"], json!(true));
