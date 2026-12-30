@@ -4,15 +4,22 @@ All notable changes to AgentJobRelay are documented in this file. The format fol
 
 ## [Unreleased]
 
+## 0.9.0-rc1 (2026-12-30)
+
 ### Added
 
-- Lightweight multi-predecessor DAG workflows (`spec.after` with 1–16 edges, `spec.after_join: all|any`, batch `after[].key`, optional atomic `workflow: {title?, fail_fast?, notify?}` on `start_batch`/`job_start_batch`, CLI repeatable `--after <job-id>:<run-id>` / `--after-join all|any` / `start-batch --workflow --fail-fast`, and one-call `workflow_id` support in `job_inspect`/`job_stop` and CLI `inspect --workflow`/`stop --workflow`): orchestrate sequential, fan-out, diamond fan-in, and conditional `failed`/`terminal` pipelines (up to depth 16) across local, remote, GitHub Actions, and AI tasks with atomic all-or-nothing admission, single merged workflow completion wakes, optional `fail_fast` sibling stopping, and transitive `root_cause` propagation across CLI, MCP, and Web UI.
-- Tail-first log reads (`logs --tail` / MCP `job_logs(tail=true)`) to fetch the latest contiguous retained bytes (including across rotated and archived segments) without scanning from offset 0, plus explicit `include_output` (`inspect --json --compact --include-output` / MCP `job_inspect(include_output=true|false)`) to opt in or out of stream excerpts on demand.
+- **DAG workflows:** Chain local, remote, GitHub Actions, and AI tasks with multi-predecessor `after` dependencies (`all`/`any` joins and `completed`/`failed`/`terminal` triggers up to depth 16), atomic `workflow` batches with optional `fail_fast`, single merged completion wakes, transitive `root_cause` reporting, and one-call workflow inspection and stopping (`--workflow` / `workflow_id`).
+- **On-demand output reading:** Read recent logs from the end with `ajr logs --tail` / `job_logs(tail=true)`, and opt in or out of stream excerpts during compact inspection with `--include-output` / `include_output`.
 
 ### Changed
 
-- Token-efficient pipeline, schemas, and Agent instructions: compacted the 44-tool MCP `tools/list` schema catalog by >40% (deduplicated remote launch schema, inlined enum defs, stripped noisy metadata); compact `job_inspect` omits raw terminal text by default on `completed`, active, and `skipped` runs (1-KiB tail on failures) and strips null/default boilerplate; compact workflow batch receipts hoist shared `wake` metadata; compact MCP `job_logs` defaults to 4 KiB (down from 8 KiB) and trims constant cap metadata; workflow and job notifications lead with exit status and instruct Agents not to read logs on exit-0 completion unless specific output was requested; streamlined embedded `plugins/workflows/` guides by ~35%.
-- Task databases upgrade to SQLite schema v21 to store persistent `workflows`, `workflow_nodes`, and `workflow_edges` across hot job archival. Finish older active runs before upgrading; earlier runtimes cannot reopen the upgraded database.
+- **Lower Agent token usage:** Compact inspection leads with status and omits raw logs on successful or active runs by default (keeping a short failure tail on errors), MCP `job_logs` defaults to 4 KiB, notifications lead with exit status, and MCP tool schemas and embedded workflow instructions are significantly smaller.
+- **Cleaner Web UI task details:** Expanded task details show workflow progress as a header breadcrumb, consolidate status metadata onto one row, and display upstream, downstream, and root-cause links in a flat dependency list.
+- Task databases upgrade to SQLite schema v21. Finish older active runs before upgrading; earlier runtimes cannot reopen the upgraded database.
+
+### Fixed
+
+- The left selection bar on expanded compact task details no longer breaks across the tab bar, Feedback view, or execution details footer.
 
 ## 0.8.1 (2026-12-30)
 
