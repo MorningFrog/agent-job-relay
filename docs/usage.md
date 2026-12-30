@@ -47,7 +47,8 @@ Using the returned `job.job_id` as `$JOB_ID`:
 ```bash
 ajr status "$JOB_ID"
 ajr inspect "$JOB_ID"
-ajr logs "$JOB_ID" --stream stderr --cursor 0 --limit 8192
+ajr logs "$JOB_ID" --stream stderr --tail --limit 4096
+ajr logs "$JOB_ID" --stream stderr --cursor 0 --limit 4096
 ajr logs "$JOB_ID" --follow                   # Ctrl-C stops only the viewer
 ajr logs "$JOB_ID" --export ./job-output.txt  # Export retained text with gap markers
 ajr events "$JOB_ID"
@@ -168,7 +169,7 @@ To run a deterministic follow-up immediately after an upstream task finishes—s
 1. Run `ajr connect --cwd <absolute-project> --request-label "<purpose>"` in the initiating Desktop chat’s terminal. Submit only with `status=ready` and a returned binding. For consent or a pending handoff follow [Goal waiting](goal-waiting.md).
 2. Pass the entire `binding` unchanged to `job_start` alongside `spec.command`, a short `spec.title` and a stable `spec.idempotency_key`. Keep any `goal_wait_id` inside the binding.
 3. Save `job.job_id` and `job.run_id`. Follow any Goal continuation immediately. Check `wake.mode` and `feedback`, then reuse the task panel when supported.
-4. On completion notification, read the outcome directly; call `job_inspect` (or `full=true`) only if more evidence is needed.
+4. On completion notification, rely on the reported status and exit code first—skip reading logs for completed exit-0 tasks unless specific output was requested, and use `job_inspect`, `job_search_logs`, or `job_logs(tail=true)` only on demand.
 
 Shared-host MCP rejects `wake_me=true` and `job_connect_session` because its process environment cannot identify a chat.
 

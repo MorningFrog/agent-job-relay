@@ -163,7 +163,7 @@ fn description(op: &str) -> &'static str {
             "Submit 1–16 jobs with one caller binding and distinct keys. Use spec.after.key to chain items (including nested chains) within the batch, or spec.after.{job_id,run_id} for existing runs. Check each result. After a lost receipt retry unchanged inputs."
         }
         "inspect" => {
-            "Summarize one job's outcome, progress, output and delivery, or list recent jobs. Use full=true for complete diagnostics."
+            "Summarize status, exit code, chain, progress and delivery (omits raw output on completed/active/skipped jobs unless include_output=true; includes a compact tail on failures). Prefer job_status when only exit status is needed."
         }
         "goal_consent" => {
             "Ask once about pausing the original Goal. Record only the actual user answer with decision and expected_revision."
@@ -177,7 +177,9 @@ fn description(op: &str) -> &'static str {
         "stop_batch" => {
             "Request stops for 1–100 explicitly selected Job/Run pairs from job_search. A stale pair rejects all. Read-only targets keep running. Set notify=false to stop without messaging bound sessions."
         }
-        "status" => "Read the current state and exit outcome of an exact job.",
+        "status" => {
+            "Read status, exit code, chain state and detail with zero log output. Prefer this over job_inspect or job_logs when exit status suffices."
+        }
         "list" => {
             "List jobs oldest first. For this chat pass session_key and same_chat=true. For filtered pages pass next_cursor as after while has_more, even on empty pages."
         }
@@ -185,14 +187,14 @@ fn description(op: &str) -> &'static str {
             "Wait up to 30 seconds for events, or set follow_run_id for live progress until completion. Yield for background notifications."
         }
         "logs" => {
-            "Read stdout or stderr from a byte cursor. Use next_cursor across retention gaps."
+            "Read bounded stdout/stderr bytes on demand (default 4 KiB). Set tail=true to read the end of the log instead of starting from cursor=0. Avoid reading logs when exit status suffices."
         }
         "events" => "Read lifecycle and monitor evidence after an event cursor.",
         "search" => {
             "Review jobs newest first. For this chat’s unfinished work set query.session_key, same_chat=true and status=active inside query. Filter by task_type, text, cwd or time. Pass next_cursor as before while has_more."
         }
         "search_logs" => {
-            "Find literal bytes in retained logs with context and gaps. Keep the returned end across pages."
+            "Find literal text in retained logs with 64-byte context. Prefer this over paging job_logs when looking for errors or specific values."
         }
         "monitor" => {
             "Read or edit durable runner rules. Pass mutation.expected_revision when editing an existing rule. Adding a rule needs no revision."
@@ -281,6 +283,9 @@ fn job_tool(variant: &Value, definitions: &Value, shared: bool) -> Option<Tool> 
         json!({"type":"boolean","default":false,"description":"Return full records."});
     match op {
         "start" | "start_batch" => submission(&mut input, op == "start_batch", shared),
+        "inspect" => {
+            input["properties"]["include_output"] = json!({"type":"boolean","description":"Opt in (true) or out (false) of bounded stdout/stderr excerpts. Default omits raw text on completed/active/skipped runs and keeps a compact tail on failures."});
+        }
         "recover_session" => {
             let mut binding = schema::<Binding>();
             binding["properties"]

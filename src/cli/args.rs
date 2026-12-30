@@ -396,11 +396,14 @@ pub(super) enum Commands {
         /// Export retained UTF-8-lossy text with explicit gap markers to a new file
         #[arg(long, conflicts_with_all = ["follow", "cursor", "limit"])]
         export: Option<PathBuf>,
+        /// Read the last `limit` retained bytes instead of starting at `cursor`
+        #[arg(long, conflicts_with_all = ["follow", "export", "cursor"])]
+        tail: bool,
         #[arg(long, default_value = "stdout")]
         stream: String,
         #[arg(long, default_value_t = 0)]
         cursor: u64,
-        #[arg(long, default_value_t = 8192)]
+        #[arg(long, default_value_t = 4096)]
         limit: u32,
     },
     /// Read durable events after a monotonic cursor
@@ -451,6 +454,9 @@ pub(super) enum Commands {
         /// Return the bounded Agent result summary (same as default MCP inspection)
         #[arg(long)]
         compact: bool,
+        /// Include bounded stdout/stderr excerpts with --compact even on completed/active runs
+        #[arg(long, requires = "compact")]
+        include_output: bool,
         #[arg(long)]
         before: Option<i64>,
         #[arg(long, default_value_t = 20)]

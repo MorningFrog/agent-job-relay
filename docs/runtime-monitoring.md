@@ -91,7 +91,7 @@ Open the **Feedback** tab in the Web UI (or inspect `notifications` and `feedbac
 - **Notifications & recovery:** Leads with delivery status (`pending`, `retrying`, `stopped`, `inbox-only`, or `accepted_by_host`) and the next action when recovery or Goal handoff is needed. Expand Goal diagnostics and paged delivery attempt history for details. Host acceptance never confirms Agent execution.
 - **Mid-run feedback:** Shows active rule counts, quiet-output advisories, pending stages waiting for cooldown, and editable shortcuts for stage, remote-alert, and elapsed-time rules (only **Save** writes changes).
 - **Recovery plans:** Read-only `notifications.recovery.plan` prioritizes active Goal handoffs over ordinary binding recovery and provides exact-profile `connect --recover` commands for use from the original chat terminal (the browser cannot authenticate a chat or rebind targets).
-- **Compact inspection:** Default MCP `job_inspect` and CLI `inspect <job-id> --json --compact` return exact-run timing, up to 2 KiB per stream, recent progress/milestones, CI highlights, and event/delivery cursors (`full=true` or ordinary CLI JSON returns complete records).
+- **Compact inspection:** Default MCP `job_inspect` and CLI `inspect <job-id> --json --compact` return status-first exact-run timing, recent progress/milestones, CI highlights, and event/delivery cursors. Raw output text is omitted by default on `completed`, active, and `skipped` runs (retaining byte-count metadata), bounded to 1 KiB per non-empty stream on failures, and controllable via `include_output=true` (CLI `--include-output`, up to 2 KiB per stream) or `include_output=false` (`full=true` or ordinary CLI JSON returns complete records).
 
 ## Read and export retained logs
 
@@ -100,13 +100,15 @@ Native `exec`/`shell` runs retain a **16-MiB prefix** plus **four rotating 1-MiB
 ```bash
 ajr search --text "project tests" --status failed --cwd project --limit 20
 ajr search-logs <job-id> --stream stderr --text "error" --limit 20
-ajr logs <job-id> --stream stderr --cursor 0 --limit 8192
+ajr logs <job-id> --stream stderr --tail --limit 4096
+ajr logs <job-id> --stream stderr --cursor 0 --limit 4096
 ajr logs <job-id> --stream stderr --export ./stderr.txt
 ```
 
 - **History search (`ajr search` / `job_search`):** Cursor-scans validated hot and archived jobs by title, full local or submitted remote launch command, target ID, workspace directory, status (`active` or state), and creation timestamp. Continue `next_cursor` while `has_more=true`, even across empty pages. Works on stopped profiles.
 - **Log search (`ajr search-logs` / `job_search_logs`):** Case-sensitive literal byte search over retained ranges with original `offset`/`end`, context, and explicit `gaps`. Continue `next_cursor` with the returned fixed `end` until `complete=true`.
-- **Log export (`--export <new-file>` or Web UI):** Exports retained UTF-8-lossy text with `[AgentJobRelay missing bytes A..B]` gap markers. CLI refuses to overwrite existing files and does not combine `--export` with `--follow`, `--cursor`, or `--limit`.
+- **Tail-first & cursor log reads (`ajr logs` / `job_logs`):** Default read limit is 4 KiB. Pass `--tail` (MCP `tail=true`, cannot combine with nonzero `--cursor`) to fetch the latest contiguous retained bytes ending at `retained_end` without scanning from offset 0. Compact MCP `job_logs` omits constant retention-cap metadata and empty `gaps`/`skipped` fields unless present (`full=true` returns the full envelope).
+- **Log export (`--export <new-file>` or Web UI):** Exports retained UTF-8-lossy text with `[AgentJobRelay missing bytes A..B]` gap markers. CLI refuses to overwrite existing files and does not combine `--export` with `--follow`, `--tail`, `--cursor`, or `--limit`.
 
 ## Install persistent rules
 

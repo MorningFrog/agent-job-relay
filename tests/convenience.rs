@@ -577,6 +577,96 @@ async fn batch_cli_and_shared_mcp_bind_every_item_to_the_actual_caller() {
             assert_eq!(value["complete"], true);
         }
     }
+    let job_b = mcp["results"][1]["result"]["job"]["job_id"]
+        .as_str()
+        .unwrap();
+    assert_eq!(r.terminal(job_b).await.status.as_str(), "completed");
+    let default_inspect = rpc(
+        &mut input,
+        &mut lines,
+        62,
+        "tools/call",
+        json!({"name":"job_inspect","arguments":{"job_id":job_b}}),
+    )
+    .await;
+    assert_ne!(
+        default_inspect["result"]["isError"], true,
+        "{default_inspect}"
+    );
+    let default_detail: Value = serde_json::from_str(
+        default_inspect["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap(),
+    )
+    .unwrap();
+    assert!(default_detail["output"]["stdout"].get("text").is_none());
+    assert_eq!(default_detail["output"]["stdout"]["omitted"], true);
+    assert_eq!(default_detail["output"]["stdout"]["total_bytes"], 10);
+    assert!(default_detail.get("goal_wait").is_none());
+    assert!(default_detail.get("stop").is_none());
+    assert!(
+        default_detail["next_step"]
+            .as_str()
+            .unwrap()
+            .contains("Exit status is sufficient")
+    );
+    let opted_inspect = rpc(
+        &mut input,
+        &mut lines,
+        63,
+        "tools/call",
+        json!({"name":"job_inspect","arguments":{"job_id":job_b,"include_output":true}}),
+    )
+    .await;
+    assert_ne!(opted_inspect["result"]["isError"], true, "{opted_inspect}");
+    let opted_detail: Value = serde_json::from_str(
+        opted_inspect["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(opted_detail["output"]["stdout"]["text"], "batch-mcp\n");
+    let tail_logs = rpc(
+        &mut input,
+        &mut lines,
+        64,
+        "tools/call",
+        json!({"name":"job_logs","arguments":{"job_id":job_b,"tail":true,"limit":6}}),
+    )
+    .await;
+    assert_ne!(tail_logs["result"]["isError"], true, "{tail_logs}");
+    let tail_value: Value =
+        serde_json::from_str(tail_logs["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(tail_value["text"], "h-mcp\n");
+    assert_eq!(tail_value["cursor"], 4);
+    assert_eq!(tail_value["next_cursor"], 10);
+    assert_eq!(tail_value["retained_end"], 10);
+    assert!(tail_value.get("cap_bytes").is_none());
+    assert!(tail_value.get("encoding").is_none());
+    assert!(tail_value.get("gaps").is_none());
+    let bad_tail = rpc(
+        &mut input,
+        &mut lines,
+        65,
+        "tools/call",
+        json!({"name":"job_logs","arguments":{"job_id":job_b,"tail":true,"cursor":1}}),
+    )
+    .await;
+    assert_eq!(bad_tail["result"]["isError"], true);
+    let cli_compact = success(
+        r.cli(&["inspect", job_b, "--json", "--compact"], None)
+            .await,
+    );
+    assert!(cli_compact["output"]["stdout"].get("text").is_none());
+    assert_eq!(cli_compact["output"]["stdout"]["omitted"], true);
+    let cli_with_out = success(
+        r.cli(
+            &["inspect", job_b, "--json", "--compact", "--include-output"],
+            None,
+        )
+        .await,
+    );
+    assert_eq!(cli_with_out["output"]["stdout"]["text"], "batch-mcp\n");
     drop(input);
     assert!(
         tokio::time::timeout(Duration::from_secs(5), child.wait())

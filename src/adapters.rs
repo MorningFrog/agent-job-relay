@@ -866,6 +866,14 @@ async fn check_desktop_catalog(
 }
 
 pub(crate) fn notification_prompt(event: &Value) -> String {
+    format_notification_prompt(event, false)
+}
+
+pub(crate) fn notification_prompt_legacy(event: &Value) -> String {
+    format_notification_prompt(event, true)
+}
+
+fn format_notification_prompt(event: &Value, legacy: bool) -> String {
     use std::fmt::Write;
     let job = event["job_id"].as_str().unwrap_or("unknown");
     let run = event["run_id"].as_str().unwrap_or("unknown");
@@ -939,6 +947,21 @@ pub(crate) fn notification_prompt(event: &Value) -> String {
             if let Some(duration) = result["duration_seconds"].as_u64() {
                 let _ = write!(prompt, ", {duration}s");
             }
+            if !legacy
+                && result["chain_state"] == "skipped"
+                && let Some(root) = result.get("root_cause").filter(|r| r.is_object())
+            {
+                let root_job = root["job_id"].as_str().unwrap_or("unknown");
+                let root_status = root["status"].as_str().unwrap_or("unknown");
+                let _ = write!(prompt, " (skipped; root cause job {root_job} {root_status}");
+                if let Some(code) = root["exit_code"].as_i64() {
+                    let _ = write!(prompt, ", exit {code}");
+                }
+                if let Some(sig) = root["signal"].as_i64() {
+                    let _ = write!(prompt, ", signal {sig}");
+                }
+                prompt.push(')');
+            }
             prompt.push('.');
         }
     }
@@ -953,8 +976,21 @@ pub(crate) fn notification_prompt(event: &Value) -> String {
         prompt.push_str(
             " Review the AI response and Git audit with job_inspect before accepting any changes.",
         );
-    } else {
+    } else if legacy {
         prompt.push_str(" Summarize the outcome. Use job_inspect only for needed evidence.");
+    } else if !results.is_empty()
+        && !results.iter().any(|r| r["ai_task"] == true)
+        && results
+            .iter()
+            .all(|r| r["status"] == "completed" && r["exit_code"].as_i64().is_none_or(|c| c == 0))
+    {
+        prompt.push_str(
+            " Exit status is sufficient unless specific output was requested; do not read logs.",
+        );
+    } else {
+        prompt.push_str(
+            " Summarize the outcome. Use job_inspect, job_search_logs or job_logs(tail=true) only for needed evidence.",
+        );
     }
     prompt
 }
@@ -1009,4 +1045,79 @@ async fn rpc(
             .context("Desktop response has no result");
     }
     bail!("Desktop response correlation failed (too many unrelated frames)")
+}
+
+#[cfg(test)]
+mod prompt_tests {
+    use super::{notification_prompt, notification_prompt_legacy};
+    use serde_json::json;
+
+    #[test]
+    fn notification_prompt_prefers_exit_status_on_success_and_propagates_skipped_root_cause() {
+        let completed = json!({
+            "event_id": "evt-1",
+            "delivery_id": "del-1",
+            "job_id": "job-1",
+            "run_id": "run-1",
+            "kind": "completed",
+            "results": [{
+                "job_id": "job-1",
+                "run_id": "run-1",
+                "status": "completed",
+                "exit_code": 0,
+                "duration_seconds": 3
+            }]
+        });
+        let text = notification_prompt(&completed);
+        assert!(text.contains("completed, exit 0, 3s."));
+        assert!(text.contains(
+            "Exit status is sufficient unless specific output was requested; do not read logs."
+        ));
+
+        let goal_ai = json!({
+            "goal_wait_id": "wait-1",
+            "request_id": "req-1",
+            "delivery_id": "del-ai",
+            "event_id": "evt-ai",
+            "results": [{
+                "job_id": "job-ai",
+                "run_id": "run-ai",
+                "status": "completed",
+                "exit_code": 0,
+                "ai_task": true
+            }]
+        });
+        assert!(!notification_prompt(&goal_ai).contains("do not read logs"));
+
+        let skipped = json!({
+            "event_id": "evt-2",
+            "delivery_id": "del-2",
+            "job_id": "job-2",
+            "run_id": "run-2",
+            "kind": "cancelled",
+            "results": [{
+                "job_id": "job-2",
+                "run_id": "run-2",
+                "status": "cancelled",
+                "chain_state": "skipped",
+                "root_cause": {
+                    "job_id": "upstream",
+                    "run_id": "up-run",
+                    "status": "failed",
+                    "exit_code": 2
+                }
+            }]
+        });
+        let skipped_text = notification_prompt(&skipped);
+        assert!(skipped_text.contains("(skipped; root cause job upstream failed, exit 2)."));
+        assert!(skipped_text.contains(
+            "Use job_inspect, job_search_logs or job_logs(tail=true) only for needed evidence."
+        ));
+
+        let legacy = notification_prompt_legacy(&skipped);
+        assert!(!legacy.contains("root cause"));
+        assert!(
+            legacy.contains("Summarize the outcome. Use job_inspect only for needed evidence.")
+        );
+    }
 }

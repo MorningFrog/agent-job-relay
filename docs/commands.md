@@ -30,7 +30,7 @@ Commands are grouped below by task: [tasks](#start-and-read-tasks), [search](#se
 | `budgets [scope]` | Relay 0.5.0+ shows [limits and usage](usage.md#execution-slots-and-fifo-queue). Set a scope with `--parallel` or `--waiting`. Use `--reset` for the named scope or omit the scope to reset all. |
 | `list` | List job history (`--after`, `--limit`) with optional [session filter](runtime-monitoring.md#find-a-chats-tasks) (`--session <key>`, `--same-chat`) |
 | `status <job-id>` | Show durable job/run state and exit outcome |
-| `logs <job-id>` | Read stdout/stderr (`--stream`, byte `--cursor`, `--limit`, `--follow`, or `--export <new-file>`) |
+| `logs <job-id>` | Read stdout/stderr (`--stream`, byte `--cursor`, `--tail`, `--limit` default 4096, `--follow`, or `--export <new-file>`) |
 | `events <job-id>` | Read durable event log (`--after`, `--limit`) |
 | `wait <job-id>` | Wait up to 30 seconds for new events (`--after`, `--seconds`) |
 | `stop <job-id>` | Request idempotent stop (`--grace <0..300s>`, `--wait <0..30s>`, `--no-notify`); read-only remote/CI jobs stop observation only |
@@ -51,7 +51,7 @@ Both commands are read-only, work on stopped profiles without starting a daemon,
 
 | Command | Purpose |
 |---|---|
-| `inspect [job-id]` | Show overview or bounded task snapshot (`--watch`, `--json`, `--compact`, `--before`, `--limit`) |
+| `inspect [job-id]` | Show overview or bounded task snapshot (`--watch`, `--json`, `--compact`, `--include-output`, `--before`, `--limit`) |
 | `ui [job-id]` | Open the embedded Web UI (`--no-open` prints the credentialed URL; `--install-root` selects an offline install) |
 | `monitor list <job-id>` | Show rule revisions, runner application state, and trigger evidence |
 | `monitor add <job-id>` | Add one persistent rule |
@@ -123,7 +123,7 @@ Check `codex --version` before upgrading. Below 0.180.0, run `codex update` firs
 
 For jobs submitted by this chat use `job_search` with `query.session_key` and `query.same_chat=true`. `job_sessions` lists registrations, `job_inbox` reads notifications and `job_codex_sessions` lists Codex chats for quota recovery. Shared MCP cannot determine who called it. See the [agent quick start](usage.md#agent-quick-start).
 
-For [foreground observation](protocol.md#foreground-observation-with-mcp-tasks), pass only `job_id` and `follow_run_id` to `job_wait`. Ordinary job and session calls accept optional `full=true` for complete diagnostic records (common job/doctor/recovery responses are compact by default). Shared-host mode rejects `job_connect_session` and `wake_me=true`. See [protocol](protocol.md) for schemas and limits.
+For [foreground observation](protocol.md#foreground-observation-with-mcp-tasks), pass only `job_id` and `follow_run_id` to `job_wait`. Ordinary job and session calls accept optional `full=true` for complete diagnostic records (common job/doctor/recovery responses are compact by default: `job_inspect` omits raw output on completed, active and skipped runs unless `include_output=true`, and `job_logs` supports `tail=true` with a 4096-byte default). Shared-host mode rejects `job_connect_session` and `wake_me=true`. See [protocol](protocol.md) for schemas and limits.
 
 | Category | Tools |
 |---|---|

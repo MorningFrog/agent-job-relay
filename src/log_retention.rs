@@ -192,10 +192,25 @@ pub(crate) async fn read(
     cursor: u64,
     limit: u32,
 ) -> Result<Value> {
+    read_with_tail(config, run, stream, cursor, limit, false).await
+}
+
+pub(crate) async fn read_with_tail(
+    config: crate::config::Config,
+    run: String,
+    stream: String,
+    cursor: u64,
+    limit: u32,
+    tail: bool,
+) -> Result<Value> {
     crate::core::validate_id(&run)?;
     ensure!(
         ["stdout", "stderr"].contains(&stream.as_str()) && (1..=65536).contains(&limit),
         "invalid log stream/limit"
+    );
+    ensure!(
+        !tail || cursor == 0,
+        "tail cannot be combined with a nonzero cursor"
     );
     let dir = config.run_dir(&run);
     let name = stream.clone();
@@ -214,12 +229,62 @@ pub(crate) async fn read(
     }
     ranges.extend(segments.iter().map(|(s, b)| (*s, *s + b.len() as u64)));
     let end = ranges.last().map_or(0, |r| r.1);
-    ensure!(cursor <= end, "cursor is beyond end of retained log");
-    let actual = ranges
-        .iter()
-        .find(|r| r.1 > cursor)
-        .map_or(end, |r| cursor.max(r.0));
-    let data = if actual < prefix {
+    let actual = if tail {
+        if let Some(last) = ranges.last() {
+            let want_from = end.saturating_sub(u64::from(limit));
+            let mut start = last.0;
+            for prev in ranges[..ranges.len() - 1].iter().rev() {
+                if prev.1 != start || start <= want_from {
+                    break;
+                }
+                start = prev.0;
+            }
+            start.max(want_from)
+        } else {
+            0
+        }
+    } else {
+        ensure!(cursor <= end, "cursor is beyond end of retained log");
+        ranges
+            .iter()
+            .find(|r| r.1 > cursor)
+            .map_or(end, |r| cursor.max(r.0))
+    };
+    let data = if tail && actual < end {
+        let mut out = Vec::with_capacity((end - actual) as usize);
+        let mut pos = actual;
+        while pos < end && out.len() < limit as usize {
+            let want = (limit as usize - out.len()).min((end - pos) as usize);
+            if pos < prefix {
+                let take = want.min((prefix - pos) as usize) as u32;
+                let chunk = crate::archive::log_bytes(
+                    config.clone(),
+                    run.clone(),
+                    stream.clone(),
+                    pos,
+                    take,
+                )
+                .await?;
+                if chunk.is_empty() {
+                    break;
+                }
+                pos += chunk.len() as u64;
+                out.extend_from_slice(&chunk);
+            } else if let Some((start, bytes)) = segments
+                .iter()
+                .find(|(s, b)| pos >= *s && pos < *s + b.len() as u64)
+            {
+                let offset = (pos - start) as usize;
+                let slice = &bytes[offset..(offset + want).min(bytes.len())];
+                pos += slice.len() as u64;
+                out.extend_from_slice(slice);
+            } else {
+                // Stop at a gap so returned bytes remain contiguous from `actual`.
+                break;
+            }
+        }
+        out
+    } else if actual < prefix {
         crate::archive::log_bytes(
             config,
             run,
@@ -248,7 +313,7 @@ pub(crate) async fn read(
     Ok(
         json!({"text":String::from_utf8_lossy(&data),"bytes":data.len(),"cursor":actual,"next_cursor":actual+data.len() as u64,
         "retained_ranges":ranges.iter().map(|(s,e)|json!({"from":s,"to":e})).collect::<Vec<_>>(),"gaps":gaps,
-        "skipped":if actual>cursor {json!({"from":cursor,"to":actual})}else{Value::Null},
+        "skipped":if !tail && actual>cursor {json!({"from":cursor,"to":actual})}else{Value::Null},
         "retained_end":end,"untrusted":true,"encoding":"utf8_lossy","cap_bytes":crate::runner::LOG_CAP,"recent_cap_bytes":SLOTS*SEGMENT}),
     )
 }

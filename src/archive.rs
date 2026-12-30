@@ -636,6 +636,17 @@ pub async fn logs(
     crate::log_retention::read(config, run, stream, cursor, limit).await
 }
 
+pub async fn logs_with_tail(
+    config: crate::config::Config,
+    run: String,
+    stream: String,
+    cursor: u64,
+    limit: u32,
+    tail: bool,
+) -> Result<Value> {
+    crate::log_retention::read_with_tail(config, run, stream, cursor, limit, tail).await
+}
+
 /// Preserve byte cursors across remote reconnects, including invalid UTF-8.
 pub(crate) async fn log_bytes(
     config: crate::config::Config,

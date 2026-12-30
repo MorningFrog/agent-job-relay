@@ -497,6 +497,7 @@ pub(super) async fn run() -> Result<()> {
                         stream: stream.clone(),
                         cursor,
                         limit,
+                        tail: false,
                     },
                 )
                 .await?;
@@ -968,12 +969,14 @@ pub(super) async fn run() -> Result<()> {
             stream,
             cursor,
             limit,
+            tail,
             ..
         } => Request::Logs {
             job_id,
             stream,
             cursor,
             limit,
+            tail,
         },
         Commands::Events {
             job_id,
@@ -1079,6 +1082,7 @@ pub(super) async fn run() -> Result<()> {
             watch,
             json,
             compact,
+            include_output,
             before,
             limit,
         } => {
@@ -1091,7 +1095,7 @@ pub(super) async fn run() -> Result<()> {
                 )
                 .await?;
                 let value = if compact {
-                    agent_job_relay::output::compact("inspect", value)
+                    agent_job_relay::output::compact_inspect(value, include_output.then_some(true))
                 } else {
                     value
                 };

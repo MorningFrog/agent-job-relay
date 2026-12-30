@@ -600,3 +600,142 @@ fn compact_inspection_bounds_output_and_keeps_result_and_control_identity() {
             > 65536
     );
 }
+
+#[test]
+fn compact_inspect_omits_output_on_completed_active_and_skipped_and_supports_opt_in_and_compact_logs()
+ {
+    use agent_job_relay::output;
+    let make = |status: &str, exit_code: Option<i32>, chain_state: Option<&str>| {
+        let mut job = json!({
+            "job_id": "job-1",
+            "run_id": "run-1",
+            "status": status,
+            "run": {"started_at": 1000, "ended_at": 4000, "attempt": 1}
+        });
+        if let Some(code) = exit_code {
+            job["exit_code"] = json!(code);
+        }
+        if let Some(state) = chain_state {
+            job["chain"] = json!({
+                "after_job_id": "up-1",
+                "state": state,
+                "root_cause": {"job_id": "up-1", "run_id": "up-run", "status": "failed", "exit_code": 2}
+            });
+        }
+        json!({
+            "job": job,
+            "sampled_at": 5000,
+            "observation": {
+                "stdout": {"text": "S".repeat(4000), "total_bytes": 4000, "retained_from": 0, "last_output_at": 3000},
+                "stderr": {"text": "", "total_bytes": 0, "retained_from": 0, "last_output_at": null},
+                "external": {}
+            },
+            "stop": null,
+            "goal_wait": {},
+            "events": [],
+            "notifications": {"status": "none"},
+            "feedback": {"status": "none"},
+            "deliveries": {"next_cursor": 0}
+        })
+    };
+
+    // Completed (exit 0), active, and skipped jobs omit raw output by default and trim empty fields.
+    for (status, exit_code, chain_state, expected_hint) in [
+        ("completed", Some(0), None, "Exit status is sufficient"),
+        ("running", None, None, "Avoid polling"),
+        ("cancelled", None, Some("skipped"), "chain.root_cause"),
+    ] {
+        let compact = output::compact("inspect", make(status, exit_code, chain_state));
+        assert!(compact["output"]["stdout"].get("text").is_none());
+        assert_eq!(compact["output"]["stdout"]["omitted"], true);
+        assert_eq!(compact["output"]["stdout"]["total_bytes"], 4000);
+        assert!(compact["output"]["stderr"].get("text").is_none());
+        assert!(compact["output"]["stderr"].get("omitted").is_none());
+        assert!(compact.get("goal_wait").is_none());
+        assert!(compact.get("stop").is_none());
+        assert!(compact.get("external").is_none());
+        assert!(
+            compact["next_step"]
+                .as_str()
+                .unwrap()
+                .contains(expected_hint)
+        );
+    }
+
+    // Failed jobs return a bounded 1024-byte tail on non-empty streams only.
+    let failed = make("failed", Some(1), None);
+    let compact_failed = output::compact("inspect", failed.clone());
+    assert_eq!(
+        compact_failed["output"]["stdout"]["text"]
+            .as_str()
+            .unwrap()
+            .len(),
+        1024
+    );
+    assert_eq!(
+        compact_failed["output"]["stdout"]["excerpt_truncated"],
+        true
+    );
+    assert!(compact_failed["output"]["stderr"].get("text").is_none());
+
+    // Explicit include_output overrides the status-based default in both directions.
+    let opted_in = output::compact_inspect(make("completed", Some(0), None), Some(true));
+    assert_eq!(
+        opted_in["output"]["stdout"]["text"].as_str().unwrap().len(),
+        2048
+    );
+    assert_eq!(opted_in["output"]["stdout"]["excerpt_truncated"], true);
+    let opted_out = output::compact_inspect(failed, Some(false));
+    assert!(opted_out["output"]["stdout"].get("text").is_none());
+    assert_eq!(opted_out["output"]["stdout"]["omitted"], true);
+
+    // Compact logs drops constant metadata when there are no gaps/skips and preserves them when present.
+    let plain = output::compact(
+        "logs",
+        json!({
+            "text": "ok\n",
+            "bytes": 3,
+            "cursor": 10,
+            "next_cursor": 13,
+            "retained_end": 13,
+            "retained_ranges": [{"from": 0, "to": 13}],
+            "gaps": [],
+            "skipped": null,
+            "untrusted": true,
+            "encoding": "utf8_lossy",
+            "cap_bytes": 16777216,
+            "recent_cap_bytes": 4194304
+        }),
+    );
+    assert_eq!(plain["text"], "ok\n");
+    assert!(plain.get("cap_bytes").is_none());
+    assert!(plain.get("recent_cap_bytes").is_none());
+    assert!(plain.get("encoding").is_none());
+    assert!(plain.get("gaps").is_none());
+    assert!(plain.get("retained_ranges").is_none());
+    assert!(plain.get("skipped").is_none());
+
+    let gapped = output::compact(
+        "logs",
+        json!({
+            "text": "tail",
+            "bytes": 4,
+            "cursor": 200,
+            "next_cursor": 204,
+            "retained_end": 204,
+            "retained_ranges": [{"from": 0, "to": 100}, {"from": 200, "to": 204}],
+            "gaps": [{"from": 100, "to": 200}],
+            "skipped": {"from": 100, "to": 200},
+            "untrusted": true,
+            "encoding": "utf8_lossy",
+            "cap_bytes": 16777216,
+            "recent_cap_bytes": 4194304
+        }),
+    );
+    assert_eq!(gapped["gaps"], json!([{"from": 100, "to": 200}]));
+    assert_eq!(
+        gapped["retained_ranges"],
+        json!([{"from": 0, "to": 100}, {"from": 200, "to": 204}])
+    );
+    assert_eq!(gapped["skipped"], json!({"from": 100, "to": 200}));
+}

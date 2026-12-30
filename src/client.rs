@@ -1091,6 +1091,7 @@ pub async fn export_logs(
             stream: stream.clone(),
             cursor: 0,
             limit: 65536,
+            tail: false,
         },
     )
     .await?;
@@ -1132,6 +1133,7 @@ pub async fn export_logs(
                     stream: stream.clone(),
                     cursor: actual,
                     limit: (end - actual).min(65536) as u32,
+                    tail: false,
                 },
             )
             .await?;
@@ -1151,6 +1153,7 @@ pub async fn export_logs(
                 stream: stream.clone(),
                 cursor,
                 limit: (end - cursor).min(65536) as u32,
+                tail: false,
             },
         )
         .await?;

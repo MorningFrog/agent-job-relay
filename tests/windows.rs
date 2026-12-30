@@ -189,6 +189,7 @@ async fn native_argv_exit_output_and_idempotency() {
             stream: "stdout".into(),
             cursor: 0,
             limit: 8192,
+            tail: false,
         },
     )
     .await
@@ -450,6 +451,7 @@ async fn logs_are_capped_and_cursors_preserve_raw_bytes() {
             stream: "stdout".into(),
             cursor: 16 * 1024 * 1024 - 1,
             limit: 20,
+            tail: false,
         },
     )
     .await
@@ -462,6 +464,7 @@ async fn logs_are_capped_and_cursors_preserve_raw_bytes() {
             stream: "stderr".into(),
             cursor: 0,
             limit: 20,
+            tail: false,
         },
     )
     .await
@@ -490,6 +493,7 @@ async fn explicit_powershell_and_cmd_shells_keep_working_directory() {
                 stream: "stdout".into(),
                 cursor: 0,
                 limit: 100,
+                tail: false,
             },
         )
         .await
@@ -505,6 +509,7 @@ async fn explicit_powershell_and_cmd_shells_keep_working_directory() {
             stream: "stdout".into(),
             cursor: 0,
             limit: 8192,
+            tail: false,
         },
     )
     .await

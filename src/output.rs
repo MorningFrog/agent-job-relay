@@ -207,13 +207,19 @@ fn terminal_run(job: &crate::core::Job, run_id: &str) -> Option<Value> {
     Some(result)
 }
 
-fn inspection(value: Value) -> Value {
+pub fn compact_inspect(value: Value, include_output: Option<bool>) -> Value {
+    inspection(value, include_output)
+}
+
+fn inspection(value: Value, include_output: Option<bool>) -> Value {
     if value.get("job").is_none() {
         return value;
     }
     let record = &value["job"];
     let events = value["events"].as_array();
-    let terminal = record["status"].as_str().is_some_and(crate::core::terminal);
+    let status = record["status"].as_str().unwrap_or("");
+    let terminal = crate::core::terminal(status);
+    let skipped = record["chain"]["state"] == "skipped";
     let outcome_event = events
         .and_then(|events| {
             events.iter().find(|event| {
@@ -247,9 +253,16 @@ fn inspection(value: Value) -> Value {
         ],
     );
     let mut result = json!({"job":job(record), "sampled_at":value["sampled_at"],
-        "notifications":notifications, "goal_wait":goal_summary(&value["goal_wait"]),
+        "notifications":notifications,
         "feedback":fields(&value["feedback"], &["status","configured_rules","notifying_rules","visibility","activity"]),
-        "stop":value["stop"], "untrusted_output":true});
+        "untrusted_output":true});
+    let goal = goal_summary(&value["goal_wait"]);
+    if goal.as_object().is_some_and(|m| !m.is_empty()) {
+        result["goal_wait"] = goal;
+    }
+    if !value["stop"].is_null() {
+        result["stop"] = value["stop"].clone();
+    }
     if value["downstream"]
         .as_array()
         .is_some_and(|a| !a.is_empty())
@@ -289,12 +302,32 @@ fn inspection(value: Value) -> Value {
                     .collect::<Vec<_>>()
             }));
     }
+    // Omit raw terminal output by default on completed, active, or skipped jobs
+    // so agents rely on exit status first and fetch log slices on demand.
+    let output_limit: usize = match include_output {
+        Some(true) => 2048,
+        Some(false) => 0,
+        None if terminal && status != "completed" && !skipped => 1024,
+        None => 0,
+    };
     for stream in ["stdout", "stderr"] {
         let source = &value["observation"][stream];
         let text = source["text"].as_str().unwrap_or("");
-        result["output"][stream] = json!({"text":excerpt(text,2048),"excerpt_truncated":text.len()>2048,
-            "total_bytes":source["total_bytes"],"retained_from":source["retained_from"],
-            "last_output_at":source["last_output_at"]});
+        if output_limit > 0 && !text.is_empty() {
+            result["output"][stream] = json!({"text":excerpt(text,output_limit),"excerpt_truncated":text.len()>output_limit,
+                "total_bytes":source["total_bytes"],"retained_from":source["retained_from"],
+                "last_output_at":source["last_output_at"]});
+        } else {
+            let mut meta = json!({
+                "total_bytes":source["total_bytes"],
+                "retained_from":source["retained_from"],
+                "last_output_at":source["last_output_at"],
+            });
+            if !text.is_empty() || source["total_bytes"].as_u64().unwrap_or(0) > 0 {
+                meta["omitted"] = json!(true);
+            }
+            result["output"][stream] = meta;
+        }
     }
     let progress = value["observation"]
         .get("progress")
@@ -333,7 +366,7 @@ fn inspection(value: Value) -> Value {
         );
         result["progress"] = brief;
     }
-    result["external"] = fields(
+    let external = fields(
         &value["observation"]["external"],
         &[
             "mode",
@@ -346,6 +379,9 @@ fn inspection(value: Value) -> Value {
             "can_stop",
         ],
     );
+    if external.as_object().is_some_and(|m| !m.is_empty()) {
+        result["external"] = external;
+    }
     for (kind, list) in [("workflow", "jobs"), ("pipeline", "workflows")] {
         if let Some(observed) = value["observation"]["external"].get(kind) {
             let mut brief = fields(
@@ -419,10 +455,14 @@ fn inspection(value: Value) -> Value {
     result["deliveries_after"] = value["deliveries"]["next_cursor"].clone();
     result["next_step"] = json!(if record["ai"].is_object() && terminal {
         "Use ai_transcript for the full answer. Review the workspace audit separately. Wait for all shared read-only tasks to finish before writing files."
+    } else if status == "completed" {
+        "Completed. Exit status is sufficient unless specific output was requested; use job_search_logs or job_logs(tail=true) only on demand."
+    } else if skipped {
+        "Skipped due to upstream outcome; inspect chain.root_cause instead of reading empty logs."
     } else if terminal {
-        "Summarize this outcome; use job_logs, job_events or full=true only for missing evidence."
+        "Summarize this outcome; use job_search_logs or job_logs(tail=true, limit=2048) only if the error excerpt is insufficient."
     } else {
-        "Report requested evidence and follow any Goal handoff. Avoid polling."
+        "Report requested status and follow any Goal handoff. Avoid polling or reading logs unless needed."
     });
     result
 }
@@ -519,7 +559,7 @@ fn admission(value: &Value, wait: &Value) -> Value {
     {
         feedback["visibility"]["advisories"] = json!(advisories);
     }
-    let mut result = json!({"accepted":true,"job":fields(&value["job"], &["job_id","run_id","title","background_server","session","origin","status","queue","scheduling","exit_code","signal"]),
+    let mut result = json!({"accepted":true,"job":fields(&value["job"], &["job_id","run_id","title","background_server","session","origin","status","queue","scheduling","chain","notify_terminal","exit_code","signal"]),
         "wake":wake,"feedback":feedback});
     if let Some(storage) = value.get("storage").filter(|v| v["status"] != "ok") {
         result["storage"] = fields(storage, &["status", "available_bytes", "new_jobs_allowed"]);
@@ -564,7 +604,8 @@ pub fn compact(op: &str, value: Value) -> Value {
         return value;
     }
     match op {
-        "inspect" => inspection(value),
+        "inspect" => inspection(value, None),
+        "logs" => compact_logs(value),
         "goal_wait" => handoff(&value),
         "start_batch" => {
             let mut result = value;
@@ -622,12 +663,14 @@ pub fn compact(op: &str, value: Value) -> Value {
             result["next_step"] = json!(match value["status"].as_str().unwrap_or("") {
                 "orphaned" =>
                     "Inspect job_events and external side effects before deliberately submitting again.",
-                "completed" | "failed" | "cancelled" | "timeout" =>
-                    "Use job_inspect if the outcome needs more evidence.",
+                "completed" =>
+                    "Completed. Exit status is sufficient unless specific output was requested; avoid reading logs.",
+                "failed" | "cancelled" | "timeout" =>
+                    "Use job_inspect, job_search_logs or job_logs(tail=true) only if status/exit_code is insufficient.",
                 _ if value["cancel_requested"] == true =>
-                    "Cancellation requested; inspect job_status later.",
+                    "Cancellation requested; check job_status later.",
                 _ =>
-                    "Wait for the bound notification, or inspect job_status later; avoid polling loops.",
+                    "Wait for the bound notification, or check job_status later; avoid polling loops.",
             });
             result
         }
@@ -674,6 +717,8 @@ pub fn compact(op: &str, value: Value) -> Value {
                     "remote_execution",
                     "batch_submission",
                     "batch_stop",
+                    "job_chaining",
+                    "max_chain_depth",
                     "history_search",
                     "log_search",
                     "remote_alert_feedback",
@@ -747,6 +792,28 @@ pub fn compact(op: &str, value: Value) -> Value {
         }
         _ => value,
     }
+}
+
+fn compact_logs(value: Value) -> Value {
+    let mut result = fields(
+        &value,
+        &[
+            "text",
+            "bytes",
+            "cursor",
+            "next_cursor",
+            "retained_end",
+            "untrusted",
+        ],
+    );
+    if value["gaps"].as_array().is_some_and(|g| !g.is_empty()) {
+        result["gaps"] = value["gaps"].clone();
+        result["retained_ranges"] = value["retained_ranges"].clone();
+    }
+    if !value["skipped"].is_null() {
+        result["skipped"] = value["skipped"].clone();
+    }
+    result
 }
 
 pub fn installation(value: Value) -> Value {

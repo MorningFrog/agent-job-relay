@@ -126,10 +126,14 @@ impl Lookup {
             "event_id":event,"job_id":job,"run_id":run});
         let mut message = identity.clone();
         message["results"] = json!(results);
-        let mut prompts = vec![crate::adapters::notification_prompt(&message)];
+        let mut prompts = vec![
+            crate::adapters::notification_prompt(&message),
+            crate::adapters::notification_prompt_legacy(&message),
+        ];
         if legacy {
             message["delivery_id"] = Value::Null;
             prompts.push(crate::adapters::notification_prompt(&message));
+            prompts.push(crate::adapters::notification_prompt_legacy(&message));
         }
         Ok(Self {
             controller: record.controller,

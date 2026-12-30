@@ -170,6 +170,9 @@ pub enum Request {
         cursor: u64,
         #[serde(default = "default_bytes")]
         limit: u32,
+        /// Read the last `limit` retained bytes instead of starting at `cursor`. Cannot be combined with a nonzero cursor.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        tail: bool,
     },
     Events {
         job_id: String,
@@ -303,7 +306,7 @@ fn is_true(v: &bool) -> bool {
     *v
 }
 fn default_bytes() -> u32 {
-    8192
+    4096
 }
 fn default_stream() -> String {
     "stdout".into()
@@ -749,6 +752,7 @@ pub async fn dispatch(store: &Store, req: Request) -> Result<Value> {
             stream,
             cursor,
             limit,
+            tail,
         } => {
             ensure!(
                 (1..=65536).contains(&limit),
@@ -758,8 +762,20 @@ pub async fn dispatch(store: &Store, req: Request) -> Result<Value> {
                 stream == "stdout" || stream == "stderr",
                 "stream must be stdout or stderr"
             );
+            ensure!(
+                !tail || cursor == 0,
+                "tail cannot be combined with a nonzero cursor"
+            );
             let j = store.status(job_id).await?;
-            crate::archive::logs(store.config.clone(), j.run_id, stream, cursor, limit).await
+            crate::archive::logs_with_tail(
+                store.config.clone(),
+                j.run_id,
+                stream,
+                cursor,
+                limit,
+                tail,
+            )
+            .await
         }
         Request::UiInfo => Ok(store
             .web_info

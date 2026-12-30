@@ -81,6 +81,7 @@ async fn batch_partial_admission_preserves_options_and_independent_lifecycles() 
                 stream: "stdout".into(),
                 cursor: 0,
                 limit: 8192,
+                tail: false,
             })
             .await;
         assert_eq!(logs["text"], output);
@@ -336,6 +337,7 @@ async fn output_exit_events_and_cursors() {
             stream: "stdout".into(),
             cursor: 0,
             limit: 3,
+            tail: false,
         })
         .await;
     assert_eq!(a["text"], "hel");
@@ -346,6 +348,7 @@ async fn output_exit_events_and_cursors() {
             stream: "stdout".into(),
             cursor: 3,
             limit: 8,
+            tail: false,
         })
         .await;
     assert_eq!(b["text"], "lo");
@@ -355,6 +358,7 @@ async fn output_exit_events_and_cursors() {
             stream: "stderr".into(),
             cursor: 0,
             limit: 8,
+            tail: false,
         })
         .await;
     assert_eq!(e["text"], "error");
@@ -382,6 +386,7 @@ async fn output_exit_events_and_cursors() {
             stream: "stdout".into(),
             cursor: 0,
             limit: 10,
+            tail: false,
         })
         .await;
     assert_eq!(v["bytes"], 2);
@@ -598,7 +603,8 @@ async fn log_cap_security_and_bad_frames() {
                 job_id: j,
                 stream: "../../bad".into(),
                 cursor: 0,
-                limit: 1
+                limit: 1,
+                tail: false,
             }
         )
         .await
@@ -731,6 +737,7 @@ async fn concurrent_jobs_distinct_workdirs_quota_and_pagination() {
                 stream: "stdout".into(),
                 cursor: 0,
                 limit: 8192,
+                tail: false,
             })
             .await;
         assert!(log["text"].as_str().unwrap().contains(&format!("work-{i}")));

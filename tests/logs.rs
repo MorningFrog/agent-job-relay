@@ -24,6 +24,19 @@ async fn native_rotation_preserves_absolute_cursors_gaps_archives_and_restored_b
         read(r.config.clone(), 24 * MIB).await.unwrap()["text"],
         "FINAL"
     );
+    let tail_before =
+        archive::logs_with_tail(r.config.clone(), run.clone(), "stdout".into(), 0, 21, true)
+            .await
+            .unwrap();
+    assert_eq!(tail_before["text"], format!("{}FINAL", "H".repeat(16)));
+    assert_eq!(tail_before["cursor"], 24 * MIB - 16);
+    assert_eq!(tail_before["next_cursor"], 24 * MIB + 5);
+    assert_eq!(tail_before["skipped"], serde_json::Value::Null);
+    assert!(
+        archive::logs_with_tail(r.config.clone(), run.clone(), "stdout".into(), 1, 21, true,)
+            .await
+            .is_err()
+    );
     assert!(
         r.config
             .run_dir(&run)
@@ -62,6 +75,26 @@ async fn native_rotation_preserves_absolute_cursors_gaps_archives_and_restored_b
     assert!(!r.config.run_dir(&run).join("stdout.recent").exists());
     assert!(r.config.run_dir(&run).join("stdout.recent.gz").exists());
     assert_eq!(read(r.config.clone(), 16 * MIB).await.unwrap(), gap);
+    assert_eq!(
+        archive::logs_with_tail(r.config.clone(), run.clone(), "stdout".into(), 0, 21, true,)
+            .await
+            .unwrap(),
+        tail_before
+    );
+    let cli_tail = cli(&r, &["logs", &job, "--tail", "--limit", "21"]);
+    assert!(
+        cli_tail.status.success(),
+        "{}",
+        String::from_utf8_lossy(&cli_tail.stderr)
+    );
+    let cli_tail_json: serde_json::Value = serde_json::from_slice(&cli_tail.stdout).unwrap();
+    assert_eq!(cli_tail_json["text"], format!("{}FINAL", "H".repeat(16)));
+    assert_eq!(cli_tail_json["cursor"], 24 * MIB - 16);
+    assert!(
+        !cli(&r, &["logs", &job, "--tail", "--cursor", "1"])
+            .status
+            .success()
+    );
     let located = r
         .call(Request::SearchLogs {
             job_id: job.clone(),
