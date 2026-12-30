@@ -141,6 +141,151 @@ async fn rules_validate_revisions_terminal_fences_and_offline_reads() {
     assert!(!absent.root.exists());
 }
 #[tokio::test]
+async fn silent_stop_suppresses_session_notifications_and_preserves_history() {
+    use agent_job_relay::{
+        ipc::{self, Request},
+        session::{Adapter, Registration},
+    };
+    let (_dir, store, mut spec) = fixture().await;
+    let session = store
+        .register(Registration {
+            agent_kind: "codex_cli".into(),
+            session_id: "silent-stop-session".into(),
+            instance_id: "one".into(),
+            host_id: "test".into(),
+            adapter: Adapter::Inbox,
+            endpoint: None,
+            caller_thread_id: None,
+            lease_seconds: 3600,
+            experimental: false,
+            renew_on_delivery: false,
+        })
+        .await
+        .unwrap();
+    spec.session = Some(session.key.clone());
+
+    // Default serialization omits `notify` to stay wire-compatible with older daemons.
+    let default_wire = serde_json::to_value(Request::Stop {
+        job_id: "job-a".into(),
+        grace_seconds: 5,
+        wait_seconds: 0,
+        notify: true,
+    })
+    .unwrap();
+    assert!(default_wire.get("notify").is_none());
+    let silent_wire = serde_json::to_value(Request::Stop {
+        job_id: "job-a".into(),
+        grace_seconds: 5,
+        wait_seconds: 0,
+        notify: false,
+    })
+    .unwrap();
+    assert_eq!(silent_wire["notify"], false);
+
+    // 1. Queued job stopped with default notify=true still enqueues a terminal delivery.
+    let notified = store.start(spec.clone()).await.unwrap();
+    let req: Request = serde_json::from_value(json!({
+        "op": "stop", "job_id": notified.job_id, "grace_seconds": 0
+    }))
+    .unwrap();
+    let res = ipc::dispatch(&store, req).await.unwrap();
+    assert_eq!(res["status"], "cancelled");
+    let deliveries = store
+        .deliveries(Some(notified.job_id.clone()), 0, 10)
+        .await
+        .unwrap();
+    assert_eq!(deliveries["deliveries"].as_array().unwrap().len(), 1);
+
+    // 2. Queued job stopped with notify=false finishes cancelled with no delivery and intact origin.
+    let silent = store.start(spec.clone()).await.unwrap();
+    let req: Request = serde_json::from_value(json!({
+        "op": "stop", "job_id": silent.job_id, "grace_seconds": 0, "notify": false
+    }))
+    .unwrap();
+    let res = ipc::dispatch(&store, req).await.unwrap();
+    assert_eq!(res["status"], "cancelled");
+    assert_eq!(res["session"], session.key);
+    assert_eq!(res["origin"]["session_id"], "silent-stop-session");
+    let deliveries = store
+        .deliveries(Some(silent.job_id.clone()), 0, 10)
+        .await
+        .unwrap();
+    assert!(deliveries["deliveries"].as_array().unwrap().is_empty());
+    let inspected = store
+        .inspect(Some(silent.job_id.clone()), None, 20)
+        .await
+        .unwrap();
+    assert_eq!(inspected["notifications"]["status"], "none");
+
+    // 3. Batch silent stop suppresses selected runs without affecting unselected or terminal runs.
+    let batch_a = store.start(spec.clone()).await.unwrap();
+    let batch_done = store.start(spec.clone()).await.unwrap();
+    let untouched = store.start(spec.clone()).await.unwrap();
+    store
+        .finish(
+            batch_done.job_id.clone(),
+            "completed",
+            Some(0),
+            None,
+            "done".into(),
+        )
+        .await
+        .unwrap();
+    let req: Request = serde_json::from_value(json!({
+        "op": "stop_batch",
+        "runs": [
+            {"job_id": batch_a.job_id, "run_id": batch_a.run_id},
+            {"job_id": batch_done.job_id, "run_id": batch_done.run_id},
+        ],
+        "grace_seconds": 0,
+        "notify": false,
+    }))
+    .unwrap();
+    let res = ipc::dispatch(&store, req).await.unwrap();
+    assert_eq!(res["results"][0]["stop_outcome"], "terminal_observed");
+    assert_eq!(res["results"][1]["stop_outcome"], "already_terminal");
+    assert!(
+        store
+            .deliveries(Some(batch_a.job_id.clone()), 0, 10)
+            .await
+            .unwrap()["deliveries"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(
+        store
+            .deliveries(Some(batch_done.job_id.clone()), 0, 10)
+            .await
+            .unwrap()["deliveries"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    // Unselected job still notifies normally when finished.
+    store
+        .finish(
+            untouched.job_id.clone(),
+            "completed",
+            Some(0),
+            None,
+            "done".into(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        store
+            .deliveries(Some(untouched.job_id.clone()), 0, 10)
+            .await
+            .unwrap()["deliveries"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+}
+#[tokio::test]
 async fn migration_preserves_event_highwater_and_delivery_references() {
     let (_dir, store, spec) = fixture().await;
     let job = store.start(spec).await.unwrap();
@@ -487,6 +632,7 @@ while [ ! -f release ]; do sleep .05; done
                 job_id: id,
                 grace_seconds: 0,
                 wait_seconds: 3,
+                notify: true,
             },
         )
         .await
@@ -1252,5 +1398,157 @@ esac
             response.starts_with("HTTP/1.1 200") && response.contains("\"complete\":true"),
             "{response}"
         );
+    }
+
+    #[tokio::test]
+    async fn silent_stop_of_running_job_cancels_pending_alerts_and_sends_no_message() {
+        use agent_job_relay::session::{Adapter, Registration};
+        let mut r = Runtime::new().await;
+        let store = Store::new(r.config.clone());
+        let session = store
+            .register(Registration {
+                agent_kind: "codex_cli".into(),
+                session_id: "silent-running".into(),
+                instance_id: "one".into(),
+                host_id: "test".into(),
+                adapter: Adapter::Inbox,
+                endpoint: None,
+                caller_thread_id: None,
+                lease_seconds: 3600,
+                experimental: false,
+                renew_on_delivery: false,
+            })
+            .await
+            .unwrap();
+        let mut policy = rule(
+            Condition::Contains {
+                text: "READY".into(),
+                stream: Stream::Stdout,
+            },
+            Action::Alert,
+        );
+        policy.notify_agent = true;
+        let spec = StartSpec {
+            background_server: false,
+            title: Some("Silent stop runner".into()),
+            command: CommandSpec::Shell {
+                interpreter: "/bin/sh".into(),
+                script: "while [ ! -f release ]; do sleep .02; done; printf READY; sleep 30".into(),
+            },
+            cwd: r.dir.path().into(),
+            env: Default::default(),
+            timeout_seconds: Some(30),
+            queue_timeout_seconds: None,
+            session: Some(session.key.clone()),
+            idempotency_key: None,
+            monitor_rules: vec![policy],
+        };
+        let job = store.start(spec).await.unwrap();
+        r.until(&job.job_id, |v| v["rules"][0]["applied_revision"] == 1)
+            .await;
+        // Pause daemon delivery so the alert delivery remains pending when silent stop arrives.
+        r.crash();
+        std::fs::write(r.dir.path().join("release"), b"go").unwrap();
+        let triggered = r
+            .until(&job.job_id, |v| v["rules"][0]["triggered_revision"] == 1)
+            .await;
+        let alert_delivery_id = triggered["deliveries"]["deliveries"][0]["id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        // Also test a live leased claim failing after target deactivation transitions to cancelled.
+        let claim = store.claim().await.unwrap().unwrap();
+        assert_eq!(claim.delivery.id, alert_delivery_id);
+        let stopped = store
+            .stop_with_options(job.job_id.clone(), 0, "manual".into(), false)
+            .await
+            .unwrap();
+        assert!(stopped.cancel_requested);
+        store
+            .complete_claim(claim, Err(anyhow::anyhow!("target deactivated")))
+            .await
+            .unwrap();
+        let finished = r
+            .until(&job.job_id, |v| v["job"]["status"] == "cancelled")
+            .await;
+        assert!(
+            finished["events"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|e| e["kind"] == "cancelled")
+        );
+        let deliveries = finished["deliveries"]["deliveries"].as_array().unwrap();
+        // Only the pre-existing alert delivery exists (now cancelled); no terminal delivery was enqueued.
+        assert_eq!(deliveries.len(), 1);
+        assert_eq!(deliveries[0]["id"], alert_delivery_id);
+        assert_eq!(deliveries[0]["status"], "cancelled");
+        assert_eq!(finished["notifications"]["status"], "none");
+
+        // Verify CLI `stop --no-notify` on a live daemon stops cleanly without creating a delivery.
+        let r2 = Runtime::new().await;
+        let store2 = Store::new(r2.config.clone());
+        let session2 = store2
+            .register(Registration {
+                agent_kind: "codex_cli".into(),
+                session_id: "silent-cli".into(),
+                instance_id: "one".into(),
+                host_id: "test".into(),
+                adapter: Adapter::Inbox,
+                endpoint: None,
+                caller_thread_id: None,
+                lease_seconds: 3600,
+                experimental: false,
+                renew_on_delivery: false,
+            })
+            .await
+            .unwrap();
+        let cli_job = store2
+            .start(StartSpec {
+                background_server: false,
+                title: None,
+                command: CommandSpec::Shell {
+                    interpreter: "/bin/sh".into(),
+                    script: "sleep 30".into(),
+                },
+                cwd: r2.dir.path().into(),
+                env: Default::default(),
+                timeout_seconds: Some(30),
+                queue_timeout_seconds: None,
+                session: Some(session2.key),
+                idempotency_key: None,
+                monitor_rules: vec![],
+            })
+            .await
+            .unwrap();
+        r2.until(&cli_job.job_id, |v| v["job"]["status"] == "running")
+            .await;
+        let output = std::process::Command::new(env!("CARGO_BIN_EXE_agent-job-relay"))
+            .args([
+                "--state-dir",
+                r2.config.root.to_str().unwrap(),
+                "stop",
+                &cli_job.job_id,
+                "--grace",
+                "0",
+                "--wait",
+                "5",
+                "--no-notify",
+            ])
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let parsed: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(parsed["status"], "cancelled");
+        assert_eq!(parsed["stop_outcome"], "terminal_observed");
+        let deliveries = store2
+            .deliveries(Some(cli_job.job_id), 0, 10)
+            .await
+            .unwrap();
+        assert!(deliveries["deliveries"].as_array().unwrap().is_empty());
     }
 }

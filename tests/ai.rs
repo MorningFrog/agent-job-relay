@@ -216,6 +216,7 @@ async fn conflicting_edits_are_rejected_and_stop_terminates_the_tree() {
         job_id: id.into(),
         grace_seconds: 0,
         wait_seconds: 1,
+        notify: true,
     })
     .await;
     r.state(id, &["cancelled"]).await;

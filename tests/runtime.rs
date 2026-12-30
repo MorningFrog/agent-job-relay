@@ -165,6 +165,7 @@ async fn concurrent_batches_enforce_quota_and_retry_partial_admission() {
         job_id: accepted_ids[0].clone(),
         grace_seconds: 0,
         wait_seconds: 10,
+        notify: true,
     })
     .await;
     let retry = r.call(Request::StartBatch { specs: rejected }).await;
@@ -198,6 +199,7 @@ async fn concurrent_batches_enforce_quota_and_retry_partial_admission() {
             job_id: job["job_id"].as_str().unwrap().into(),
             grace_seconds: 0,
             wait_seconds: 10,
+            notify: true,
         })
         .await;
     }
@@ -485,6 +487,7 @@ async fn cancellation_and_timeout_kill_descendants_only() {
         job_id: j.clone(),
         grace_seconds: 5,
         wait_seconds: 0,
+        notify: true,
     })
     .await;
     r.state(&j, &["cancelled"]).await;
@@ -493,7 +496,8 @@ async fn cancellation_and_timeout_kill_descendants_only() {
         r.call(Request::Stop {
             job_id: j,
             grace_seconds: 5,
-            wait_seconds: 0
+            wait_seconds: 0,
+            notify: true,
         })
         .await["status"],
         "cancelled"

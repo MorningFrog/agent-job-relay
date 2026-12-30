@@ -5,9 +5,11 @@ import { groupTasks, stopLimit, toggleRuns, selectableRuns, selectedRuns, submit
 import { Icon } from "./Icons.jsx";
 import "./TaskGroups.css";
 
-function StopReview({ jobs, busy, onCancel, onConfirm }) {
+export function StopReview({ jobs, busy, onCancel, onConfirm }) {
   const { t } = useLocale();
   const dialog = useRef(null);
+  const [notify, setNotify] = useState(true);
+  const hasSession = jobs.some(job => job.session);
   useEffect(() => {
     const node = dialog.current;
     node.showModal();
@@ -28,9 +30,15 @@ function StopReview({ jobs, busy, onCancel, onConfirm }) {
           <code>{job.job_id} / {job.run_id}</code>
         </li>
       ))}</ul>
+      {hasSession && (
+        <label className="stop-notify">
+          <input type="checkbox" disabled={busy} checked={notify} onChange={event => setNotify(event.target.checked)} />
+          <span>{t("Notify bound sessions when tasks stop")}</span>
+        </label>
+      )}
       <div className="form-actions">
         <button className="button" autoFocus disabled={busy} onClick={onCancel}>{t("Cancel")}</button>
-        <button className="button danger" disabled={busy} onClick={onConfirm}>
+        <button className="button danger" disabled={busy} onClick={() => onConfirm(notify)}>
           <Icon name="stop" size={13} />{t("Confirm stop")}
         </button>
       </div>
@@ -98,11 +106,11 @@ export function TaskGroups({ jobs, token, grouped, setGrouped, selected, closeDe
     setOverLimit(!next);
     if (next) setSelection(next);
   }
-  async function stop() {
+  async function stop(notify = true) {
     setPending(true);
     const runs = review.map(({ job_id, run_id }) => ({ job_id, run_id }));
     try {
-      const { results } = await api({ op: "stop_batch", runs }, token);
+      const { results } = await api({ op: "stop_batch", runs, ...(notify ? {} : { notify: false }) }, token);
       setNotice({ pending: results.filter(r => r.stop_outcome === "requested").length, total: results.length });
       setSelection(null);
     } catch (error) {

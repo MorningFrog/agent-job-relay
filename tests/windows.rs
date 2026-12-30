@@ -264,6 +264,7 @@ async fn cancellation_and_timeout_terminate_descendants_only() {
             job_id: job["job_id"].as_str().unwrap().into(),
             grace_seconds: 5,
             wait_seconds: 0,
+            notify: true,
         },
     )
     .await
@@ -1598,6 +1599,7 @@ async fn monitor_silence_rearms_with_revision_fence_and_bounded_stop() {
             job_id,
             grace_seconds: 0,
             wait_seconds: 5,
+            notify: true,
         },
     )
     .await

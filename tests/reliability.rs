@@ -249,6 +249,7 @@ async fn live_runner_cleans_adopted_session_escape_on_completion_and_cancellatio
                 job_id: id.clone(),
                 grace_seconds: 0,
                 wait_seconds: 0,
+                notify: true,
             })
             .await;
         } else {

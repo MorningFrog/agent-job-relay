@@ -23,3 +23,5 @@
 .stop-review li+li{border-top:1px solid #e6e8ef}
 .stop-review li span{color:var(--red)}
 .stop-review small,.stop-review code{font-size: var(--meta);color:var(--muted)}
+.stop-review .stop-notify{display:flex;flex-direction:row;align-items:center;gap:8px;margin-top:12px;font-size: var(--meta);font-weight:400;color:#535d72;cursor:pointer}
+.stop-review .stop-notify input{width:15px;height:15px;margin:0}

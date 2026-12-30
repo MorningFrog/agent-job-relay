@@ -348,11 +348,20 @@ impl Store {
         self.stop_with(j, 5, "manual".into()).await
     }
     pub async fn stop_with(&self, j: String, grace: u32, reason: String) -> Result<Job> {
+        self.stop_with_options(j, grace, reason, true).await
+    }
+    pub async fn stop_with_options(
+        &self,
+        j: String,
+        grace: u32,
+        reason: String,
+        notify: bool,
+    ) -> Result<Job> {
         validate_id(&j)?;
         ensure!(grace <= 300, "grace_seconds must be 0..300");
         self.call(move |db| {
             let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-            crate::monitor::stop_tx(&tx, &j, grace, &reason)?;
+            crate::monitor::stop_tx(&tx, &j, grace, &reason, notify)?;
             let job = read_job(&tx, &j)?;
             tx.commit()?;
             Ok(job)

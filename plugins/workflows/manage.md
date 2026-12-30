@@ -15,7 +15,7 @@ The submitting chat is independent of delivery targets. `job_inbox` reads notifi
 
 ## Stop only the requested runs
 
-For one job use `job_stop` with its job_id. For several, review exact local Job/Run pairs and send only those pairs to `job_stop_batch` or `stop-batch <job-id>:<run-id> ...`. Never pass a live filter. Clarify ambiguous targets before stopping.
+For one job use `job_stop` with its job_id. For several, review exact local Job/Run pairs and send only those pairs to `job_stop_batch` or `stop-batch <job-id>:<run-id> ...`. Pass `notify=false` (CLI `--no-notify`) when the user asks to stop without notifying bound sessions. Never pass a live filter. Clarify ambiguous targets before stopping.
 
 ```json
 {"runs":[{"job_id":"<job-1>","run_id":"<run-1>"},{"job_id":"<job-2>","run_id":"<run-2>"}]}

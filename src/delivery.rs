@@ -143,15 +143,16 @@ impl Store {
         self.call(move|db|{
         let tx=db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;let t=now();
         let goal_cancelled=!crate::goal_wait::claim_allowed(&tx,&c)?;
+        let target_inactive=!tx.query_row("SELECT active FROM targets WHERE id=?",[&c.delivery.target_id],|r|r.get::<_,bool>(0)).optional()?.unwrap_or(false);
         let obsolete=c.event["kind"]=="monitor_alert" && c.event["goal_wait_phase"]!="feedback" && tx.query_row("SELECT EXISTS(SELECT 1 FROM jobs WHERE id=? AND status IN ('completed','failed','cancelled','timeout','orphaned'))",[c.event["job_id"].as_str().unwrap_or("")],|r|r.get::<_,bool>(0))?;
         let (state,error,kind,next_at)=match outcome {
             Ok(s)=>{ensure!(matches!(s,"accepted_by_host"|"notification_recorded"),"invalid adapter acknowledgement");(s,None,None,t)},
             Err(e)=>{
                 let kind=e.downcast_ref::<DeliveryError>().map_or(FailureKind::Temporary,|e|e.0);
                 let expired=t>=c.delivery.expires_at;
-                let state=if obsolete||goal_cancelled {"cancelled"} else if expired||kind==FailureKind::Permanent {"dead_letter"}else{"retry_wait"};
+                let state=if obsolete||goal_cancelled||target_inactive {"cancelled"} else if expired||kind==FailureKind::Permanent {"dead_letter"}else{"retry_wait"};
                 let next=if kind==FailureKind::RebindRequired {c.delivery.expires_at}else{(t+retry_delay(c.delivery.attempts)).min(c.delivery.expires_at)};
-                (state,Some(format!("{}{e:#}",if obsolete {"monitor alert superseded by terminal result; transport: "}else{""}).chars().take(1024).collect::<String>()),Some(if obsolete {"superseded"}else if expired {"expired"}else{kind.as_str()}),next)
+                (state,Some(format!("{}{e:#}",if obsolete {"monitor alert superseded by terminal result; transport: "}else{""}).chars().take(1024).collect::<String>()),Some(if obsolete {"superseded"}else if target_inactive && !goal_cancelled {"target_inactive"}else if expired {"expired"}else{kind.as_str()}),next)
             }
         };
         let n=tx.execute("UPDATE deliveries SET status=?,last_error=?,failure_kind=?,next_at=?,token=NULL,lease_until=NULL WHERE id=? AND status='leased' AND token=? AND lease_until>?",params![state,error,kind,next_at,c.delivery.id,c.token,t])?;

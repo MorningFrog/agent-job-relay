@@ -100,6 +100,7 @@ async fn queued_native_jobs_resume_fifo_after_restart_without_replay_or_early_ti
         job_id: blockers[0].clone(),
         grace_seconds: 0,
         wait_seconds: 10,
+        notify: true,
     })
     .await;
     let first = jobs[0]["job_id"].as_str().unwrap();
@@ -112,6 +113,7 @@ async fn queued_native_jobs_resume_fifo_after_restart_without_replay_or_early_ti
         job_id: cancelled.into(),
         grace_seconds: 0,
         wait_seconds: 10,
+        notify: true,
     })
     .await;
     assert!(r.state(cancelled, &["cancelled"]).await["run"]["started_at"].is_null());
@@ -290,6 +292,7 @@ async fn cli_and_shared_mcp_report_queued_admission_and_cancel_without_starting(
                 job_id: id.into(),
                 grace_seconds: 0,
                 wait_seconds: 10,
+                notify: true,
             })
             .await;
         assert_eq!(stopped["status"], "cancelled");
@@ -358,6 +361,7 @@ async fn cli_stops_reviewed_services_without_touching_other_work() {
         job_id: keep,
         grace_seconds: 0,
         wait_seconds: 5,
+        notify: true,
     })
     .await;
 }

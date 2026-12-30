@@ -134,6 +134,9 @@ pub enum Request {
         #[schemars(range(max = 30))]
         #[serde(default)]
         wait_seconds: u32,
+        /// Send stop notifications to bound sessions (default: true). Set false to stop without messaging the session.
+        #[serde(default = "default_notify", skip_serializing_if = "is_true")]
+        notify: bool,
     },
     StopBatch {
         /// Exact local Job/Run pairs from the reviewed search results.
@@ -142,6 +145,9 @@ pub enum Request {
         #[serde(default = "crate::monitor::default_grace")]
         #[schemars(range(max = 300))]
         grace_seconds: u32,
+        /// Send stop notifications to bound sessions (default: true). Set false to stop without messaging bound sessions.
+        #[serde(default = "default_notify", skip_serializing_if = "is_true")]
+        notify: bool,
     },
     Inspect {
         #[serde(default)]
@@ -289,6 +295,12 @@ pub enum Request {
 }
 fn default_limit() -> u32 {
     20
+}
+fn default_notify() -> bool {
+    true
+}
+fn is_true(v: &bool) -> bool {
+    *v
 }
 fn default_bytes() -> u32 {
     8192
@@ -678,15 +690,17 @@ pub async fn dispatch(store: &Store, req: Request) -> Result<Value> {
         Request::StopBatch {
             runs,
             grace_seconds,
-        } => crate::batch::stop(store, runs, grace_seconds).await,
+            notify,
+        } => crate::batch::stop(store, runs, grace_seconds, notify).await,
         Request::Stop {
             job_id,
             grace_seconds,
             wait_seconds,
+            notify,
         } => {
             ensure!(wait_seconds <= 30, "wait_seconds must be 0..30");
             let mut job = store
-                .stop_with(job_id.clone(), grace_seconds, "manual".into())
+                .stop_with_options(job_id.clone(), grace_seconds, "manual".into(), notify)
                 .await?;
             let until = tokio::time::Instant::now() + Duration::from_secs(wait_seconds as u64);
             while !job.status.is_terminal() && tokio::time::Instant::now() < until {

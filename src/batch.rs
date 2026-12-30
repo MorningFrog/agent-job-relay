@@ -20,7 +20,12 @@ pub struct SelectedRun {
 
 /// Record all requests in one transaction. A stale selection must not stop
 /// any other run. Runners still observe and finish each request independently.
-pub async fn stop(store: &Store, runs: Vec<SelectedRun>, grace: u32) -> Result<Value> {
+pub async fn stop(
+    store: &Store,
+    runs: Vec<SelectedRun>,
+    grace: u32,
+    notify: bool,
+) -> Result<Value> {
     ensure!((1..=100).contains(&runs.len()), "select 1..100 runs");
     ensure!(grace <= 300, "grace_seconds must be 0..300");
     let mut seen = HashSet::new();
@@ -43,7 +48,7 @@ pub async fn stop(store: &Store, runs: Vec<SelectedRun>, grace: u32) -> Result<V
                 let outcome = if job.status.is_terminal() {
                     "already_terminal"
                 } else {
-                    crate::monitor::stop_tx(&tx, &run.job_id, grace, "manual")?;
+                    crate::monitor::stop_tx(&tx, &run.job_id, grace, "manual", notify)?;
                     job = read_job(&tx, &run.job_id)?;
                     if job.status.is_terminal() {
                         "terminal_observed"

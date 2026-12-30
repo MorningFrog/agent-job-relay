@@ -155,10 +155,10 @@ fn description(op: &str) -> &'static str {
             "Inspect the original Goal wait. Confirm only after native pause succeeds. Confirmation and cancellation require expected_revision."
         }
         "stop" => {
-            "Stop a controlled run or end read-only observation while the external job continues."
+            "Stop a controlled run or end read-only observation while the external job continues. Set notify=false to stop without messaging bound sessions."
         }
         "stop_batch" => {
-            "Request stops for 1–100 explicitly selected Job/Run pairs from job_search. A stale pair rejects all. Read-only targets keep running. A requested stop is pending."
+            "Request stops for 1–100 explicitly selected Job/Run pairs from job_search. A stale pair rejects all. Read-only targets keep running. Set notify=false to stop without messaging bound sessions."
         }
         "status" => "Read the current state and exit outcome of an exact job.",
         "list" => {

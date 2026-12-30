@@ -42,6 +42,11 @@ export function TaskDetail({ selected, token, detail, busy, tab, streamName, for
   const { t, date } = useLocale();
   const job = detail?.job;
   const active = job && !terminal.has(job.status);
+  const [notifyOnStop, setNotifyOnStop] = React.useState(true);
+  React.useEffect(() => {
+    setNotifyOnStop(true);
+  }, [job?.job_id]);
+  const hasSessionTarget = Boolean(job?.session || detail?.feedback?.targets?.length);
   const editing = React.useRef(null);
   const rulesView = React.useRef(null);
   React.useEffect(() => {
@@ -87,10 +92,20 @@ export function TaskDetail({ selected, token, detail, busy, tab, streamName, for
           {detail.stop && <span>{active ? t(phaseNames[detail.observation?.stop_phase]) || t("Stop requested") : detail.observation?.stop_phase === "forced" ? t("Force stopped") : t("Ended")}</span>}
         </div>
         {active && <div className="detail-stop">
+          {hasSessionTarget && <label className="stop-notify" title={t("Send a message to the session when this task stops")}>
+            <input type="checkbox" disabled={busy} checked={notifyOnStop} onChange={event => setNotifyOnStop(event.target.checked)} />
+            <span>{t("Notify session")}</span>
+          </label>}
           <select aria-label={t("Stop grace period")} title={t("Grace period before forced stop")} value={grace} onChange={event => setGrace(Number(event.target.value))}>
             <option value="5">{t("5 s grace period")}</option><option value="30">{t("30 s grace period")}</option><option value="60">{t("60 s grace period")}</option><option value="0">{t("Force stop now")}</option>
           </select>
-          <button className="button danger" disabled={busy} onClick={() => mutate({ op: "stop", job_id: job.job_id, grace_seconds: grace, wait_seconds: 0 })}>
+          <button className="button danger" disabled={busy} onClick={() => mutate({
+            op: "stop",
+            job_id: job.job_id,
+            grace_seconds: grace,
+            wait_seconds: 0,
+            ...(hasSessionTarget && !notifyOnStop ? { notify: false } : {}),
+          })}>
             <Icon name="stop" size={13} />{stopObservation ? t("Stop observing") : t("Stop task")}
           </button>
         </div>}

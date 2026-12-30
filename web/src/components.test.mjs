@@ -29,7 +29,7 @@ const { recoveryCommand } = await server.ssrLoadModule("/src/components/Notifica
 const { RuleForm } = await server.ssrLoadModule("/src/components/RuleForm.jsx");
 const { TaskProgress } = await server.ssrLoadModule("/src/components/TaskProgress.jsx");
 const { PageHeader } = await server.ssrLoadModule("/src/components/PageHeader.jsx");
-const { TaskGroups } = await server.ssrLoadModule("/src/components/TaskGroups.jsx");
+const { TaskGroups, StopReview } = await server.ssrLoadModule("/src/components/TaskGroups.jsx");
 
 test("Deprecated observations use a localized title and retain pipeline details and status", () => {
   const summary = { command_kind: "retired_observation", command_preview: "old observer preview" };
@@ -843,4 +843,48 @@ test("summary previews distinguish files and put command clues before setup deta
   assert.ok(html.includes(prefix.replaceAll('"', "&quot;")));
   assert.match(html, /101/);
   for (const [path] of row.digest.top_file_churn) assert.ok(html.includes(path));
+});
+
+test("stop controls offer a session notification toggle only when a bound session exists", () => {
+  const baseJob = { job_id: "job-1", run_id: "run-1", status: "running", created_at: Date.now(), cwd: "/tmp", command: { kind: "exec", program: "sleep", args: ["10"] } };
+  const boundEn = renderToStaticMarkup(React.createElement(TaskDetail, {
+    selected: "job-1",
+    detail: { job: { ...baseJob, session: "sess-1" } },
+    tab: "output",
+    grace: 5,
+  }), "en");
+  assert.match(boundEn, /Notify session/);
+  assert.match(boundEn, /type="checkbox"[^>]*checked=""/);
+
+  const boundZh = renderToStaticMarkup(React.createElement(TaskDetail, {
+    selected: "job-1",
+    detail: { job: { ...baseJob, session: "sess-1" } },
+    tab: "output",
+    grace: 5,
+  }), "zh-CN");
+  assert.match(boundZh, /通知会话/);
+
+  const unbound = renderToStaticMarkup(React.createElement(TaskDetail, {
+    selected: "job-1",
+    detail: { job: baseJob },
+    tab: "output",
+    grace: 5,
+  }), "en");
+  assert.doesNotMatch(unbound, /Notify session/);
+
+  const reviewBound = renderToStaticMarkup(React.createElement(StopReview, {
+    jobs: [{ ...baseJob, session: "sess-1" }],
+    busy: false,
+    onCancel: () => {},
+    onConfirm: () => {},
+  }), "en");
+  assert.match(reviewBound, /Notify bound sessions when tasks stop/);
+
+  const reviewUnbound = renderToStaticMarkup(React.createElement(StopReview, {
+    jobs: [baseJob],
+    busy: false,
+    onCancel: () => {},
+    onConfirm: () => {},
+  }), "en");
+  assert.doesNotMatch(reviewUnbound, /Notify bound sessions when tasks stop/);
 });

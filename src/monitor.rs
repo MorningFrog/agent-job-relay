@@ -220,7 +220,13 @@ fn audit(db: &Connection, job: &str, rule: &str, revision: i64, details: Value) 
     )?;
     Ok(())
 }
-pub(crate) fn stop_tx(db: &Connection, job: &str, grace: u32, reason: &str) -> Result<()> {
+pub(crate) fn stop_tx(
+    db: &Connection,
+    job: &str,
+    grace: u32,
+    reason: &str,
+    notify: bool,
+) -> Result<()> {
     let j = read_job(db, job)?;
     if j.status.is_terminal() {
         return Ok(());
@@ -230,6 +236,9 @@ pub(crate) fn stop_tx(db: &Connection, job: &str, grace: u32, reason: &str) -> R
     if reason == "manual" {
         crate::goal_wait::cancel_job_tx(db, job)?;
     }
+    if !notify {
+        silence_job_tx(db, job)?;
+    }
     let control_attachment = matches!(&j.command, CommandSpec::Remote { remote }
         if matches!(remote.intent, crate::remote::Intent::Attach { allow_stop: true, .. }));
     if j.status == JobState::Queued
@@ -238,6 +247,29 @@ pub(crate) fn stop_tx(db: &Connection, job: &str, grace: u32, reason: &str) -> R
     {
         crate::storage::finish_tx(db, job, JobState::Cancelled, None, None, reason)?;
     }
+    Ok(())
+}
+fn silence_job_tx(db: &Connection, job: &str) -> Result<()> {
+    let t = now();
+    let detail = "task stopped without notifying session";
+    db.execute(
+        "UPDATE targets SET active=0 WHERE job_id=? AND active=1",
+        [job],
+    )?;
+    db.execute(
+        "UPDATE deliveries SET status='cancelled',failure_kind='stop_silent',last_error=?,token=NULL,lease_until=NULL
+         WHERE target_id IN (SELECT id FROM targets WHERE job_id=?)
+           AND (status IN ('pending','retry_wait','dead_letter') OR (status='leased' AND lease_until<=?))",
+        params![detail, job, t],
+    )?;
+    db.execute(
+        "UPDATE delivery_attempts SET ended=?,outcome='cancelled',error=?
+         WHERE ended IS NULL AND delivery_id IN (
+             SELECT d.id FROM deliveries d JOIN targets t ON t.id=d.target_id
+             WHERE t.job_id=? AND d.status='cancelled' AND d.failure_kind='stop_silent'
+         )",
+        params![t, detail, job],
+    )?;
     Ok(())
 }
 impl Store {
@@ -293,7 +325,7 @@ impl Store {
             if changed==0 {return Ok(false);}
             crate::storage::insert_event(&tx,&job,&j.run_id,"monitor_alert",json!({"rule_id":rule.id,"revision":rule.revision,"rule":rule.spec,"evidence":evidence,"terminal_exit_observed":!can_stop}))?;
             let event:String=tx.query_row("SELECT id FROM events WHERE seq=last_insert_rowid()",[],|r|r.get(0))?;
-            if rule.spec.action==Action::Stop && can_stop {stop_tx(&tx,&job,rule.spec.grace_seconds,&format!("monitor rule {} revision {}",rule.id,rule.revision))?;}
+            if rule.spec.action==Action::Stop && can_stop {stop_tx(&tx,&job,rule.spec.grace_seconds,&format!("monitor rule {} revision {}",rule.id,rule.revision),true)?;}
             if rule.spec.notify_agent {
                 let mut q=tx.prepare("SELECT id FROM targets WHERE job_id=? AND active=1")?;
                 let targets=q.query_map([&job],|r|r.get::<_,String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;

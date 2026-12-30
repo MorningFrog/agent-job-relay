@@ -57,7 +57,7 @@ With Relay 0.4.1+, open **Filters** to check multiple task types and statuses. A
 
 Grouped views in Relay 0.4.1+ collapse inactive tasks by default. Choose **Show inactive** to reveal a chat’s other tasks or **Hide inactive** to collapse them again. Filtering by an outcome such as **Failed** opens matching groups automatically. A task you’re inspecting stays visible when it ends.
 
-Filter by type and status, then choose **Select tasks**. Select individual rows or the displayed active tasks in one group. **Review stop** shows the exact runs, including which actions only end observation. **Confirm stop** applies that selection even if more work arrives.
+Filter by type and status, then choose **Select tasks**. Select individual rows or the displayed active tasks in one group. **Review stop** shows the exact runs, including which actions only end observation. Clear **Notify bound sessions when tasks stop** to stop session-bound runs without sending messages. **Confirm stop** applies that selection even if more work arrives.
 
 To review this chat’s active servers in its Desktop terminal, run `ajr search --current-chat --status active --task-type background_server --limit 100`. CLI `--task-type` and MCP `query.task_type` accept `local`, `background_server`, `remote`, `github_actions`, `ai` and historical `retired_observation`. Active queries skip terminal history.
 
@@ -131,9 +131,9 @@ For structured `AJR_PROGRESS` rules and checker recipes, see [mid-run feedback](
 
 ```bash
 ajr stop <job-id> --grace 30s --wait 10s
-ajr stop <job-id> --grace 0 --wait 5s
+ajr stop <job-id> --grace 0 --wait 5s --no-notify
 ```
 
-`stop_outcome=requested` confirms persistence; `terminal_observed` confirms a terminal state arrived before `--wait` expired (defaults: 5s grace, 0s wait; bounds: 0–300s grace, 0–30s wait). Already completed jobs stay completed. Linux stops process groups plus live-runner adopted descendants via parent-verified pidfds; Windows uses best-effort Ctrl-Break followed by Job Object termination.
+`stop_outcome=requested` confirms persistence; `terminal_observed` confirms a terminal state arrived before `--wait` expired (defaults: 5s grace, 0s wait; bounds: 0–300s grace, 0–30s wait). Add `--no-notify` (MCP `notify=false`, or uncheck **Notify session** in the Web UI) to deactivate the job's active wake targets and cancel unresolved notifications so stopping the task sends no message to its bound session while retaining task history and origin metadata. Already completed jobs stay completed. Linux stops process groups plus live-runner adopted descendants via parent-verified pidfds; Windows uses best-effort Ctrl-Break followed by Job Object termination.
 
 `ajr daemon stop` stops dispatch and Web access while independent runners keep executing rules, writing logs, and persisting terminal results.

@@ -513,6 +513,7 @@ fn emit(
             &job.job_id,
             rule.spec.grace_seconds,
             &format!("progress rule {} revision {}", rule.id, rule.revision),
+            true,
         )?;
     }
     if notify {

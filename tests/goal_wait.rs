@@ -2361,6 +2361,7 @@ async fn shared_mcp_uses_only_the_bound_wait_and_exposes_revision_fenced_cancell
             job_id: job.into(),
             grace_seconds: 0,
             wait_seconds: 5,
+            notify: true,
         },
     )
     .await

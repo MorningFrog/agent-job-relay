@@ -33,8 +33,8 @@ Commands are grouped below by task: [tasks](#start-and-read-tasks), [search](#se
 | `logs <job-id>` | Read stdout/stderr (`--stream`, byte `--cursor`, `--limit`, `--follow`, or `--export <new-file>`) |
 | `events <job-id>` | Read durable event log (`--after`, `--limit`) |
 | `wait <job-id>` | Wait up to 30 seconds for new events (`--after`, `--seconds`) |
-| `stop <job-id>` | Request idempotent stop (`--grace <0..300s>`, `--wait <0..30s>`); read-only remote/CI jobs stop observation only |
-| `stop-batch <job-id>:<run-id> ...` | Request stops for [1–100 reviewed runs](runtime-monitoring.md#review-and-stop-several-tasks) together (`--grace <0..300s>`, Relay 0.4.0+) |
+| `stop <job-id>` | Request idempotent stop (`--grace <0..300s>`, `--wait <0..30s>`, `--no-notify`); read-only remote/CI jobs stop observation only |
+| `stop-batch <job-id>:<run-id> ...` | Request stops for [1–100 reviewed runs](runtime-monitoring.md#review-and-stop-several-tasks) together (`--grace <0..300s>`, `--no-notify`, Relay 0.4.0+) |
 
 Jobs wait in submission order for up to 24 hours by default. Use `--queue-timeout` to adjust the deadline or `--no-queue` to reject immediately if no slot is available.
 

@@ -417,6 +417,9 @@ pub(super) enum Commands {
         grace: u32,
         #[arg(long, default_value_t = 0, value_parser=parse_grace)]
         wait: u32,
+        /// Stop without notifying bound sessions
+        #[arg(long)]
+        no_notify: bool,
     },
     /// Stop up to 100 reviewed runs together. Read-only targets keep running.
     StopBatch {
@@ -425,6 +428,9 @@ pub(super) enum Commands {
         runs: Vec<agent_job_relay::batch::SelectedRun>,
         #[arg(long, default_value_t = 5, value_parser=parse_grace)]
         grace: u32,
+        /// Stop without notifying bound sessions
+        #[arg(long)]
+        no_notify: bool,
     },
     /// Inspect jobs, output tails and monitor evidence; watching never owns a job
     Inspect {

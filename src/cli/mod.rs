@@ -986,18 +986,25 @@ pub(super) async fn run() -> Result<()> {
             after,
             seconds,
         },
-        Commands::StopBatch { runs, grace } => Request::StopBatch {
+        Commands::StopBatch {
+            runs,
+            grace,
+            no_notify,
+        } => Request::StopBatch {
             runs,
             grace_seconds: grace,
+            notify: !no_notify,
         },
         Commands::Stop {
             job_id,
             grace,
             wait,
+            no_notify,
         } => Request::Stop {
             job_id,
             grace_seconds: grace,
             wait_seconds: wait,
+            notify: !no_notify,
         },
         Commands::Monitor { command } => {
             use agent_job_relay::monitor::Mutation;
