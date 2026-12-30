@@ -12,8 +12,13 @@ function commandLabel(prefix = "") {
   return (rest === script ? "" : "… ") + rest + (Array.from(prefix).length >= 80 ? "…" : "");
 }
 
+function revealDetails({ target, currentTarget }) {
+  // Nested toggles also reach the group. Only reveal the newly opened row.
+  if (target === currentTarget && target.open) target.scrollIntoView({ block: "nearest" });
+}
+
 function Group({ icon, label, count, children }) {
-  return <details className="rv-group">
+  return <details className="rv-group" onToggle={revealDetails}>
     <summary>
       <Icon name={icon} size={18} />
       <span>{label}</span>
@@ -25,7 +30,7 @@ function Group({ icon, label, count, children }) {
 }
 
 function Activity({ name, count, children }) {
-  return <details className="rv-activity-row">
+  return <details className="rv-activity-row" onToggle={revealDetails}>
     <summary>
       <bdi dir="ltr">{visibleText(name)}</bdi>
       <span>× {count}</span>

@@ -7,6 +7,9 @@ export function RuleForm({ existing, preset, close, save, busy, externalKind }) 
   useEffect(() => {
     const el = formRef.current;
     if (!el) return;
+    if (document.activeElement === document.body || el.parentElement?.contains(document.activeElement)) {
+      el.querySelector("select")?.focus({ preventScroll: true });
+    }
     const behavior = globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches ? "auto" : "smooth";
     el.scrollIntoView?.({ block: "nearest", behavior });
   }, []);

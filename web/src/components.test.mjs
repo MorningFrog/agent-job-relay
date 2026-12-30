@@ -201,6 +201,7 @@ test("split detail components render output, editable rules and events from the 
   const events = renderToStaticMarkup(
     React.createElement(TaskDetail, { ...props, tab: "events" }),
   );
+  assert.match(events, /任务已启动/);
   assert.match(events, /workload_pid/);
   assert.equal(
     renderToStaticMarkup(

@@ -10,6 +10,17 @@ import "./TaskDetail.css";
 import "./FeedbackView.css";
 import { queueHint, terminal, names, phaseNames, elapsed, command, taskTitle, taskType, submittingSession, ruleSummary, isWorkflow } from "../view.js";
 
+function eventName(kind, t) {
+  switch (kind) {
+    case "started": return t("Task started");
+    case "monitor_alert": return t("Monitoring rule triggered");
+    case "progress": return t("Progress update");
+    case "ai_target": return t("AI tool and settings");
+    case "ai_result": return t("AI task result");
+    default: return t(names[kind]) || kind;
+  }
+}
+
 function feedbackHint(detail, t) {
   const notification = detail.notifications, feedback = detail.feedback;
   if (notification?.goal?.status === "attention" || notification?.goal?.continuation?.action === "host_control") return { text: t("Goal needs attention"), attention: true };
@@ -31,6 +42,19 @@ export function TaskDetail({ selected, token, detail, busy, tab, streamName, for
   const { t, date } = useLocale();
   const job = detail?.job;
   const active = job && !terminal.has(job.status);
+  const editing = React.useRef(null);
+  const rulesView = React.useRef(null);
+  React.useEffect(() => {
+    const previous = editing.current;
+    editing.current = form;
+    // Saving or cancelling removes the focused control. Leave focus alone if
+    // the user moved to another control while the save was in flight.
+    if (previous && !form && rulesView.current && document.activeElement === document.body) {
+      const buttons = rulesView.current.querySelectorAll("[data-edit-rule]");
+      const trigger = Array.from(buttons).find(button => button.dataset.editRule === (previous.id || ""));
+      (trigger || document.getElementById("task-tab-rules"))?.focus();
+    }
+  }, [form]);
   const rules = (detail?.rules || []).filter(rule => !rule.deleted);
   const alerts = (detail?.events || []).filter(event => event.kind === "monitor_alert");
   const external = detail?.observation?.external;
@@ -108,10 +132,11 @@ export function TaskDetail({ selected, token, detail, busy, tab, streamName, for
           {!detail.notifications && !detail.feedback && <p className="feedback-muted">{t("No feedback or notification information")}</p>}
         </div>}
         {tab === "rules" && (
-          <div className="rules-view">
+          <div className="rules-view" ref={rulesView}>
             {active && !form && (
               <button
                 className="button primary"
+                data-edit-rule=""
                 onClick={() => setForm({})}
               >
                 <Icon name="plus" size={16} />{t("Add rule")}</button>
@@ -183,7 +208,7 @@ export function TaskDetail({ selected, token, detail, busy, tab, streamName, for
                 </small>
                 {active && (
                   <div className="rule-actions">
-                    <button disabled={busy} onClick={() => setForm(r)}>{t("Edit")}</button>
+                    <button data-edit-rule={r.id} disabled={busy} onClick={() => setForm(r)}>{t("Edit")}</button>
                     <button
                       disabled={busy}
                       onClick={() =>
@@ -241,7 +266,7 @@ export function TaskDetail({ selected, token, detail, busy, tab, streamName, for
                 <span className="event-dot" />
                 <details>
                   <summary>
-                    <strong>{e.kind === "monitor_alert" ? t("Monitoring rule triggered") : t(names[e.kind]) || e.kind}</strong>
+                    <strong>{eventName(e.kind, t)}</strong>
                     <small>{date(e.at)}</small>
                     <Icon name="arrow" size={16} />
                   </summary>
