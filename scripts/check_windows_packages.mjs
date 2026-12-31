@@ -60,7 +60,8 @@ const registry = createServer((request, response) => {
   const path = decodeURIComponent(request.url.split("?", 1)[0]).replace(/^\//, "");
   if (path === entry.name) {
     const version = { ...pkg, dist: { tarball: `http://127.0.0.1:${registry.address().port}/${entry.tarball}`, integrity: entry.integrity } };
-    response.setHeader("Content-Type", "application/json");response.end(JSON.stringify({ name: entry.name, "dist-tags": { latest: entry.version }, versions: { [entry.version]: version } }));
+    const distTags = /-rc[1-9]\d*$/.test(entry.version) ? { next: entry.version } : { latest: entry.version };
+    response.setHeader("Content-Type", "application/json");response.end(JSON.stringify({ name: entry.name, "dist-tags": distTags, versions: { [entry.version]: version } }));
   } else if (path === entry.tarball) { response.end(tarball); }
   else { response.writeHead(302, { Location: "https://registry.npmjs.org/" + path });response.end(); }
 });

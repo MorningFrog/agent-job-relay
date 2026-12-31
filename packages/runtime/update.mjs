@@ -51,7 +51,10 @@ export async function resolveTargetVersion(request, npmRun) {
     return request.to;
   }
   if (request.pre_release) {
-    const tags = parseJson(await npmRun(["view", packageName, "dist-tags", "--json", `--registry=${registry}`]), "npm dist-tags lookup");
+    // `npm view <pkg> dist-tags` resolves the default `latest` tag and prints empty stdout when only `next` exists.
+    const raw = (await npmRun(["view", packageName, "dist-tags", "--json", `--registry=${registry}`])).trim()
+      || (await npmRun(["view", `${packageName}@next`, "dist-tags", "--json", `--registry=${registry}`])).trim();
+    const tags = parseJson(raw, "npm dist-tags lookup");
     if (!tags || typeof tags !== "object" || Array.isArray(tags)) throw new Error("npm returned an unsupported dist-tags response");
     const candidates = [];
     for (const channel of ["latest", "next"]) {

@@ -227,15 +227,23 @@ test("version comparison and pre-release target resolution order rcN numerically
     assert.throws(() => compareVersions(invalid, "0.7.0"), /x\.y\.z-rcN/);
   }
   const npm = tags => async args => {
-    if (args[2] === "dist-tags") return JSON.stringify(tags);
+    if (args[2] === "dist-tags") {
+      if (args[1] === "agent-job-relay-runtime") return tags.latest ? JSON.stringify(tags) : "";
+      if (args[1] === "agent-job-relay-runtime@next") return tags.next ? JSON.stringify(tags) : "";
+    }
     if (args[1].endsWith("@latest")) return JSON.stringify(tags.latest);
     throw new Error("unexpected npm lookup");
   };
+  const calls = [];
+  const tracking = tags => async args => { calls.push(args); return npm(tags)(args); };
   assert.equal(await resolveTargetVersion({ pre_release: false }, npm({ latest: "0.6.0", next: "0.7.0-rc2" })), "0.6.0");
-  assert.equal(await resolveTargetVersion({ pre_release: true }, npm({ latest: "0.6.0", next: "0.7.0-rc2" })), "0.7.0-rc2");
+  assert.equal(await resolveTargetVersion({ pre_release: true }, tracking({ latest: "0.6.0", next: "0.7.0-rc2" })), "0.7.0-rc2");
+  assert.equal(calls.length, 1);
   assert.equal(await resolveTargetVersion({ pre_release: true }, npm({ latest: "0.7.0", next: "0.7.0-rc2" })), "0.7.0");
   assert.equal(await resolveTargetVersion({ pre_release: true }, npm({ latest: "0.6.0" })), "0.6.0");
-  assert.equal(await resolveTargetVersion({ pre_release: true }, npm({ next: "0.7.0-rc10" })), "0.7.0-rc10");
+  calls.length = 0;
+  assert.equal(await resolveTargetVersion({ pre_release: true }, tracking({ next: "0.7.0-rc10" })), "0.7.0-rc10");
+  assert.deepEqual(calls.map(a => a[1]), ["agent-job-relay-runtime", "agent-job-relay-runtime@next"]);
   assert.equal(await resolveTargetVersion({ to: "0.7.0-rc1" }, npm({})), "0.7.0-rc1");
   await assert.rejects(resolveTargetVersion({ pre_release: true }, async () => ""), /empty response/);
   await assert.rejects(resolveTargetVersion({ pre_release: true }, npm({ latest: "0.6.0", next: "0.7.0-beta.1" })), /Unsupported npm next/);

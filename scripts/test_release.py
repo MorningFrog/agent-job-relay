@@ -5,6 +5,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -160,11 +161,22 @@ class ReleaseTests(unittest.TestCase):
         image[64:70] = b"PE\0\0\x64\x86"
         descriptor = {"format": 1, "platform": "win32-x64", "version": "1.2.3", "sha256": hashlib.sha256(image).hexdigest(), "revision": "a" * 40}
         preparation.validate_windows_image(image, descriptor, "1.2.3", "a" * 40)
+        preparation.validate_windows_image(image, {**descriptor, "version": "0.9.0-rc1"}, "0.9.0-rc1", "a" * 40)
         for override in [{"platform": "linux-x64"}, {"version": "1.2.4"}, {"sha256": "0" * 64}, {"revision": "b" * 40}, {"format": 2}]:
             with self.subTest(override=override), self.assertRaises(ValueError):
                 preparation.validate_windows_image(image, {**descriptor, **override}, "1.2.3", "a" * 40)
         with self.assertRaises(ValueError):
             preparation.validate_windows_image(b"not a PE image", descriptor, "1.2.3", "a" * 40)
+        ps1 = (metadata.REPO / "scripts/describe_native.ps1").read_text()
+        match = re.search(r"-cnotmatch '([^']+)'", ps1)
+        self.assertIsNotNone(match, "describe_native.ps1 must enforce a case-sensitive canonical version pattern")
+        pattern = re.compile(match.group(1))
+        for valid in ("0.8.1", "0.9.0-rc1", "0.9.0-rc10"):
+            found = pattern.fullmatch(f"agent-job-relay {valid}")
+            self.assertIsNotNone(found, valid)
+            self.assertEqual(found.group(1), valid)
+        for invalid in ("0.9.0-rc0", "0.9.0-rc01", "0.9.0-RC1", "01.2.3", "0.9.0-alpha.1"):
+            self.assertIsNone(pattern.fullmatch(f"agent-job-relay {invalid}"), invalid)
 
     def setUp(self):
         (metadata.REPO / ".tmp").mkdir(exist_ok=True)
