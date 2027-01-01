@@ -52,4 +52,6 @@ Use concise English [Conventional Commits](https://www.conventionalcommits.org/)
 
 ## Maintainer releases
 
+Put new user-facing changes under `## [Unreleased]` in `CHANGELOG.md`. During an RC series, describe only changes since the last candidate. The finalizer maintains [one section for the series](docs/release.md#release-candidate-notes).
+
 Only maintainers authorize publication through the manual **Release All** workflow on `main` (which defaults to dry-run). Before preparing a new release, run `python3 scripts/finalize_release.py --version <unused-x.y.z>` (add `--pre-release` to auto-increment `x.y.z-rcN`) to synchronize versions/pins, pass all local gates, and finalize `CHANGELOG.md`, then review and commit the result. See the [maintainer release guide](docs/release.md) and [script index](scripts/README.md).

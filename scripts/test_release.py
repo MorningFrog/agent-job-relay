@@ -1466,7 +1466,57 @@ class ReleaseTests(unittest.TestCase):
         next_rc.assert_called_with("98.7.6", self.root)
         self.assertEqual(metadata.source_metadata(self.root)["version"], "98.7.6-rc2")
         self.assertIn("## 98.7.6-rc2 (2026-12-29)", path.read_text())
-        self.assertIn("## 98.7.6-rc1 (2026-12-29)", path.read_text())
+        self.assertNotIn("## 98.7.6-rc1", path.read_text())
+        self.assertEqual(metadata.source_metadata(self.root)["notes"],
+                         "### Added\n\n- Preserve UTF-8: 测试.\n\n---\n\n### rc2\n\n#### Fixed\n\n- Second RC fix.\n")
+
+        # A stable promotion can use just the reviewed RC series, with no new changes.
+        with patch.object(finalizer, "check_available"), patch.object(finalizer, "source_snapshot", return_value=b"same"), patch.object(finalizer, "run_checks"), patch("builtins.print"):
+            finalizer.finalize(self.root, "2027-01-01", "98.7.6")
+        self.assertEqual(metadata.source_metadata(self.root)["notes"],
+                         "### Added\n\n- Preserve UTF-8: 测试.\n\n### Fixed\n\n- Second RC fix.\n")
+        self.assertNotIn("98.7.6-rc", path.read_text())
+
+    def test_rc_series_accumulates_deltas_and_preserves_other_versions(self):
+        history = "## 1.1.0 (2026-09-01)\n\n- History.\n"
+        source = "## [Unreleased]\n\n### Fixed\n\n- First.\n\n" + history
+        for newline in ("\n", "\r\n"):
+            text = metadata.finalized_changelog(source.replace("\n", newline), "1.2.0-rc1", "2026-10-01")
+            for number in (2, 3, 10):
+                selected = f"1.2.0-rc{number}"
+                pending = f"## [Unreleased]\n\n### Fixed\n\n- Fix {number}."
+                text = text.replace("## [Unreleased]", pending.replace("\n", newline))
+                text = metadata.finalized_changelog(text, selected, "2026-10-02")
+                self.assertEqual(metadata.finalized_changelog(text, selected, "2026-10-03"), text)
+                self.assertTrue(text.endswith(history.replace("\n", newline)))
+            self.assertEqual(re.findall(r"^### rc(\d+)", text, re.M), ["2", "3", "10"])
+            if newline == "\r\n":
+                self.assertNotIn("\n", text.replace(newline, ""))
+            pending = "## [Unreleased]\n\n### Changed\n\n- Last change."
+            text = text.replace("## [Unreleased]", pending.replace("\n", newline))
+            stable = metadata.finalized_changelog(text, "1.2.0", "2026-11-01")
+            self.assertEqual(metadata.changelog_notes(stable, "1.2.0").replace("\r\n", "\n"),
+                             "### Fixed\n\n- First.\n- Fix 2.\n- Fix 3.\n- Fix 10.\n\n### Changed\n\n- Last change.\n")
+
+    def test_rc_series_preserves_intervening_patch_release(self):
+        patch_notes = "## 1.1.1 (2026-10-02)\n\n- Patch.\n\n"
+        current = "## 1.2.0-rc1 (2026-10-01)\n\n- First.\n\n"
+        history = "## 1.1.0 (2026-09-01)\n\n- History.\n"
+        source = "## [Unreleased]\n\n- Second.\n\n" + patch_notes + current + history
+        result = metadata.finalized_changelog(source, "1.2.0-rc2", "2026-10-03")
+        self.assertTrue(result.endswith(patch_notes + history))
+        self.assertEqual(metadata.changelog_notes(result, "1.2.0-rc2"), "- First.\n\n---\n\n### rc2\n\n- Second.\n")
+
+    def test_rc_series_rejects_ambiguous_history_or_empty_deltas(self):
+        current = "## 1.2.0-rc3 (2026-10-01)\n\n- First.\n\n---\n\n### rc3\n\n- Third.\n"
+        for change, selected in (("", "1.2.0-rc4"), ("### Fixed", "1.2.0-rc4"), ("- Backwards.", "1.2.0-rc2")):
+            with self.assertRaises(ValueError):
+                metadata.finalized_changelog(f"## [Unreleased]\n\n{change}\n\n{current}", selected, "2026-10-02")
+        for broken in (current.replace("### rc3", "### rc2"), current.replace("---", ""),
+                       current.replace("- Third.", "#### Fixed"), current + "\n---\n\n### rc3\n\n- Duplicate.",
+                       current + "\n## 1.2.0-rc1 (2026-09-02)\n\n- Earlier."):
+            with self.subTest(broken=broken), self.assertRaises(ValueError):
+                metadata.changelog_notes(broken, "1.2.0-rc3")
 
     def test_prerelease_channel_alignment_and_semver_ordering(self):
         # Channel progression allows rc1 -> rc2 -> rc10 -> stable and refuses backwards moves.

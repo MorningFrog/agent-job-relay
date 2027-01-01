@@ -9,7 +9,7 @@
 | `describe_native.ps1`, `ci_windows_packages.ps1`, `check_windows_packages.mjs` | Describe the Windows executable and run installed-package and actual host-loader checks using disposable profiles |
 | `check_release_compatibility.sh` | Verify startup and isolated SQLite access with the exact downloaded Linux executable inside the pinned glibc 2.34 image |
 | `prepare_release.py`, `check_release.py` | Pack Linux/Windows bytes and test the exact installed packages in an isolated registry/profile. Use `--allow-unreleased` for development packaging only |
-| `finalize_release.py`, `release_metadata.py` | Check version availability, synchronize Cargo/npm/plugin pins, run local gates, finalize notes and validate sealed candidate metadata |
+| `finalize_release.py`, `release_metadata.py` | Check version availability, synchronize Cargo/npm/plugin pins, run local gates, finalize [RC series and stable notes](../docs/release.md#release-candidate-notes) and validate sealed candidate metadata |
 | `release_actions.py`, `release_pipeline.py`, `test_release.py` | Bind manual GitHub Actions source/run identity, prepare/reuse and preview, publish the exact npm tarball using OIDC, finalize GitHub and independently check the public release |
 | `check_codex_plugin.py`, `check_codex_goal.py`, `check_desktop_restart.py` | Exercise actual Codex loading, isolated native Goal or [Persistent mode](../docs/testing.md#codex-persistent-mode) fixtures and version-specific Desktop restart checks. See [live verification](../docs/live-e2e.md) for limits |
 | `check_claude_scaffold.py` | Check the Claude scaffold without a Claude account |

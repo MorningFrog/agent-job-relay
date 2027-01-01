@@ -185,7 +185,7 @@ def finalize(root=REPO, release_date=None, selected_version=None, pre_release=Fa
     # Pin one preparation date across the checks, independently of machine TZ.
     release_date = release_date or datetime.now(timezone(timedelta(hours=8))).date().isoformat()
     updated = finalized_changelog(original.decode("utf-8"), selected, release_date).encode("utf-8")
-    changes = release_version_updates(selected, root) if sync_version else {}
+    changes = release_version_updates(selected, root, changelog=updated) if sync_version else {}
     check_available(selected, root)
     if changes:
         require(source_snapshot(root) == snapshot and path.read_bytes() == original, "Source changed during version inventory; rerun preparation")
@@ -209,7 +209,7 @@ def finalize(root=REPO, release_date=None, selected_version=None, pre_release=Fa
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--version", help="Set x.y.z (or x.y.z-rcN; with --pre-release, supply base x.y.z) in Cargo/npm/plugin metadata and runtime pins before checks; default: current Cargo version")
-    parser.add_argument("--pre-release", action="store_true", help="Prepare the next release candidate (x.y.z-rcN), automatically incrementing rc based on existing tags, GitHub releases, and npm versions")
+    parser.add_argument("--pre-release", action="store_true", help="Prepare the next x.y.z-rcN from tags, GitHub releases and npm versions, appending its changes to the same series")
     parser.add_argument("--date", help="Preparation date YYYY-MM-DD; default: today in Asia/Shanghai")
     args = parser.parse_args()
     try:

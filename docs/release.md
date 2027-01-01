@@ -16,6 +16,32 @@ The stable npm channel remains on [0.8.1](https://github.com/MorningFrog/agent-j
 
 Preparation uses a repository Actions token for source/API reads. The local finalizer requires maintainer access to inspect draft Releases that the read-only workflow token may not see. Native and installed-package jobs get no npm publishing credentials. The `release-candidate-bundle` artifact contains a verified byte inventory and source/run seal. Earlier Actions candidates retain their original artifact format. Development packages cannot enter either route.
 
+## Release candidate notes
+
+Write only changes since the last candidate under `## [Unreleased]`, using ordinary categories such as `### Added`, `### Changed` and `### Fixed`. Run the [local finalizer](#prepare-and-review) with `--pre-release`. The first candidate starts a section. Each later candidate for the same x.y.z updates its heading and date, retains the first candidate’s categories and earlier deltas, and appends the new changes once. For example, after rc2 the section looks like this.
+
+```markdown
+## [Unreleased]
+
+## 1.2.0-rc2 (2027-01-01)
+
+### Added
+
+- Read the end of a job log.
+
+---
+
+### rc2
+
+#### Fixed
+
+- Preserve the log cursor after reconnecting.
+```
+
+Check that each delta has a separator and an increasing RC number, and that the last one matches the heading. The entire section supplies the new candidate’s release notes. Use the original tag and sealed run to check a published RC. Its dated notes and assets remain frozen.
+
+For the stable release, pass the same x.y.z without `--pre-release`. The finalizer groups the baseline, all deltas and any remaining Unreleased entries by category. An empty Unreleased section is valid when promoting the RC series. Review the result for repeated or superseded changes before committing.
+
 ## Publish and verify
 
 Configure npm Trusted Publisher for `agent-job-relay-runtime` with repository `MorningFrog/agent-job-relay`, workflow `release-publish.yml` and environment `release`. Enable direct `npm publish` for the runtime. Replace a stage-only connection if npm requires recreating it to change permissions. The npm publish job exchanges its GitHub OIDC identity for short-lived npm access. Restrict the GitHub `release` environment to `main` and leave required reviewers and wait timers unset for unattended execution after dispatch. See [npm Trusted Publishing](https://docs.npmjs.com/trusted-publishers/) and [GitHub deployment environments](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments).

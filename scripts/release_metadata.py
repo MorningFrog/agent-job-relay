@@ -83,6 +83,39 @@ def semver_sort_key(value):
     return (core, 0, tuple(parts))
 
 
+def validate_notes(body):
+    require(any(line.strip() and not line.startswith("#") and line.strip() != "---" for line in body.splitlines()), "Release notes must not be empty")
+    require(not re.search(r"\b(?:TODO|TBD)\b", body), "Finish CHANGELOG placeholders before release")
+
+
+def candidate_blocks(body, version):
+    """Return the baseline and each delta with category headings at the same level."""
+    parts = re.split(r"^---[ \t]*\r?\n(?:[ \t]*\r?\n)*### rc([1-9][0-9]*)[ \t]*\r?$", body, flags=re.M)
+    blocks = [parts[0].strip()]
+    previous = 1
+    for number, delta in zip(parts[1::2], parts[2::2]):
+        require(int(number) > previous, "Candidate deltas must be in increasing RC order")
+        previous = int(number)
+        blocks.append(re.sub(r"^#### ", "### ", delta.strip(), flags=re.M))
+    require(len(blocks) == 1 or previous == parse_version(version)[3], "Last RC delta must match the release heading")
+    for block in blocks:
+        require(not re.search(r"^### rc[0-9]", block, re.M), "Separate RC deltas with --- and a ### rcN heading")
+        validate_notes(block)
+    return blocks
+
+
+def stable_notes(blocks):
+    """Fold candidate deltas into their original categories for the stable release."""
+    sections = {}
+    for block in blocks:
+        parts = re.split(r"^(### [^\n]+)$", block, flags=re.M)
+        if parts[0].strip():
+            sections.setdefault("", []).append(parts[0].strip())
+        for title, body in zip(parts[1::2], parts[2::2]):
+            sections.setdefault(title, []).append(body.strip())
+    return "\n\n".join((title + "\n\n" + "\n".join(entries)).strip() for title, entries in sections.items())
+
+
 def changelog_notes(text, selected, *, allow_unreleased=False):
     # Support current `## x.y.z (YYYY-MM-DD)` / `## x.y.z-rcN (YYYY-MM-DD)` and legacy bracketed headings.
     headers = list(re.finditer(r"^## (?:\[)?(\d+\.\d+\.\d+(?:-rc[1-9]\d*)?)(?:\])?(?=\s|$)[^\n]*$", text, re.M))
@@ -99,8 +132,13 @@ def changelog_notes(text, selected, *, allow_unreleased=False):
     next_heading = re.search(r"^## ", text[heading.end():], re.M)
     end = heading.end() + next_heading.start() if next_heading else len(text)
     body = text[heading.end():end].strip()
-    require(any(line.strip() and not line.startswith("#") for line in body.splitlines()), "Release notes must not be empty")
-    require(not re.search(r"\b(?:TODO|TBD)\b", body), "Finish CHANGELOG placeholders before release")
+    if not allow_unreleased and is_prerelease(selected):
+        prefix = base_version(selected) + "-rc"
+        require(sum(h[1].startswith(prefix) for h in headers) == 1,
+                "Use one CHANGELOG heading per release candidate series")
+        candidate_blocks(body, selected)
+    else:
+        validate_notes(body)
     return body + "\n"
 
 
@@ -121,7 +159,38 @@ def finalized_changelog(text, selected, release_date):
         changelog_notes(text, selected)
         return text
     newline = "\r\n" if text[heading.end():].startswith("\r\n") else "\n"
-    result = text[:heading.end()] + newline * 2 + f"## {selected} ({release_date})" + text[heading.end():]
+    title = f"## {selected} ({release_date})"
+    prefix = text[:heading.end()] + newline * 2 + title
+    base = base_version(selected)
+    candidates = [i for i, h in enumerate(headings) if re.match(rf"^## {re.escape(base)}-rc[1-9][0-9]*(?=\s|$)", h[0])]
+    if candidates:
+        require(len(candidates) == 1, "Expected one current section for this RC series")
+        index = candidates[0]
+        current = headings[index]
+        previous = current[0].split()[1]
+        stop = headings[index + 1].start() if index + 1 < len(headings) else len(text)
+        body = text[current.end():stop].strip().replace("\r\n", "\n")
+        blocks = candidate_blocks(body, previous)
+        changes = text[heading.end():end].strip().replace("\r\n", "\n")
+        rc = parse_version(selected)[3]
+        if changes or rc is not None:
+            validate_notes(changes)
+            require(not re.search(r"^### rc[0-9]", changes, re.M), "Unreleased must not contain RC headings")
+        if rc is not None:
+            require(rc > parse_version(previous)[3], "New RC must be later than the current candidate")
+            delta = re.sub(r"^### ", "#### ", changes, flags=re.M)
+            body += f"\n\n---\n\n### rc{rc}\n\n{delta}"
+        else:
+            if changes:
+                blocks.append(changes)
+            body = stable_notes(blocks)
+        result = prefix + newline * 2 + body.replace("\n", newline) + newline
+        # A patch release on another series may have landed between candidates.
+        history = text[end:current.start()] + text[stop:]
+        if history:
+            result += newline + history
+    else:
+        result = prefix + text[heading.end():]
     changelog_notes(result, selected)
     return result
 
@@ -152,7 +221,7 @@ def source_metadata(root=REPO, *, allow_unreleased=False, contents=None):
     return {"version": selected, "tag": f"v{selected}", "notes": changelog_notes(read("CHANGELOG.md"), selected, allow_unreleased=allow_unreleased)}
 
 
-def release_version_updates(selected, root=REPO):
+def release_version_updates(selected, root=REPO, *, changelog=None):
     """Plan only release metadata edits; do not resolve or upgrade dependencies."""
     validate_version(selected)
     originals, updated = {}, {}
@@ -202,7 +271,8 @@ def release_version_updates(selected, root=REPO):
         require(count > 0, f"Missing runtime pin in {relative}")
         save(relative, text)
     # Validate names, publication destinations and matching launchers as well as pins.
-    source_metadata(root, allow_unreleased=True, contents=updated)
+    proposed = updated if changelog is None else {**updated, "CHANGELOG.md": changelog}
+    source_metadata(root, allow_unreleased=changelog is None, contents=proposed)
     return {name: (originals[name], content) for name, content in updated.items() if content != originals[name]}
 
 

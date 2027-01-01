@@ -6,14 +6,6 @@ All notable changes to AgentJobRelay are documented in this file. The format fol
 
 ## 0.9.0-rc2 (2027-01-01)
 
-This candidate includes [rc1](https://github.com/MorningFrog/agent-job-relay/releases/tag/v0.9.0-rc1)'s DAG workflows, on-demand output and log tails, lower token usage, and Web UI task detail improvements. When upgrading from 0.8.1, finish active runs first. Older runtimes cannot reopen databases upgraded to schema v21.
-
-### Fixed
-
-- Relay updates and AI delegation now accept all Codex CLI 0.180.0 prereleases.
-
-## 0.9.0-rc1 (2026-12-30)
-
 ### Added
 
 - **DAG workflows:** Chain local, remote, GitHub Actions, and AI tasks with multi-predecessor `after` dependencies (`all`/`any` joins and `completed`/`failed`/`terminal` triggers up to depth 16), atomic `workflow` batches with optional `fail_fast`, single merged completion wakes, transitive `root_cause` reporting, and one-call workflow inspection and stopping (`--workflow` / `workflow_id`).
@@ -28,6 +20,14 @@ This candidate includes [rc1](https://github.com/MorningFrog/agent-job-relay/rel
 ### Fixed
 
 - The left selection bar on expanded compact task details no longer breaks across the tab bar, Feedback view, or execution details footer.
+
+---
+
+### rc2
+
+#### Fixed
+
+- Relay updates and AI delegation now accept all Codex CLI 0.180.0 prereleases.
 
 ## 0.8.1 (2026-12-30)
 
