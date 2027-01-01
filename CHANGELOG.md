@@ -4,6 +4,10 @@ All notable changes to AgentJobRelay are documented in this file. The format fol
 
 ## [Unreleased]
 
+### Fixed
+
+- Relay updates and AI delegation now accept all Codex CLI 0.180.0 prereleases.
+
 ## 0.9.0-rc1 (2026-12-30)
 
 ### Added

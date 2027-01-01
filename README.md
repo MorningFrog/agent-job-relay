@@ -84,7 +84,7 @@ The first submission starts the background daemon automatically. In the Web UI, 
 
 ## Update & uninstall
 
-Before updating Relay, check `codex --version`. If it is below **0.180.0**, run `codex update` first. Then use the commands below for the online installation.
+Before updating Relay, check `codex --version`. Relay compares only major, minor and patch numbers, so all **0.180.0** prereleases qualify. If the numeric version is below **0.180.0**, run `codex update` first. Then use the commands below for the online installation.
 
 | Action | Preview | Apply |
 |---|---|---|

@@ -42,8 +42,10 @@ impl Requirement {
                     self.guidance()
                 )
             })?;
+        // CLI compatibility depends only on the numeric version, even for prereleases.
+        let core = |v: &Version| (v.major, v.minor, v.patch);
         ensure!(
-            !found.cmp_precedence(&self.minimum).is_lt(),
+            core(&found) >= core(&self.minimum),
             "Detected {} {found}. {}",
             self.command,
             self.guidance()
@@ -114,11 +116,12 @@ async fn read_banner(mut command: Command) -> Result<String> {
 mod tests {
     use super::*;
     #[test]
-    fn verifies_identity_and_semantic_precedence() {
+    fn verifies_identity_and_compares_only_numeric_version_components() {
         for value in [
             "0.179.99",
             "0.99.9",
-            "0.180.0-alpha.1",
+            "0.179.99-rc.1",
+            "0.180.0-alpha..1",
             "0.180",
             "0.180.00",
             "0.180.0\nextra",
@@ -126,8 +129,18 @@ mod tests {
             assert!(CODEX.check(&format!("codex-cli {value}")).is_err());
         }
         assert!(CODEX.check("other 1.0.0").is_err());
-        for value in ["0.180.0", "0.180.0+build.2", "0.180.1", "0.200.0", "1.0.0"] {
-            CODEX.check(&format!("codex-cli {value}\r\n")).unwrap();
+        for value in [
+            "0.180.0-alpha.1",
+            "0.180.0-alpha.5.1",
+            "0.180.0-rc.1+build.2",
+            "0.180.0",
+            "0.180.0+build.2",
+            "0.180.1",
+            "0.200.0",
+            "1.0.0",
+        ] {
+            let found = CODEX.check(&format!("codex-cli {value}\r\n")).unwrap();
+            assert_eq!(found.to_string(), value);
         }
     }
 }
